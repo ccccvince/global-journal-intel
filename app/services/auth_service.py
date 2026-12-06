@@ -7,7 +7,7 @@ import secrets
 import time
 from typing import Any, Dict, Optional
 
-from .database import get_db
+from ..database import get_db
 
 
 def _get_secret_key() -> str:
