@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全球期刊情报库 · Global Journal & Publisher Intelligence Hub</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .sidebar-bg { background: linear-gradient(180deg, #0b1120 0%, #0f172a 60%, #131c31 100%); }
+    .nav-active { background: linear-gradient(90deg, rgba(56,189,248,0.18), rgba(99,102,241,0.12)); color: #f8fafc; font-weight: 600; border-left: 3px solid #38bdf8; }
+    .ai-glow { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #0284c7 100%); }
+    .ai-glow:hover { filter: brightness(1.08); }
+    .badge-STM { background: #dbeafe; color: #1d4ed8; }
+    .badge-TRADE { background: #fce7f3; color: #be185d; }
+    .badge-EDUCATION { background: #dcfce7; color: #15803d; }
+    .cat-RESEARCH_EVAL { background: #ede9fe; color: #6d28d9; }
+    .cat-OA { background: #d1fae5; color: #047857; }
+    .cat-AI { background: #fef3c7; color: #b45309; }
+    .cat-INTEGRITY { background: #fee2e2; color: #b91c1c; }
+    .cat-MA_REORG { background: #e0f2fe; color: #0369a1; }
+    .cat-FINANCIAL { background: #f1f5f9; color: #334155; }
+    .glass-card { background: rgba(255,255,255,0.92); backdrop-filter: blur(8px); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex">
+
+  <!-- Sidebar -->
+  <aside class="w-64 sidebar-bg text-slate-300 flex flex-col shrink-0 min-h-screen sticky top-0 h-screen border-r border-slate-800/80">
+    <div class="p-5 border-b border-slate-800/80">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+        <span class="text-[11px] uppercase tracking-widest text-sky-400 font-semibold">Global Journal Intel</span>
+      </div>
+      <h1 class="text-lg font-bold text-white mt-1.5 leading-snug">全球期刊情报库</h1>
+      <p class="text-xs text-slate-400 mt-1">全球期刊 · 前沿论文 · 出版商生态</p>
+    </div>
+
+    <nav class="flex-1 p-3 space-y-1 text-sm overflow-y-auto" id="sidebar-nav">
+      <div class="px-3 pt-1 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">期刊与论文情报</div>
+      <button data-tab="journals" class="nav-btn nav-active w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition hover:bg-slate-800/70">
+        <span>📑</span><span>全球期刊情报库</span>
+      </button>
+      <button data-tab="papers" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition hover:bg-slate-800/70">
+        <span>🎓</span><span>全球论文情报雷达</span>
+      </button>
+      <div class="px-3 pt-3 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">出版商与治理研究</div>
+      <button data-tab="radar" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition hover:bg-slate-800/70">
+        <span>📡</span><span>出版商动态雷达</span>
+      </button>
+      <button data-tab="ecosystem" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition hover:bg-slate-800/70">
+        <span>🧬</span><span>生态图谱与治理对比</span>
+      </button>
+      <button data-tab="publishers" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition hover:bg-slate-800/70">
+        <span>🏛️</span><span>出版商与板块全景</span>
+      </button>
+      <button data-tab="matrix" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition hover:bg-slate-800/70">
+        <span>📊</span><span>板块财务、矩阵与时间轴</span>
+      </button>
+      <button data-tab="pdf" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition hover:bg-slate-800/70">
+        <span>📄</span><span>年报 PDF 精洗工作台</span>
+      </button>
+      <button data-tab="rss" class="nav-btn w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition hover:bg-slate-800/70">
+        <span>🔄</span><span>自动更新与信源管理</span>
+      </button>
+    </nav>
+
+    <div class="p-4 border-t border-slate-800/80 text-xs space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-slate-400">自动抓取</span>
+        <span id="status-auto" class="text-emerald-400 font-medium">每日更新 (24h)</span>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="text-slate-400">AI 引擎</span>
+        <span id="status-llm" class="text-sky-300 font-medium">本地综合模式</span>
+      </div>
+      <button id="btn-quick-fetch" class="w-full py-2 px-3 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white font-medium transition text-center">
+        立即抓取最新情报
+      </button>
+      <button id="btn-open-llm-modal" class="w-full py-1.5 px-3 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white transition text-center">
+        ⚙️ 配置 AI 模型 API
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 flex flex-col min-w-0">
+    <!-- Top Header -->
+    <header class="glass-card sticky top-0 z-20 border-b border-slate-200/80 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-5 flex-wrap">
+        <div>
+          <div class="text-[11px] text-slate-500">覆盖出版商</div>
+          <div class="text-lg font-bold text-slate-900" id="kpi-publishers">-</div>
+        </div>
+        <div class="h-7 w-px bg-slate-200"></div>
+        <div>
+          <div class="text-[11px] text-slate-500">标准映射板块</div>
+          <div class="text-lg font-bold text-slate-900" id="kpi-segments">-</div>
+        </div>
+        <div class="h-7 w-px bg-slate-200"></div>
+        <div>
+          <div class="text-[11px] text-slate-500">累计定性情报</div>
+          <div class="text-lg font-bold text-sky-600" id="kpi-intel">-</div>
+        </div>
+        <div class="h-7 w-px bg-slate-200"></div>
+        <div>
+          <div class="text-[11px] text-slate-500">已核验 / 标星</div>
+          <div class="text-lg font-bold text-emerald-600"><span id="kpi-verified">-</span> <span class="text-xs text-amber-500 font-medium">/ ★<span id="kpi-starred">-</span></span></div>
+        </div>
+        <div class="h-7 w-px bg-slate-200"></div>
+        <div>
+          <div class="text-[11px] text-slate-500">年报 PDF 库</div>
+          <div class="text-lg font-bold text-indigo-600" id="kpi-docs">-</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btn-open-ai-drawer" class="ai-glow px-4 py-2 text-sm rounded-lg text-white font-semibold shadow-sm transition flex items-center gap-1.5">
+          <span>✨</span><span>AI 智能研判</span>
+        </button>
+        <button id="btn-open-add-modal" class="px-3.5 py-2 text-sm rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium transition">
+          + 录入情报
+        </button>
+        <button id="btn-export-excel" class="px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium transition">
+          Excel
+        </button>
+        <button id="btn-export-md" class="px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium transition">
+          Markdown
+        </button>
+      </div>
+    </header>
+
+    <!-- Toast Banner -->
+    <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg bg-slate-900 text-white text-sm shadow-xl max-w-md"></div>
+
+    <!-- Content Panels -->
+    <div class="p-6 flex-1 overflow-y-auto">
+
+      <!-- TAB 0A: Global Journals Intelligence (OpenAlex) -->
+      <section id="tab-journals" class="tab-panel space-y-5">
+        <div class="rounded-xl bg-gradient-to-r from-slate-900 via-sky-950 to-indigo-950 text-white p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs text-sky-300 font-semibold uppercase tracking-wider">OpenAlex 全球开放学术图谱 · 25万+ 期刊实时直连</div>
+              <h2 class="text-lg font-bold mt-0.5">全球期刊情报库（APC · OA 状态 · 2年均引 · 所属出版商）</h2>
+              <p class="text-xs text-slate-300 mt-1">支持按期刊名、ISSN 或学科实时体检，一键查看该刊最新论文、收藏入库并导出 Excel。</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-jmode-pub" class="px-3 py-1.5 rounded-lg bg-indigo-500 text-white text-xs font-semibold">📚 出版 ESCI/核心</button>
+              <button id="btn-jmode-comm" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium">📺 新传 SSCI 目录</button>
+              <button id="btn-jmode-live" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium">🔍 全球实时检索</button>
+              <button id="btn-jmode-saved" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium">★ 收藏 (<span id="saved-j-count">0</span>)</button>
+              <a href="/api/journals/export/excel" class="px-3 py-1.5 rounded-lg bg-emerald-500/90 hover:bg-emerald-500 text-white text-xs font-medium">导出 Excel</a>
+            </div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap gap-2">
+            <span class="text-xs text-slate-400 self-center">核心关注期刊：</span>
+            <button onclick="quickJournalSearch('Research Evaluation')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">Research Evaluation</button>
+            <button onclick="quickJournalSearch('Scientometrics')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">Scientometrics</button>
+            <button onclick="quickJournalSearch('Learned Publishing')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">Learned Publishing</button>
+            <button onclick="quickJournalSearch('Quantitative Science Studies')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">Quantitative Science Studies</button>
+            <button onclick="quickJournalSearch('Journal of Scholarly Publishing')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">Journal of Scholarly Publishing</button>
+            <button onclick="quickJournalSearch('Higher Education')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">Higher Education</button>
+          </div>
+        </div>
+
+        <form id="form-journal-search" class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap gap-3 items-center shadow-sm">
+          <input id="j-q" type="text" value="Research Evaluation" placeholder="输入期刊名称、ISSN 或关键词（如 Scientometrics / Nature / Publishing）..." class="flex-1 min-w-[240px] px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+          <select id="j-sort" class="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            <option value="cited_by_count:desc">按总被引排序</option>
+            <option value="works_count:desc">按发文量排序</option>
+            <option value="relevance_score:desc">按相关性排序</option>
+          </select>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-600 cursor-pointer">
+            <input type="checkbox" id="j-oa" class="rounded" /> 仅 OA 期刊
+          </label>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-600 cursor-pointer">
+            <input type="checkbox" id="j-doaj" class="rounded" /> 仅 DOAJ
+          </label>
+          <button type="submit" id="btn-j-search" class="px-4 py-2 text-sm rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium">
+            检索期刊
+          </button>
+        </form>
+
+        <div id="journal-results-meta" class="text-xs text-slate-500"></div>
+        <div id="journal-results-grid" class="grid grid-cols-1 xl:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- TAB 0B: Global Papers Radar (OpenAlex) -->
+      <section id="tab-papers" class="tab-panel hidden space-y-5">
+        <div class="rounded-xl bg-gradient-to-r from-indigo-950 via-slate-900 to-emerald-950 text-white p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs text-emerald-300 font-semibold uppercase tracking-wider">OpenAlex 2.5亿+ 学术论文实时雷达</div>
+              <h2 class="text-lg font-bold mt-0.5">全球前沿论文追踪（DOI · 摘要 · OA 原文直链 · 一键入情报库）</h2>
+              <p class="text-xs text-slate-300 mt-1">追踪全球科研评价、开放科学、专著 BPC、AI 出版治理最新顶刊论文，支持一键收藏或转为工作台证据卡片。</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btn-pmode-live" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-white text-xs font-semibold">实时检索</button>
+              <button id="btn-pmode-saved" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium">我的收藏论文 (<span id="saved-p-count">0</span>)</button>
+            </div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap gap-2">
+            <span class="text-xs text-slate-400 self-center">研究主题一键追踪：</span>
+            <button onclick="quickPaperSearch('research evaluation humanities open access')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">人文社科科研评价与 OA</button>
+            <button onclick="quickPaperSearch('open access monographs book processing charge')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">开放专著与 BPC</button>
+            <button onclick="quickPaperSearch('CoARA DORA responsible research assessment')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">DORA / CoARA 改革</button>
+            <button onclick="quickPaperSearch('generative AI scholarly publishing copyright licensing')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">AI 学术出版与版权</button>
+            <button onclick="quickPaperSearch('diamond open access university press')" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-xs">大学出版社与钻石 OA</button>
+          </div>
+        </div>
+
+        <form id="form-paper-search" class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap gap-3 items-center shadow-sm">
+          <input id="p-q" type="text" value="research evaluation humanities open access" placeholder="输入英文或中文论文关键词（如 Strategy Evaluation Protocol / BPC / CRIS）..." class="flex-1 min-w-[240px] px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+          <select id="p-year" class="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            <option value="2024">2024 年及以后</option>
+            <option value="2022">2022 年及以后</option>
+            <option value="2020">2020 年及以后</option>
+            <option value="">全部年份</option>
+          </select>
+          <select id="p-sort" class="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            <option value="publication_date:desc">按最新发表排序</option>
+            <option value="cited_by_count:desc">按最高被引排序</option>
+            <option value="relevance_score:desc">按相关性排序</option>
+          </select>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-600 cursor-pointer">
+            <input type="checkbox" id="p-oa" class="rounded" /> 仅看 OA 全文
+          </label>
+          <button type="submit" id="btn-p-search" class="px-4 py-2 text-sm rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium">
+            检索论文
+          </button>
+        </form>
+
+        <div id="paper-source-filter-pill" class="hidden flex items-center gap-2 text-xs"></div>
+        <div id="paper-results-meta" class="text-xs text-slate-500"></div>
+        <div id="paper-results-list" class="space-y-3"></div>
+      </section>
+
+      <!-- TAB 1: Intelligence Radar -->
+      <section id="tab-radar" class="tab-panel hidden space-y-5">
+        <!-- Quick AI Banner -->
+        <div class="rounded-xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+          <div>
+            <div class="text-xs text-sky-300 font-medium">✨ AI 研究辅助已就绪 · 借鉴 AlphaSense / SPARC / IOI 研究工作流</div>
+            <div class="text-sm text-slate-200 mt-0.5">可直接对本地情报库与年报证据发起对比提问，自动附带来源页码引用。</div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="quickAiPrompt('分析商业大社（Elsevier/Routledge/De Gruyter Brill）与大学出版社（OUP/CUP）在人文社科专著 OA 与 BPC 困境上的商业博弈')" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-white transition">
+              人文专著 BPC 博弈 →
+            </button>
+            <button onclick="quickAiPrompt('结合 PURE/CRIS、Scopus 与 Web of Science 生态，解释高校去量化评价改革为何存在声明—操作温差')" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-white transition">
+              CRIS 与评价温差 →
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap gap-3 items-center shadow-sm">
+          <select id="filter-sector" class="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            <option value="">全部阵营（全景）</option>
+            <option value="STM">STM 学术与专业</option>
+            <option value="TRADE">大众出版（五大）</option>
+            <option value="EDUCATION">教育出版</option>
+          </select>
+          <select id="filter-publisher" class="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            <option value="">全部出版商</option>
+          </select>
+          <select id="filter-category" class="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            <option value="">全部研究议题</option>
+            <option value="RESEARCH_EVAL">科研评价与工具</option>
+            <option value="OA">OA与开放科学</option>
+            <option value="AI">AI与版权治理</option>
+            <option value="INTEGRITY">学术诚信与治理</option>
+            <option value="MA_REORG">并购与板块重组</option>
+            <option value="FINANCIAL">财报与业绩</option>
+          </select>
+          <input id="filter-q" type="text" placeholder="搜索关键词（如 Scopus / OA / AI授权 / 转换协议）..." class="flex-1 min-w-[220px] px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-600 cursor-pointer">
+            <input type="checkbox" id="filter-starred" class="rounded" /> 仅标星
+          </label>
+          <button id="btn-reset-filters" class="px-3 py-2 text-sm text-slate-500 hover:text-slate-900">重置</button>
+        </div>
+
+        <div id="intel-list" class="space-y-3"></div>
+      </section>
+
+      <!-- TAB 2: Ecosystem & Governance (SPARC + IOI + ESAC Inspiration) -->
+      <section id="tab-ecosystem" class="tab-panel hidden space-y-6">
+        <!-- SPARC Research Lifecycle Matrix -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <div class="text-xs font-semibold text-indigo-600 uppercase tracking-wider">SPARC Landscape Analysis 视角</div>
+              <h2 class="text-base font-bold text-slate-900 mt-0.5">科研全生命周期 × 出版商生态控制图谱</h2>
+              <p class="text-xs text-slate-500 mt-0.5">展示主流 STM 出版商与科研基础设施巨头如何沿着“发现 → 写作 → 审稿 → 出版 → 评价 → 机构 CRIS/AI”全链条延伸</p>
+            </div>
+            <button onclick="quickAiPrompt('基于科研全生命周期生态图谱，分析 Elsevier、Clarivate 与 Digital Science 在高校科研评价基础设施上的竞争格局')" class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-medium transition">
+              ✨ AI 解读生态格局
+            </button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs border-collapse" id="lifecycle-table"></table>
+          </div>
+        </div>
+
+        <!-- IOI / ESAC Governance & Stance Comparison -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <div class="text-xs font-semibold text-emerald-600 uppercase tracking-wider">IOI Infra Finder & ESAC 视角</div>
+              <h2 class="text-base font-bold text-slate-900 mt-0.5">AI 授权 × OA 转换协议 × 科研评价改革 治理立场对比</h2>
+              <p class="text-xs text-slate-500 mt-0.5">横向对照 STM、大众出版与教育巨头在版权治理、开放科学、DORA/CoARA 评价改革与学术诚信上的制度差异</p>
+            </div>
+            <select id="gov-sector" class="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white">
+              <option value="">全部阵营</option>
+              <option value="STM">仅 STM 学术与专业</option>
+              <option value="TRADE">仅大众出版</option>
+              <option value="EDUCATION">仅教育出版</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-4" id="governance-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Publishers & Segments Panorama -->
+      <section id="tab-publishers" class="tab-panel hidden space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex gap-2 flex-wrap" id="pub-sector-tabs">
+            <button data-sector="" class="pub-sec-btn px-3.5 py-1.5 rounded-full text-sm font-medium bg-slate-900 text-white">全部 (19)</button>
+            <button data-sector="STM" class="pub-sec-btn px-3.5 py-1.5 rounded-full text-sm font-medium bg-white border border-slate-300 text-slate-700">STM 学术与专业</button>
+            <button data-sector="TRADE" class="pub-sec-btn px-3.5 py-1.5 rounded-full text-sm font-medium bg-white border border-slate-300 text-slate-700">大众出版（五大）</button>
+            <button data-sector="EDUCATION" class="pub-sec-btn px-3.5 py-1.5 rounded-full text-sm font-medium bg-white border border-slate-300 text-slate-700">教育出版</button>
+          </div>
+          <button id="btn-open-seg-modal" class="px-3.5 py-2 text-sm rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">
+            + 新增业务板块映射
+          </button>
+        </div>
+        <div id="publisher-grid" class="grid grid-cols-1 xl:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- TAB 4: Financials, Matrix & Timeline (Fiscal.ai + Global 50 Inspiration) -->
+      <section id="tab-matrix" class="tab-panel hidden space-y-6">
+        <!-- Quantitative Charts Row -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <div class="text-xs font-semibold text-sky-600 uppercase tracking-wider">Fiscal.ai / Global 50 视角</div>
+                <h2 class="text-base font-bold text-slate-900">头部出版商业务板块营收结构对比（百万美元参考口径）</h2>
+                <p class="text-xs text-slate-500">内置结构参考值，可随时录入或替换为年报精确财务数字</p>
+              </div>
+              <button id="btn-open-fin-modal" class="px-3 py-1.5 text-xs rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium">
+                + 录入年报板块营收
+              </button>
+            </div>
+            <div class="h-72">
+              <canvas id="chart-financials"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+            <div class="text-xs font-semibold text-purple-600 uppercase tracking-wider">情报议题结构</div>
+            <h2 class="text-base font-bold text-slate-900 mb-3">六大研究议题分布</h2>
+            <div class="h-72 flex items-center justify-center">
+              <canvas id="chart-categories"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Matrix -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">出版商 × 核心议题 情报密度矩阵</h2>
+              <p class="text-xs text-slate-500 mt-0.5">点击任意非零数字单元格，自动跳转到「情报雷达」查看对应明细</p>
+            </div>
+            <select id="matrix-sector" class="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white">
+              <option value="">全部阵营</option>
+              <option value="STM">仅 STM 学术与专业</option>
+              <option value="TRADE">仅大众出版</option>
+              <option value="EDUCATION">仅教育出版</option>
+            </select>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm border-collapse" id="matrix-table"></table>
+          </div>
+        </div>
+
+        <!-- Timeline -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900 mb-4">跨出版商定性事件时间轴</h2>
+          <div id="timeline-container" class="relative border-l-2 border-slate-200 ml-3 pl-6 space-y-5"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: Annual Report PDF Workbench -->
+      <section id="tab-pdf" class="tab-panel hidden space-y-5">
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900 mb-1">上传出版商年报 / 财报 PDF（自动按页精洗 + 物理页码保留）</h2>
+          <p class="text-xs text-slate-500 mb-4">自动执行断词修复、段落解缠，保留 `=== [Page X] ===` 页码标记，并自动标出业务板块、OA、AI、科研评价与并购相关页面。</p>
+          <form id="pdf-upload-form" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">所属出版商</label>
+              <select id="pdf-publisher" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"></select>
+            </div>
+            <div class="md:col-span-2">
+              <label class="block text-xs text-slate-600 mb-1">文档标题（如 RELX Annual Report 2025）</label>
+              <input id="pdf-title" type="text" required placeholder="输入年报名称" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">财年</label>
+              <input id="pdf-year" type="text" placeholder="如 2025" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">PDF 文件</label>
+              <input id="pdf-file" type="file" accept=".pdf" required class="w-full text-xs text-slate-600" />
+            </div>
+            <div class="md:col-span-5 flex justify-end">
+              <button type="submit" id="btn-pdf-upload" class="px-4 py-2 text-sm rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">
+                上传并自动精洗解析
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <h3 class="text-sm font-bold text-slate-900 mb-3">已入库年报文档</h3>
+            <div id="doc-list" class="space-y-2 text-sm"></div>
+          </div>
+
+          <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-4 flex flex-col shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900" id="doc-viewer-title">请选择左侧年报查看精洗页面</h3>
+                <p class="text-xs text-slate-500" id="doc-viewer-meta"></p>
+              </div>
+              <div class="flex items-center gap-2">
+                <select id="pdf-page-topic" class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+                  <option value="">全部页面</option>
+                  <option value="SEGMENT_REVIEW">业务板块述评</option>
+                  <option value="RESEARCH_EVAL">科研评价与工具</option>
+                  <option value="OA">OA与开放科学</option>
+                  <option value="AI">AI与版权治理</option>
+                  <option value="INTEGRITY">学术诚信</option>
+                  <option value="MA_REORG">并购与重组</option>
+                </select>
+                <input id="pdf-page-q" type="text" placeholder="页内检索关键词..." class="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg w-40" />
+                <a id="btn-download-cleaned" href="#" class="hidden px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 text-white hover:bg-slate-700">下载精洗 TXT</a>
+              </div>
+            </div>
+            <div id="doc-pages-container" class="mt-3 space-y-3 max-h-[560px] overflow-y-auto pr-1 text-sm">
+              <div class="text-slate-400 text-center py-12">上传任意出版商年报 PDF 后，即可按精确物理页码检索并一键转为情报证据卡片。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: RSS & Auto-Update -->
+      <section id="tab-rss" class="tab-panel hidden space-y-5">
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">自动更新信源管理（RSS / 官方动态源）</h2>
+              <p class="text-xs text-slate-500 mt-0.5">部署到 Google Cloud 后，后台每 12 小时自动抓取以下信源，自动去重、归类到出版商与研究议题。</p>
+            </div>
+            <button id="btn-rss-fetch-now" class="px-4 py-2 text-sm rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">
+              立即执行全量抓取
+            </button>
+          </div>
+
+          <form id="rss-add-form" class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4 p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <input id="rss-name" type="text" required placeholder="信源名称（如 Wiley Newsroom）" class="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white" />
+            <input id="rss-url" type="url" required placeholder="RSS Feed URL" class="md:col-span-2 px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white" />
+            <button type="submit" class="px-4 py-2 text-sm rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium">+ 添加信源</button>
+          </form>
+
+          <div id="rss-list" class="divide-y divide-slate-200 text-sm"></div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-900 mb-3">最近自动更新日志</h3>
+          <div id="fetch-logs" class="space-y-2 text-xs"></div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Slide-over Drawer: AI Research Analyst -->
+  <div id="ai-drawer-backdrop" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-40"></div>
+  <aside id="ai-drawer" class="fixed top-0 right-0 h-screen w-full max-w-xl bg-white shadow-2xl z-50 transform translate-x-full transition-transform duration-200 flex flex-col border-l border-slate-200">
+    <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-gradient-to-r from-indigo-50 via-white to-sky-50">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-lg">✨</span>
+          <h3 class="text-base font-bold text-slate-900">AI 出版情报研判助手</h3>
+          <span id="ai-drawer-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-medium">证据溯源</span>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">基于你本地情报库、治理档案与生态图谱实时综合研判</p>
+      </div>
+      <button id="btn-close-ai-drawer" class="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-500 text-xl">&times;</button>
+    </div>
+
+    <div class="p-4 border-b border-slate-100 bg-slate-50/70 space-y-2.5">
+      <div class="flex flex-wrap gap-1.5">
+        <button onclick="quickAiPrompt('分析商业大社（Elsevier/Routledge/De Gruyter Brill）与大学出版社（OUP/CUP）在人文社科专著 OA 与 BPC 困境上的差异')" class="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-indigo-300 text-xs text-slate-700">人文专著 BPC 与大学社</button>
+        <button onclick="quickAiPrompt('结合 PURE/CRIS、Scopus、WoS 与 Dimensions，分析出版商基础设施如何影响高校科研评价改革')" class="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-indigo-300 text-xs text-slate-700">CRIS 与科研评价底座</button>
+        <button onclick="quickAiPrompt('梳理全球出版商 AI 语料授权模式及作者版权治理差异')" class="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-indigo-300 text-xs text-slate-700">AI 语料授权与版权</button>
+        <button onclick="quickAiPrompt('为荷兰 SEP 论文第五章《对我国的启示》提供国际学术出版商最新转型的对照要点')" class="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-indigo-300 text-xs text-slate-700">论文第五章启示对照</button>
+      </div>
+      <form id="form-ai-ask" class="flex gap-2">
+        <input id="ai-question-input" type="text" required placeholder="输入你的研究问题（如：Elsevier 和 Digital Science 谁更契合 SEP 评价？）" class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white" />
+        <button type="submit" id="btn-ai-submit" class="ai-glow px-4 py-2 text-sm rounded-lg text-white font-medium shrink-0">研判</button>
+      </form>
+    </div>
+
+    <div id="ai-response-area" class="flex-1 overflow-y-auto p-5 space-y-4 text-sm">
+      <div class="text-center text-slate-400 py-14 space-y-2">
+        <div class="text-3xl">✨</div>
+        <div class="text-sm font-medium text-slate-600">点击上方快捷研究问题，或直接输入你的问题</div>
+        <div class="text-xs text-slate-400">未配置 API Key 时可免费运行“本地结构化证据综合引擎”；配置 DeepSeek/Gemini/OpenAI 后解锁深度大模型研判。</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Modal: LLM Settings -->
+  <div id="modal-llm" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-slate-900">⚙️ 配置 AI 大模型 API（可选）</h3>
+        <button id="btn-close-llm-modal" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-3">配置后将同时赋能「✨ AI 智能研判」与「RSS 抓取自动中文摘要」。密钥仅保存在你本地 SQLite 数据库中。</p>
+      <div class="flex gap-2 mb-3">
+        <button type="button" onclick="fillLlmPreset('deepseek')" class="px-2.5 py-1 rounded border border-slate-300 text-xs hover:bg-slate-50">预设：DeepSeek</button>
+        <button type="button" onclick="fillLlmPreset('gemini')" class="px-2.5 py-1 rounded border border-slate-300 text-xs hover:bg-slate-50">预设：Gemini (OpenAI兼容)</button>
+        <button type="button" onclick="fillLlmPreset('openai')" class="px-2.5 py-1 rounded border border-slate-300 text-xs hover:bg-slate-50">预设：OpenAI</button>
+      </div>
+      <form id="form-llm" class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">API Base URL</label>
+          <input id="llm-base-url" type="url" required class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">模型名称（Model）</label>
+          <input id="llm-model" type="text" required class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">API Key（留空清空，填新 Key 覆盖）</label>
+          <input id="llm-api-key" type="password" placeholder="sk-..." class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          <div class="text-[11px] text-slate-400 mt-1" id="llm-current-mask"></div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-llm" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">保存配置</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add Intelligence Item -->
+  <div id="modal-intel" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-slate-900">录入定性情报 / 年报证据卡片</h3>
+        <button id="btn-close-intel-modal" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+      <form id="form-intel" class="space-y-3 text-sm">
+        <input type="hidden" id="in-doc-id" />
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">出版商 *</label>
+            <select id="in-publisher" required class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">所属业务板块</label>
+            <select id="in-segment" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">研究议题类别 *</label>
+            <select id="in-category" required class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+              <option value="RESEARCH_EVAL">科研评价与工具</option>
+              <option value="OA">OA与开放科学</option>
+              <option value="AI">AI与版权治理</option>
+              <option value="INTEGRITY">学术诚信与治理</option>
+              <option value="MA_REORG">并购与板块重组</option>
+              <option value="FINANCIAL">财报与业绩</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">事件日期</label>
+            <input id="in-date" type="date" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">情报标题 *</label>
+          <input id="in-title" type="text" required placeholder="简洁概括核心动作或变化" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">研究摘要 *</label>
+          <textarea id="in-summary" rows="3" required placeholder="说明对业务板块、科研生态或利益相关者的影响" class="w-full px-3 py-2 border border-slate-300 rounded-lg"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">原文证据摘录（可用于论文直接溯源）</label>
+          <textarea id="in-quote" rows="2" placeholder="粘贴年报或新闻稿原文关键句" class="w-full px-3 py-2 border border-slate-300 rounded-lg"></textarea>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">出处名称</label>
+            <input id="in-source-title" type="text" placeholder="如 RELX AR 2025" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">物理页码（可选）</label>
+            <input id="in-page" type="number" min="1" placeholder="如 42" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">自定义标签（逗号分隔）</label>
+            <input id="in-tags" type="text" placeholder="如 Scopus AI,转换协议" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">来源链接（可选）</label>
+          <input id="in-url" type="url" placeholder="https://..." class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-intel" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium">保存入库</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add Segment -->
+  <div id="modal-seg" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-slate-900">新增出版商业务板块映射</h3>
+        <button id="btn-close-seg-modal" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+      <form id="form-seg" class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">所属出版商 *</label>
+          <select id="seg-publisher" required class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">原始财报板块名称 *</label>
+          <input id="seg-raw" type="text" required placeholder="如 Research Solutions" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">标准行业分类 *</label>
+          <select id="seg-std" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+            <option value="学术期刊与科研分析">学术期刊与科研分析</option>
+            <option value="科研评价与基础设施">科研评价与基础设施</option>
+            <option value="专业信息与决策分析">专业信息与决策分析</option>
+            <option value="大众图书与有声书">大众图书与有声书</option>
+            <option value="教育出版与测评">教育出版与测评</option>
+            <option value="会展与B2B服务">会展与B2B服务</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">核心产品矩阵</label>
+          <input id="seg-products" type="text" placeholder="如 Scopus, Pure, SciVal" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">战略重心与定位</label>
+          <textarea id="seg-focus" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-lg"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-seg" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">保存板块</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add Financial Segment Data -->
+  <div id="modal-fin" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-slate-900">录入年报业务板块营收数据</h3>
+        <button id="btn-close-fin-modal" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+      <form id="form-fin" class="space-y-3 text-sm">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">出版商 *</label>
+            <select id="fin-publisher" required class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">财年 *</label>
+            <input id="fin-year" type="text" required value="FY2025" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">板块名称 *</label>
+          <input id="fin-segment" type="text" required placeholder="如 STM (Elsevier)" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">折算营收（百万美元）*</label>
+            <input id="fin-rev" type="number" step="0.1" required placeholder="如 3920" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">营业利润率（%，可选）</label>
+            <input id="fin-margin" type="number" step="0.1" placeholder="如 38.0" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">备注/口径说明</label>
+          <input id="fin-note" type="text" placeholder="如 按年报口径折算" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-fin" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium">保存数据</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

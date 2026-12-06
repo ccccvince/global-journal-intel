@@ -1,0 +1,219 @@
+import os
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.getenv("GPI_DATA_DIR", BASE_DIR / "data"))
+PDF_DIR = DATA_DIR / "pdfs"
+DB_PATH = DATA_DIR / "intel.db"
+
+
+def ensure_dirs() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    PDF_DIR.mkdir(parents=True, exist_ok=True)
+
+
+@contextmanager
+def get_db():
+    ensure_dirs()
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    with get_db() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS publishers (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                name_zh TEXT NOT NULL,
+                parent_group TEXT DEFAULT '',
+                sector TEXT NOT NULL, -- STM, TRADE, EDUCATION
+                hq_country TEXT DEFAULT '',
+                currency TEXT DEFAULT 'USD',
+                fiscal_year_end TEXT DEFAULT '12-31',
+                ir_url TEXT DEFAULT '',
+                rss_url TEXT DEFAULT '',
+                description TEXT DEFAULT '',
+                keywords TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS segments (
+                id TEXT PRIMARY KEY,
+                publisher_id TEXT NOT NULL,
+                raw_name TEXT NOT NULL,
+                standard_category TEXT NOT NULL,
+                core_products TEXT DEFAULT '',
+                revenue_note TEXT DEFAULT '',
+                strategic_focus TEXT DEFAULT '',
+                status TEXT DEFAULT 'active',
+                FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS rss_sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL UNIQUE,
+                publisher_id TEXT DEFAULT '',
+                default_sector TEXT DEFAULT 'STM',
+                enabled INTEGER DEFAULT 1,
+                last_fetched_at TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                publisher_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                fiscal_year TEXT DEFAULT '',
+                filename TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                page_count INTEGER DEFAULT 0,
+                uploaded_at TEXT NOT NULL,
+                notes TEXT DEFAULT '',
+                FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS document_pages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                document_id INTEGER NOT NULL,
+                page_number INTEGER NOT NULL,
+                cleaned_text TEXT NOT NULL,
+                detected_topics TEXT DEFAULT '',
+                FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS intelligence_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                publisher_id TEXT NOT NULL,
+                segment_id TEXT DEFAULT '',
+                title TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                category TEXT NOT NULL, -- RESEARCH_EVAL, OA, AI, INTEGRITY, MA_REORG, FINANCIAL
+                event_date TEXT NOT NULL,
+                tags TEXT DEFAULT '',
+                source_type TEXT DEFAULT 'RSS', -- RSS, ANNUAL_REPORT, MANUAL
+                source_title TEXT DEFAULT '',
+                source_url TEXT DEFAULT '',
+                document_id INTEGER,
+                page_number INTEGER,
+                evidence_quote TEXT DEFAULT '',
+                verified INTEGER DEFAULT 0,
+                starred INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS fetch_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_at TEXT NOT NULL,
+                trigger_type TEXT DEFAULT 'MANUAL',
+                sources_checked INTEGER DEFAULT 0,
+                new_items INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'OK',
+                message TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS lifecycle_matrix (
+                publisher_id TEXT PRIMARY KEY,
+                discovery TEXT DEFAULT '',
+                writing_preprint TEXT DEFAULT '',
+                submission_review TEXT DEFAULT '',
+                publishing_platform TEXT DEFAULT '',
+                research_evaluation TEXT DEFAULT '',
+                cris_ai_workflow TEXT DEFAULT '',
+                FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS governance_profiles (
+                publisher_id TEXT PRIMARY KEY,
+                ai_licensing_stance TEXT DEFAULT '',
+                ai_author_policy TEXT DEFAULT '',
+                oa_ta_strategy TEXT DEFAULT '',
+                eval_reform_stance TEXT DEFAULT '',
+                integrity_measures TEXT DEFAULT '',
+                FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS segment_financials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                publisher_id TEXT NOT NULL,
+                fiscal_year TEXT NOT NULL,
+                segment_name TEXT NOT NULL,
+                revenue_usd_m REAL DEFAULT 0,
+                share_pct REAL DEFAULT 0,
+                margin_pct REAL,
+                is_estimate INTEGER DEFAULT 1,
+                note TEXT DEFAULT '',
+                FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS saved_journals (
+                id TEXT PRIMARY KEY,
+                issn_l TEXT DEFAULT '',
+                name TEXT NOT NULL,
+                publisher TEXT DEFAULT '',
+                country_code TEXT DEFAULT '',
+                is_oa INTEGER DEFAULT 0,
+                is_in_doaj INTEGER DEFAULT 0,
+                apc_usd INTEGER,
+                works_count INTEGER DEFAULT 0,
+                cited_by_count INTEGER DEFAULT 0,
+                two_yr_mean_citedness REAL DEFAULT 0,
+                h_index INTEGER DEFAULT 0,
+                homepage_url TEXT DEFAULT '',
+                saved_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS saved_papers (
+                id TEXT PRIMARY KEY,
+                doi TEXT DEFAULT '',
+                title TEXT NOT NULL,
+                publication_year INTEGER,
+                publication_date TEXT DEFAULT '',
+                journal_name TEXT DEFAULT '',
+                publisher_name TEXT DEFAULT '',
+                authors TEXT DEFAULT '',
+                cited_by_count INTEGER DEFAULT 0,
+                is_oa INTEGER DEFAULT 0,
+                oa_status TEXT DEFAULT '',
+                oa_url TEXT DEFAULT '',
+                abstract TEXT DEFAULT '',
+                saved_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS analysis_cache (
+                item_key TEXT PRIMARY KEY,
+                title_zh TEXT DEFAULT '',
+                abstract_zh TEXT DEFAULT '',
+                research_topic TEXT DEFAULT '',
+                main_content TEXT DEFAULT '',
+                methodology TEXT DEFAULT '',
+                engine_mode TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS curated_journals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                name_zh TEXT DEFAULT '',
+                issn TEXT DEFAULT '',
+                index_type TEXT NOT NULL, -- ESCI, SSCI
+                discipline TEXT NOT NULL, -- PUBLISHING, COMM
+                publisher TEXT DEFAULT '',
+                note TEXT DEFAULT ''
+            );
+            """
+        )

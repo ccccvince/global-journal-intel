@@ -1,0 +1,1106 @@
+import io
+import os
+import secrets
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.staticfiles import StaticFiles
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from pydantic import BaseModel
+
+from .database import PDF_DIR, ensure_dirs, get_db, init_db
+from .seed_data import seed_database
+from .services.ai_analyst import analyze_with_ai, get_llm_config
+from .services.openalex_client import search_journals, search_papers
+from .services.paper_analyzer import analyze_and_translate
+from .services.pdf_processor import extract_pdf_pages
+from .services.rss_fetcher import run_rss_fetch
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+security = HTTPBasic(auto_error=False)
+scheduler = AsyncIOScheduler()
+
+CATEGORY_LABELS = {
+    "RESEARCH_EVAL": "科研评价与工具",
+    "OA": "OA与开放科学",
+    "AI": "AI与版权治理",
+    "INTEGRITY": "学术诚信与治理",
+    "MA_REORG": "并购与板块重组",
+    "FINANCIAL": "财报与业绩",
+}
+
+SECTOR_LABELS = {
+    "STM": "STM 学术与专业",
+    "TRADE": "大众出版",
+    "EDUCATION": "教育出版",
+}
+
+
+def verify_access(credentials: Optional[HTTPBasicCredentials] = Depends(security)) -> None:
+    app_password = os.getenv("APP_PASSWORD", "").strip()
+    if not app_password:
+        return
+    if not credentials or not secrets.compare_digest(credentials.password, app_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="需要输入访问密码",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    ensure_dirs()
+    init_db()
+    seed_database()
+
+    hours = int(os.getenv("AUTO_FETCH_HOURS", "24"))
+    if hours > 0:
+        scheduler.add_job(
+            run_rss_fetch,
+            "interval",
+            hours=hours,
+            kwargs={"trigger_type": "SCHEDULED"},
+            id="auto_rss_fetch",
+            replace_existing=True,
+        )
+        scheduler.start()
+    try:
+        yield
+    finally:
+        if scheduler.running:
+            scheduler.shutdown(wait=False)
+
+
+app = FastAPI(
+    title="全球期刊情报库",
+    version="2.0.0",
+    lifespan=lifespan,
+    dependencies=[Depends(verify_access)],
+)
+
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+# ---------- Pydantic Models ----------
+
+class IntelligenceCreate(BaseModel):
+    publisher_id: str
+    segment_id: str = ""
+    title: str
+    summary: str
+    category: str = "RESEARCH_EVAL"
+    event_date: str = ""
+    tags: str = ""
+    source_type: str = "MANUAL"
+    source_title: str = ""
+    source_url: str = ""
+    document_id: Optional[int] = None
+    page_number: Optional[int] = None
+    evidence_quote: str = ""
+    verified: int = 1
+    starred: int = 0
+
+
+class IntelligencePatch(BaseModel):
+    publisher_id: Optional[str] = None
+    segment_id: Optional[str] = None
+    title: Optional[str] = None
+    summary: Optional[str] = None
+    category: Optional[str] = None
+    event_date: Optional[str] = None
+    tags: Optional[str] = None
+    verified: Optional[int] = None
+    starred: Optional[int] = None
+    evidence_quote: Optional[str] = None
+
+
+class RssSourceCreate(BaseModel):
+    name: str
+    url: str
+    publisher_id: str = ""
+    default_sector: str = "STM"
+
+
+class SegmentCreate(BaseModel):
+    publisher_id: str
+    raw_name: str
+    standard_category: str
+    core_products: str = ""
+    revenue_note: str = ""
+    strategic_focus: str = ""
+
+
+class FinancialCreate(BaseModel):
+    publisher_id: str
+    fiscal_year: str
+    segment_name: str
+    revenue_usd_m: float
+    share_pct: float = 0
+    margin_pct: Optional[float] = None
+    is_estimate: int = 0
+    note: str = ""
+
+
+class LlmSettingsUpdate(BaseModel):
+    api_key: str = ""
+    base_url: str = "https://api.deepseek.com/v1"
+    model: str = "deepseek-chat"
+
+
+class AiAnalyzeRequest(BaseModel):
+    question: str
+    publisher_id: str = ""
+    sector: str = ""
+
+
+class SaveJournalRequest(BaseModel):
+    id: str
+    issn_l: str = ""
+    name: str
+    publisher: str = ""
+    country_code: str = ""
+    is_oa: bool = False
+    is_in_doaj: bool = False
+    apc_usd: Optional[int] = None
+    works_count: int = 0
+    cited_by_count: int = 0
+    two_yr_mean_citedness: float = 0.0
+    h_index: int = 0
+    homepage_url: str = ""
+
+
+class SavePaperRequest(BaseModel):
+    id: str
+    doi: str = ""
+    title: str
+    publication_year: Optional[int] = None
+    publication_date: str = ""
+    journal_name: str = ""
+    publisher_name: str = ""
+    authors: str = ""
+    cited_by_count: int = 0
+    is_oa: bool = False
+    oa_status: str = ""
+    oa_url: str = ""
+    abstract: str = ""
+
+
+class PaperAnalyzeRequest(BaseModel):
+    item_key: str
+    title: str
+    abstract: str = ""
+    journal_name: str = ""
+    force: bool = False
+
+
+class CuratedJournalCreate(BaseModel):
+    name: str
+    name_zh: str = ""
+    issn: str = ""
+    index_type: str = "ESCI"
+    discipline: str = "PUBLISHING"
+    publisher: str = ""
+    note: str = ""
+
+
+# ---------- Routes ----------
+
+@app.get("/", include_in_schema=False)
+def root():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/health")
+def health():
+    return {
+        "status": "ok",
+        "auto_fetch_hours": int(os.getenv("AUTO_FETCH_HOURS", "12")),
+        "llm_configured": bool(os.getenv("LLM_API_KEY", "").strip()),
+        "password_protected": bool(os.getenv("APP_PASSWORD", "").strip()),
+    }
+
+
+@app.get("/api/overview")
+def get_overview():
+    with get_db() as conn:
+        pub_count = conn.execute("SELECT COUNT(*) FROM publishers").fetchone()[0]
+        seg_count = conn.execute("SELECT COUNT(*) FROM segments").fetchone()[0]
+        intel_count = conn.execute("SELECT COUNT(*) FROM intelligence_items").fetchone()[0]
+        doc_count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        verified_count = conn.execute("SELECT COUNT(*) FROM intelligence_items WHERE verified = 1").fetchone()[0]
+        starred_count = conn.execute("SELECT COUNT(*) FROM intelligence_items WHERE starred = 1").fetchone()[0]
+        saved_journals_count = conn.execute("SELECT COUNT(*) FROM saved_journals").fetchone()[0]
+        saved_papers_count = conn.execute("SELECT COUNT(*) FROM saved_papers").fetchone()[0]
+
+        by_sector = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT p.sector, COUNT(DISTINCT p.id) AS publishers, COUNT(i.id) AS intel_count
+                FROM publishers p
+                LEFT JOIN intelligence_items i ON i.publisher_id = p.id
+                GROUP BY p.sector
+                """
+            ).fetchall()
+        ]
+        by_category = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT category, COUNT(*) AS count
+                FROM intelligence_items
+                GROUP BY category
+                ORDER BY count DESC
+                """
+            ).fetchall()
+        ]
+        last_log = conn.execute("SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 1").fetchone()
+
+    return {
+        "counts": {
+            "publishers": pub_count,
+            "segments": seg_count,
+            "intelligence": intel_count,
+            "documents": doc_count,
+            "verified": verified_count,
+            "starred": starred_count,
+            "saved_journals": saved_journals_count,
+            "saved_papers": saved_papers_count,
+        },
+        "by_sector": by_sector,
+        "by_category": by_category,
+        "category_labels": CATEGORY_LABELS,
+        "sector_labels": SECTOR_LABELS,
+        "last_fetch": dict(last_log) if last_log else None,
+        "llm_configured": bool(get_llm_config()["api_key"]),
+        "llm_model": get_llm_config()["model"] if get_llm_config()["api_key"] else "",
+    }
+
+
+@app.get("/api/publishers")
+def list_publishers(sector: str = ""):
+    with get_db() as conn:
+        if sector:
+            pubs = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM publishers WHERE sector = ? ORDER BY sector, name", (sector,)
+                ).fetchall()
+            ]
+        else:
+            pubs = [
+                dict(r)
+                for r in conn.execute("SELECT * FROM publishers ORDER BY sector, name").fetchall()
+            ]
+        segs = [dict(r) for r in conn.execute("SELECT * FROM segments ORDER BY publisher_id, raw_name").fetchall()]
+        counts = {
+            r["publisher_id"]: r["cnt"]
+            for r in conn.execute(
+                "SELECT publisher_id, COUNT(*) AS cnt FROM intelligence_items GROUP BY publisher_id"
+            ).fetchall()
+        }
+
+    seg_map: Dict[str, List[Dict[str, Any]]] = {}
+    for s in segs:
+        seg_map.setdefault(s["publisher_id"], []).append(s)
+
+    for p in pubs:
+        p["segments"] = seg_map.get(p["id"], [])
+        p["intel_count"] = counts.get(p["id"], 0)
+    return pubs
+
+
+@app.post("/api/segments")
+def create_segment(payload: SegmentCreate):
+    seg_id = f"{payload.publisher_id}_{secrets.token_hex(3)}"
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO segments (id, publisher_id, raw_name, standard_category, core_products, revenue_note, strategic_focus)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                seg_id,
+                payload.publisher_id,
+                payload.raw_name.strip(),
+                payload.standard_category.strip(),
+                payload.core_products.strip(),
+                payload.revenue_note.strip(),
+                payload.strategic_focus.strip(),
+            ),
+        )
+    return {"id": seg_id, "status": "created"}
+
+
+@app.get("/api/matrix")
+def get_matrix(sector: str = ""):
+    with get_db() as conn:
+        if sector:
+            pubs = [
+                dict(r)
+                for r in conn.execute("SELECT id, name, name_zh, sector FROM publishers WHERE sector = ? ORDER BY name", (sector,)).fetchall()
+            ]
+        else:
+            pubs = [
+                dict(r)
+                for r in conn.execute("SELECT id, name, name_zh, sector FROM publishers ORDER BY sector, name").fetchall()
+            ]
+
+        rows = conn.execute(
+            "SELECT publisher_id, category, COUNT(*) AS cnt FROM intelligence_items GROUP BY publisher_id, category"
+        ).fetchall()
+
+    cell_map = {(r["publisher_id"], r["category"]): r["cnt"] for r in rows}
+    categories = list(CATEGORY_LABELS.keys())
+    matrix = []
+    for p in pubs:
+        counts = {c: cell_map.get((p["id"], c), 0) for c in categories}
+        total = sum(counts.values())
+        matrix.append({**p, "counts": counts, "total": total})
+    return {"categories": CATEGORY_LABELS, "rows": matrix}
+
+
+def _query_intelligence(
+    sector: str = "",
+    publisher_id: str = "",
+    category: str = "",
+    q: str = "",
+    starred: Optional[int] = None,
+    verified: Optional[int] = None,
+    source_type: str = "",
+    limit: int = 200,
+) -> List[Dict[str, Any]]:
+    clauses = []
+    params: List[Any] = []
+
+    if sector:
+        clauses.append("p.sector = ?")
+        params.append(sector)
+    if publisher_id:
+        clauses.append("i.publisher_id = ?")
+        params.append(publisher_id)
+    if category:
+        clauses.append("i.category = ?")
+        params.append(category)
+    if starred is not None:
+        clauses.append("i.starred = ?")
+        params.append(starred)
+    if verified is not None:
+        clauses.append("i.verified = ?")
+        params.append(verified)
+    if source_type:
+        clauses.append("i.source_type = ?")
+        params.append(source_type)
+    if q:
+        like = f"%{q.strip()}%"
+        clauses.append(
+            "(i.title LIKE ? OR i.summary LIKE ? OR i.tags LIKE ? OR i.evidence_quote LIKE ? OR p.name LIKE ? OR p.name_zh LIKE ?)"
+        )
+        params.extend([like] * 6)
+
+    where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    sql = f"""
+        SELECT i.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector AS publisher_sector,
+               COALESCE(s.raw_name, '') AS segment_name, COALESCE(s.standard_category, '') AS segment_standard
+        FROM intelligence_items i
+        JOIN publishers p ON p.id = i.publisher_id
+        LEFT JOIN segments s ON s.id = i.segment_id
+        {where_sql}
+        ORDER BY i.event_date DESC, i.id DESC
+        LIMIT ?
+    """
+    params.append(limit)
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+@app.get("/api/intelligence")
+def list_intelligence(
+    sector: str = "",
+    publisher_id: str = "",
+    category: str = "",
+    q: str = "",
+    starred: Optional[int] = None,
+    verified: Optional[int] = None,
+    source_type: str = "",
+    limit: int = Query(default=200, le=1000),
+):
+    return _query_intelligence(sector, publisher_id, category, q, starred, verified, source_type, limit)
+
+
+@app.post("/api/intelligence")
+def create_intelligence(item: IntelligenceCreate):
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    event_date = item.event_date.strip() or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO intelligence_items
+            (publisher_id, segment_id, title, summary, category, event_date, tags, source_type, source_title, source_url, document_id, page_number, evidence_quote, verified, starred, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item.publisher_id,
+                item.segment_id,
+                item.title.strip(),
+                item.summary.strip(),
+                item.category,
+                event_date,
+                item.tags.strip(),
+                item.source_type,
+                item.source_title.strip(),
+                item.source_url.strip(),
+                item.document_id,
+                item.page_number,
+                item.evidence_quote.strip(),
+                item.verified,
+                item.starred,
+                now,
+            ),
+        )
+        new_id = cur.lastrowid
+    return {"id": new_id, "status": "created"}
+
+
+@app.patch("/api/intelligence/{item_id}")
+def update_intelligence(item_id: int, patch: IntelligencePatch):
+    data = patch.model_dump(exclude_none=True)
+    if not data:
+        return {"status": "noop"}
+    cols = ", ".join(f"{k} = ?" for k in data.keys())
+    vals = list(data.values()) + [item_id]
+    with get_db() as conn:
+        conn.execute(f"UPDATE intelligence_items SET {cols} WHERE id = ?", vals)
+    return {"id": item_id, "status": "updated"}
+
+
+@app.delete("/api/intelligence/{item_id}")
+def delete_intelligence(item_id: int):
+    with get_db() as conn:
+        conn.execute("DELETE FROM intelligence_items WHERE id = ?", (item_id,))
+    return {"id": item_id, "status": "deleted"}
+
+
+# ---------- RSS & Auto-Updater ----------
+
+@app.get("/api/rss")
+def list_rss():
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM rss_sources ORDER BY id").fetchall()]
+
+
+@app.post("/api/rss")
+def add_rss(src: RssSourceCreate):
+    with get_db() as conn:
+        try:
+            cur = conn.execute(
+                "INSERT INTO rss_sources (name, url, publisher_id, default_sector) VALUES (?, ?, ?, ?)",
+                (src.name.strip(), src.url.strip(), src.publisher_id.strip(), src.default_sector),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"添加失败（可能 URL 已存在）: {exc}")
+    return {"id": cur.lastrowid, "status": "created"}
+
+
+@app.delete("/api/rss/{source_id}")
+def delete_rss(source_id: int):
+    with get_db() as conn:
+        conn.execute("DELETE FROM rss_sources WHERE id = ?", (source_id,))
+    return {"status": "deleted"}
+
+
+@app.post("/api/rss/fetch")
+async def trigger_rss_fetch():
+    return await run_rss_fetch(trigger_type="MANUAL")
+
+
+@app.get("/api/fetch-logs")
+def get_fetch_logs():
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 20").fetchall()]
+
+
+# ---------- Annual Report PDF Workbench ----------
+
+@app.get("/api/documents")
+def list_documents():
+    with get_db() as conn:
+        return [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT d.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh
+                FROM documents d
+                JOIN publishers p ON p.id = d.publisher_id
+                ORDER BY d.id DESC
+                """
+            ).fetchall()
+        ]
+
+
+@app.post("/api/documents/upload")
+async def upload_document(
+    publisher_id: str = Form(...),
+    title: str = Form(...),
+    fiscal_year: str = Form(""),
+    notes: str = Form(""),
+    file: UploadFile = File(...),
+):
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="请上传 .pdf 格式的年报或财报文件")
+
+    ensure_dirs()
+    safe_name = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}_{Path(file.filename).name}"
+    dest_path = PDF_DIR / safe_name
+
+    content = await file.read()
+    dest_path.write_bytes(content)
+
+    try:
+        total_pages, pages = extract_pdf_pages(dest_path)
+    except Exception as exc:
+        dest_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=f"PDF 解析失败: {exc}")
+
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO documents (publisher_id, title, fiscal_year, filename, file_path, page_count, uploaded_at, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (publisher_id, title.strip(), fiscal_year.strip(), file.filename, str(dest_path), total_pages, now, notes.strip()),
+        )
+        doc_id = cur.lastrowid
+        conn.executemany(
+            """
+            INSERT INTO document_pages (document_id, page_number, cleaned_text, detected_topics)
+            VALUES (?, ?, ?, ?)
+            """,
+            [(doc_id, p["page_number"], p["cleaned_text"], p["detected_topics"]) for p in pages],
+        )
+
+    high_value_pages = sum(1 for p in pages if p["detected_topics"])
+    return {
+        "id": doc_id,
+        "page_count": total_pages,
+        "high_value_pages": high_value_pages,
+        "status": "parsed",
+    }
+
+
+@app.get("/api/documents/{doc_id}/pages")
+def get_document_pages(doc_id: int, topic: str = "", q: str = "", only_tagged: bool = False):
+    clauses = ["document_id = ?"]
+    params: List[Any] = [doc_id]
+    if topic:
+        clauses.append("detected_topics LIKE ?")
+        params.append(f"%{topic}%")
+    if only_tagged:
+        clauses.append("detected_topics != ''")
+    if q:
+        clauses.append("cleaned_text LIKE ?")
+        params.append(f"%{q.strip()}%")
+
+    with get_db() as conn:
+        doc = conn.execute(
+            """
+            SELECT d.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh
+            FROM documents d JOIN publishers p ON p.id = d.publisher_id
+            WHERE d.id = ?
+            """,
+            (doc_id,),
+        ).fetchone()
+        if not doc:
+            raise HTTPException(status_code=404, detail="文档不存在")
+        pages = [
+            dict(r)
+            for r in conn.execute(
+                f"SELECT page_number, cleaned_text, detected_topics FROM document_pages WHERE {' AND '.join(clauses)} ORDER BY page_number",
+                params,
+            ).fetchall()
+        ]
+    return {"document": dict(doc), "pages": pages}
+
+
+@app.get("/api/documents/{doc_id}/download-cleaned")
+def download_cleaned_text(doc_id: int):
+    with get_db() as conn:
+        doc = conn.execute(
+            "SELECT d.*, p.name AS publisher_name FROM documents d JOIN publishers p ON p.id = d.publisher_id WHERE d.id = ?",
+            (doc_id,),
+        ).fetchone()
+        if not doc:
+            raise HTTPException(status_code=404, detail="文档不存在")
+        pages = conn.execute(
+            "SELECT page_number, cleaned_text, detected_topics FROM document_pages WHERE document_id = ? ORDER BY page_number",
+            (doc_id,),
+        ).fetchall()
+
+    lines = [
+        f"# {doc['title']} ({doc['publisher_name']} | FY {doc['fiscal_year']})",
+        f"# Pages: {doc['page_count']} | Source: {doc['filename']}",
+        "",
+    ]
+    for p in pages:
+        tag_str = f" [Topics: {p['detected_topics']}]" if p["detected_topics"] else ""
+        lines.append(f"=== [Page {p['page_number']}]{tag_str} ===")
+        lines.append(p["cleaned_text"])
+        lines.append("")
+
+    content = "\n".join(lines)
+    filename = f"cleaned_{doc_id}_{doc['fiscal_year'] or 'report'}.txt"
+    return PlainTextResponse(
+        content=content,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.delete("/api/documents/{doc_id}")
+def delete_document(doc_id: int):
+    with get_db() as conn:
+        row = conn.execute("SELECT file_path FROM documents WHERE id = ?", (doc_id,)).fetchone()
+        if row and row["file_path"]:
+            Path(row["file_path"]).unlink(missing_ok=True)
+        conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+    return {"status": "deleted"}
+
+
+# ---------- Benchmark Modules: SPARC Lifecycle, IOI/ESAC Governance, Segment Financials, AI Analyst ----------
+
+@app.get("/api/lifecycle")
+def get_lifecycle():
+    with get_db() as conn:
+        return [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT l.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector
+                FROM lifecycle_matrix l
+                JOIN publishers p ON p.id = l.publisher_id
+                ORDER BY p.name
+                """
+            ).fetchall()
+        ]
+
+
+@app.get("/api/governance")
+def get_governance(sector: str = ""):
+    with get_db() as conn:
+        if sector:
+            rows = conn.execute(
+                """
+                SELECT g.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector
+                FROM governance_profiles g
+                JOIN publishers p ON p.id = g.publisher_id
+                WHERE p.sector = ?
+                ORDER BY p.sector, p.name
+                """,
+                (sector,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT g.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector
+                FROM governance_profiles g
+                JOIN publishers p ON p.id = g.publisher_id
+                ORDER BY p.sector, p.name
+                """
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+
+@app.get("/api/financials")
+def get_financials(publisher_id: str = ""):
+    with get_db() as conn:
+        if publisher_id:
+            rows = conn.execute(
+                """
+                SELECT f.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector
+                FROM segment_financials f
+                JOIN publishers p ON p.id = f.publisher_id
+                WHERE f.publisher_id = ?
+                ORDER BY f.fiscal_year DESC, f.revenue_usd_m DESC
+                """,
+                (publisher_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT f.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector
+                FROM segment_financials f
+                JOIN publishers p ON p.id = f.publisher_id
+                ORDER BY f.publisher_id, f.revenue_usd_m DESC
+                """
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+
+@app.post("/api/financials")
+def add_financial(payload: FinancialCreate):
+    with get_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO segment_financials (publisher_id, fiscal_year, segment_name, revenue_usd_m, share_pct, margin_pct, is_estimate, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload.publisher_id,
+                payload.fiscal_year.strip(),
+                payload.segment_name.strip(),
+                payload.revenue_usd_m,
+                payload.share_pct,
+                payload.margin_pct,
+                payload.is_estimate,
+                payload.note.strip(),
+            ),
+        )
+    return {"id": cur.lastrowid, "status": "created"}
+
+
+@app.delete("/api/financials/{fin_id}")
+def delete_financial(fin_id: int):
+    with get_db() as conn:
+        conn.execute("DELETE FROM segment_financials WHERE id = ?", (fin_id,))
+    return {"status": "deleted"}
+
+
+@app.get("/api/settings/llm")
+def read_llm_settings():
+    cfg = get_llm_config()
+    masked = ""
+    if cfg["api_key"]:
+        k = cfg["api_key"]
+        masked = f"{k[:4]}...{k[-4:]}" if len(k) > 10 else "****"
+    return {
+        "configured": bool(cfg["api_key"]),
+        "api_key_masked": masked,
+        "base_url": cfg["base_url"],
+        "model": cfg["model"],
+    }
+
+
+@app.post("/api/settings/llm")
+def save_llm_settings(payload: LlmSettingsUpdate):
+    with get_db() as conn:
+        if payload.api_key != "__KEEP__":
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES ('llm_api_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (payload.api_key.strip(),),
+            )
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('llm_base_url', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (payload.base_url.strip(),),
+        )
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('llm_model', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (payload.model.strip(),),
+        )
+    return {"status": "saved", "configured": bool(get_llm_config()["api_key"])}
+
+
+@app.post("/api/ai/analyze")
+async def ai_analyze(payload: AiAnalyzeRequest):
+    if not payload.question.strip():
+        raise HTTPException(status_code=400, detail="请输入研究问题")
+    return await analyze_with_ai(
+        question=payload.question.strip(),
+        publisher_id=payload.publisher_id.strip(),
+        sector=payload.sector.strip(),
+    )
+
+
+# ---------- Global Journals & Papers Intelligence (OpenAlex) ----------
+
+@app.get("/api/journals/curated")
+def api_curated_journals(discipline: str = "", index_type: str = ""):
+    clauses = []
+    params: List[Any] = []
+    if discipline:
+        clauses.append("discipline = ?")
+        params.append(discipline)
+    if index_type:
+        clauses.append("index_type = ?")
+        params.append(index_type)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    with get_db() as conn:
+        return [
+            dict(r)
+            for r in conn.execute(
+                f"SELECT * FROM curated_journals {where} ORDER BY discipline, index_type, id",
+                params,
+            ).fetchall()
+        ]
+
+
+@app.post("/api/journals/curated")
+def api_add_curated_journal(payload: CuratedJournalCreate):
+    with get_db() as conn:
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO curated_journals (name, name_zh, issn, index_type, discipline, publisher, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    payload.name.strip(),
+                    payload.name_zh.strip(),
+                    payload.issn.strip(),
+                    payload.index_type.strip().upper(),
+                    payload.discipline.strip().upper(),
+                    payload.publisher.strip(),
+                    payload.note.strip(),
+                ),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"添加失败（可能期刊名已存在）: {exc}")
+    return {"id": cur.lastrowid, "status": "created"}
+
+
+@app.delete("/api/journals/curated/{cid}")
+def api_delete_curated_journal(cid: int):
+    with get_db() as conn:
+        conn.execute("DELETE FROM curated_journals WHERE id = ?", (cid,))
+    return {"status": "deleted"}
+
+@app.get("/api/journals/search")
+async def api_search_journals(
+    q: str = "",
+    oa_only: bool = False,
+    doaj_only: bool = False,
+    sort: str = "cited_by_count:desc",
+    per_page: int = Query(default=18, le=50),
+):
+    try:
+        return await search_journals(q=q, oa_only=oa_only, doaj_only=doaj_only, sort=sort, per_page=per_page)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenAlex 期刊检索暂时不可用: {exc}")
+
+
+@app.get("/api/journals/saved")
+def api_saved_journals():
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM saved_journals ORDER BY saved_at DESC").fetchall()]
+
+
+@app.post("/api/journals/save")
+def api_save_journal(j: SaveJournalRequest):
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO saved_journals
+            (id, issn_l, name, publisher, country_code, is_oa, is_in_doaj, apc_usd, works_count, cited_by_count, two_yr_mean_citedness, h_index, homepage_url, saved_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              works_count = excluded.works_count,
+              cited_by_count = excluded.cited_by_count,
+              two_yr_mean_citedness = excluded.two_yr_mean_citedness,
+              apc_usd = excluded.apc_usd,
+              saved_at = excluded.saved_at
+            """,
+            (
+                j.id, j.issn_l, j.name, j.publisher, j.country_code,
+                1 if j.is_oa else 0, 1 if j.is_in_doaj else 0, j.apc_usd,
+                j.works_count, j.cited_by_count, j.two_yr_mean_citedness, j.h_index, j.homepage_url, now,
+            ),
+        )
+    return {"id": j.id, "status": "saved"}
+
+
+@app.delete("/api/journals/saved/{journal_id}")
+def api_delete_saved_journal(journal_id: str):
+    with get_db() as conn:
+        conn.execute("DELETE FROM saved_journals WHERE id = ?", (journal_id,))
+    return {"status": "deleted"}
+
+
+@app.get("/api/journals/export/excel")
+def export_saved_journals_excel():
+    with get_db() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM saved_journals ORDER BY two_yr_mean_citedness DESC").fetchall()]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "收藏期刊情报库"
+    headers = ["期刊名称", "ISSN", "所属出版商", "国家", "开放获取", "DOAJ收录", "APC (USD)", "2年均引", "h-index", "总发文量", "总被引数", "官网"]
+    ws.append(headers)
+    header_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+    header_font = Font(color="FFFFFF", bold=True)
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+    for r in rows:
+        ws.append([
+            r["name"], r["issn_l"], r["publisher"], r["country_code"],
+            "是" if r["is_oa"] else "否", "是" if r["is_in_doaj"] else "否",
+            r["apc_usd"] if r["apc_usd"] is not None else "",
+            r["two_yr_mean_citedness"], r["h_index"], r["works_count"], r["cited_by_count"], r["homepage_url"],
+        ])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="saved_journals_{datetime.now().strftime("%Y%m%d")}.xlsx"'},
+    )
+
+
+@app.get("/api/papers/search")
+async def api_search_papers(
+    q: str = "",
+    source_id: str = "",
+    issn: str = "",
+    year_from: Optional[int] = None,
+    oa_only: bool = False,
+    sort: str = "publication_date:desc",
+    per_page: int = Query(default=18, le=50),
+):
+    try:
+        return await search_papers(
+            q=q, source_id=source_id, issn=issn, year_from=year_from, oa_only=oa_only, sort=sort, per_page=per_page
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenAlex 论文检索暂时不可用: {exc}")
+
+
+@app.get("/api/papers/saved")
+def api_saved_papers():
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM saved_papers ORDER BY saved_at DESC").fetchall()]
+
+
+@app.post("/api/papers/save")
+def api_save_paper(p: SavePaperRequest):
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO saved_papers
+            (id, doi, title, publication_year, publication_date, journal_name, publisher_name, authors, cited_by_count, is_oa, oa_status, oa_url, abstract, saved_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET cited_by_count = excluded.cited_by_count, saved_at = excluded.saved_at
+            """,
+            (
+                p.id, p.doi, p.title, p.publication_year, p.publication_date, p.journal_name,
+                p.publisher_name, p.authors, p.cited_by_count, 1 if p.is_oa else 0, p.oa_status, p.oa_url, p.abstract, now,
+            ),
+        )
+    return {"id": p.id, "status": "saved"}
+
+
+@app.delete("/api/papers/saved/{paper_id}")
+def api_delete_saved_paper(paper_id: str):
+    with get_db() as conn:
+        conn.execute("DELETE FROM saved_papers WHERE id = ?", (paper_id,))
+    return {"status": "deleted"}
+
+
+@app.post("/api/papers/analyze")
+async def api_analyze_paper(payload: PaperAnalyzeRequest):
+    return await analyze_and_translate(
+        item_key=payload.item_key.strip(),
+        title=payload.title.strip(),
+        abstract=payload.abstract.strip(),
+        journal_name=payload.journal_name.strip(),
+        force=payload.force,
+    )
+
+
+# ---------- Exports ----------
+
+@app.get("/api/export/excel")
+def export_excel(sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None):
+    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "全球出版商情报汇总"
+
+    headers = [
+        "日期", "阵营", "出版商", "业务板块", "情报类别", "标题", "摘要",
+        "标签", "原文摘录/证据", "出处", "页码", "链接", "已核验", "标星",
+    ]
+    ws.append(headers)
+    header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    header_font = Font(color="FFFFFF", bold=True)
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+
+    for it in items:
+        ws.append([
+            it["event_date"],
+            SECTOR_LABELS.get(it["publisher_sector"], it["publisher_sector"]),
+            f"{it['publisher_name']} ({it['publisher_name_zh']})",
+            it["segment_name"] or "-",
+            CATEGORY_LABELS.get(it["category"], it["category"]),
+            it["title"],
+            it["summary"],
+            it["tags"],
+            it["evidence_quote"],
+            it["source_title"],
+            f"p.{it['page_number']}" if it["page_number"] else "",
+            it["source_url"],
+            "是" if it["verified"] else "待核验",
+            "★" if it["starred"] else "",
+        ])
+
+    widths = [12, 16, 26, 24, 16, 36, 48, 22, 42, 26, 8, 30, 10, 6]
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[ws.cell(row=1, column=idx).column_letter].width = w
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    filename = f"publisher_intel_{datetime.now().strftime('%Y%m%d')}.xlsx"
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/export/markdown")
+def export_markdown(sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None):
+    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000)
+
+    lines = [
+        "# 全球出版商业务板块与定性情报汇编",
+        f"> 导出时间：{datetime.now().strftime('%Y-%m-%d %H:%M')} | 共 {len(items)} 条记录",
+        "",
+    ]
+    for idx, it in enumerate(items, start=1):
+        cat_zh = CATEGORY_LABELS.get(it["category"], it["category"])
+        sec_zh = SECTOR_LABELS.get(it["publisher_sector"], it["publisher_sector"])
+        cite = it["source_title"] or it["source_type"]
+        if it["page_number"]:
+            cite += f", p.{it['page_number']}"
+        lines.append(f"## {idx}. {it['title']}")
+        lines.append(
+            f"- **时间**：{it['event_date']} | **出版商**：{it['publisher_name']}（{it['publisher_name_zh']}） | **阵营**：{sec_zh}"
+        )
+        lines.append(
+            f"- **类别**：{cat_zh} | **业务板块**：{it['segment_name'] or '未指定'} | **标签**：{it['tags'] or '-'}"
+        )
+        lines.append(f"- **摘要**：{it['summary']}")
+        if it["evidence_quote"]:
+            lines.append(f"> 原文/证据摘录：{it['evidence_quote']}  — `[{cite}]`")
+        if it["source_url"]:
+            lines.append(f"- **链接**：{it['source_url']}")
+        lines.append("")
+
+    filename = f"publisher_intel_{datetime.now().strftime('%Y%m%d')}.md"
+    return PlainTextResponse(
+        content="\n".join(lines),
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

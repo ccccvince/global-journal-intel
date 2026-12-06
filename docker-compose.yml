@@ -1,0 +1,12 @@
+services:
+  publisher-intel:
+    build: .
+    container_name: global_publisher_intel
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    mem_limit: 512m
