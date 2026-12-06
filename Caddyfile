@@ -1,0 +1,4 @@
+{$APP_DOMAIN:qkpublishing.us.ci} {
+    encode gzip
+    reverse_proxy publisher-intel:8000
+}
