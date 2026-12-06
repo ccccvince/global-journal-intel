@@ -25,6 +25,8 @@ const state = {
   journalCache: {},
   paperCache: {},
   paperSourceFilter: null, // { id, issn, name }
+  authMode: "code", // code | password | register
+  currentUser: null,
 };
 
 function showToast(msg, isError = false) {
@@ -1180,6 +1182,60 @@ window.fillLlmPreset = (provider) => {
   }
 };
 
+// ---------- Frontend User Auth (Email Verification / Password) ----------
+async function loadAuthState() {
+  try {
+    const res = await api("/api/auth/me");
+    state.currentUser = res.user;
+    const slot = document.getElementById("user-auth-slot");
+    if (res.user) {
+      slot.innerHTML = `
+        <span class="px-3 py-1.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-semibold">${esc(res.user.nickname || res.user.email)}</span>
+        <button onclick="logoutUser()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600">退出</button>
+      `;
+    } else {
+      slot.innerHTML = `<button onclick="openAuthModal()" class="px-3.5 py-2 text-sm rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold transition">登录 / 注册</button>`;
+    }
+    const tip = document.getElementById("auth-email-tip");
+    if (tip) {
+      tip.textContent = res.email_configured
+        ? "未注册邮箱通过验证码登录后将自动创建账号"
+        : "提示：管理员尚未在 /admin 后台配置邮箱发信 API";
+    }
+  } catch {}
+}
+
+window.openAuthModal = () => {
+  document.getElementById("modal-auth").classList.remove("hidden");
+  setAuthMode("code");
+};
+
+function closeAuthModal() {
+  document.getElementById("modal-auth").classList.add("hidden");
+  document.getElementById("form-user-auth").reset();
+}
+
+function setAuthMode(mode) {
+  state.authMode = mode;
+  document.querySelectorAll(".auth-mode-btn").forEach((b) => {
+    b.className =
+      b.dataset.authMode === mode
+        ? "auth-mode-btn py-2 rounded-lg bg-white text-indigo-700 shadow-sm"
+        : "auth-mode-btn py-2 rounded-lg text-slate-600";
+  });
+  document.getElementById("auth-code-row").classList.toggle("hidden", mode === "password");
+  document.getElementById("auth-password-row").classList.toggle("hidden", mode === "code");
+  document.getElementById("auth-nickname-row").classList.toggle("hidden", mode !== "register");
+  document.getElementById("btn-auth-submit").textContent =
+    mode === "code" ? "验证码一键登录 / 注册" : mode === "password" ? "密码登录" : "完成注册并登录";
+}
+
+window.logoutUser = async () => {
+  await api("/api/auth/logout", { method: "POST" });
+  showToast("已退出登录");
+  loadAuthState();
+};
+
 // ---------- Events ----------
 function bindEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -1249,18 +1305,96 @@ function bindEvents() {
     if (q) runAiAnalysis(q);
   });
 
-  // LLM Settings Modal
-  const closeLlmModal = () => document.getElementById("modal-llm").classList.add("hidden");
-  document.getElementById("btn-open-llm-modal").addEventListener("click", async () => {
-    const cfg = await api("/api/settings/llm");
-    document.getElementById("llm-base-url").value = cfg.base_url || "https://api.deepseek.com/v1";
-    document.getElementById("llm-model").value = cfg.model || "deepseek-chat";
-    document.getElementById("llm-api-key").value = "";
-    document.getElementById("llm-current-mask").textContent = cfg.configured
-      ? `当前已配置密钥：${cfg.api_key_masked}（如需保留密钥仅改模型，直接取消或重新填入）`
-      : "当前未配置密钥（使用免费本地综合模式）";
-    document.getElementById("modal-llm").classList.remove("hidden");
+  // User Auth Modal events
+  const openAuthBtn = document.getElementById("btn-open-auth-modal");
+  if (openAuthBtn) openAuthBtn.addEventListener("click", window.openAuthModal);
+  document.getElementById("btn-close-auth-modal").addEventListener("click", closeAuthModal);
+  document.querySelectorAll(".auth-mode-btn").forEach((b) => {
+    b.addEventListener("click", () => setAuthMode(b.dataset.authMode));
   });
+
+  document.getElementById("btn-send-code").addEventListener("click", async () => {
+    const email = document.getElementById("auth-email").value.trim();
+    if (!email) return showToast("请先输入邮箱地址", true);
+    const btn = document.getElementById("btn-send-code");
+    btn.disabled = true;
+    btn.textContent = "发送中...";
+    try {
+      const res = await api("/api/auth/send-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, purpose: state.authMode }),
+      });
+      showToast(res.message);
+      let sec = 60;
+      const timer = setInterval(() => {
+        sec -= 1;
+        if (sec <= 0) {
+          clearInterval(timer);
+          btn.disabled = false;
+          btn.textContent = "获取验证码";
+        } else {
+          btn.textContent = `${sec}s 后重试`;
+        }
+      }, 1000);
+    } catch (err) {
+      showToast(err.message, true);
+      btn.disabled = false;
+      btn.textContent = "获取验证码";
+    }
+  });
+
+  document.getElementById("form-user-auth").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = document.getElementById("auth-email").value.trim();
+    const code = document.getElementById("auth-code").value.trim();
+    const password = document.getElementById("auth-password").value;
+    const nickname = document.getElementById("auth-nickname").value.trim();
+    try {
+      if (state.authMode === "register") {
+        await api("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, code, password, nickname }),
+        });
+        showToast("注册成功，已自动登录");
+      } else if (state.authMode === "code") {
+        await api("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, code }),
+        });
+        showToast("登录成功");
+      } else {
+        await api("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        showToast("登录成功");
+      }
+      closeAuthModal();
+      loadAuthState();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // LLM Settings Modal (moved to /admin; guard if button absent)
+  const closeLlmModal = () => document.getElementById("modal-llm").classList.add("hidden");
+  const openLlmBtn = document.getElementById("btn-open-llm-modal");
+  if (openLlmBtn) {
+    openLlmBtn.addEventListener("click", async () => {
+      const cfg = await api("/api/settings/llm");
+      document.getElementById("llm-base-url").value = cfg.base_url || "https://api.deepseek.com/v1";
+      document.getElementById("llm-model").value = cfg.model || "deepseek-chat";
+      document.getElementById("llm-api-key").value = "";
+      document.getElementById("llm-current-mask").textContent = cfg.configured
+        ? `当前已配置密钥：${cfg.api_key_masked}（如需保留密钥仅改模型，直接取消或重新填入）`
+        : "当前未配置密钥（使用免费本地综合模式）";
+      document.getElementById("modal-llm").classList.remove("hidden");
+    });
+  }
   document.getElementById("btn-close-llm-modal").addEventListener("click", closeLlmModal);
   document.getElementById("btn-cancel-llm").addEventListener("click", closeLlmModal);
   document.getElementById("form-llm").addEventListener("submit", async (e) => {
@@ -1447,6 +1581,6 @@ function bindEvents() {
 // ---------- Init ----------
 (async function init() {
   bindEvents();
-  await Promise.all([loadOverview(), loadPublishers()]);
+  await Promise.all([loadAuthState(), loadOverview(), loadPublishers()]);
   setJournalMode("pub");
 })();

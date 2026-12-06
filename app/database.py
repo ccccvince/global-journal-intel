@@ -215,5 +215,26 @@ def init_db() -> None:
                 publisher TEXT DEFAULT '',
                 note TEXT DEFAULT ''
             );
+
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                nickname TEXT DEFAULT '',
+                role TEXT DEFAULT 'user',
+                is_active INTEGER DEFAULT 1,
+                created_at TEXT NOT NULL,
+                last_login_at TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS email_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                code TEXT NOT NULL,
+                purpose TEXT DEFAULT 'register',
+                expires_at INTEGER NOT NULL,
+                used INTEGER DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
             """
         )

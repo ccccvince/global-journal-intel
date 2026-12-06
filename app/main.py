@@ -1,15 +1,16 @@
 import io
 import os
+import re
 import secrets
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -18,14 +19,22 @@ from pydantic import BaseModel
 from .database import PDF_DIR, ensure_dirs, get_db, init_db
 from .seed_data import seed_database
 from .services.ai_analyst import analyze_with_ai, get_llm_config
+from .services.auth_service import (
+    create_signed_token,
+    hash_password,
+    verify_admin_password,
+    verify_password,
+    verify_signed_token,
+)
+from .services.email_service import get_email_config, is_email_configured, send_email
 from .services.openalex_client import search_journals, search_papers
 from .services.paper_analyzer import analyze_and_translate
 from .services.pdf_processor import extract_pdf_pages
 from .services.rss_fetcher import run_rss_fetch
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-security = HTTPBasic(auto_error=False)
 scheduler = AsyncIOScheduler()
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 CATEGORY_LABELS = {
     "RESEARCH_EVAL": "科研评价与工具",
@@ -43,16 +52,30 @@ SECTOR_LABELS = {
 }
 
 
-def verify_access(credentials: Optional[HTTPBasicCredentials] = Depends(security)) -> None:
-    app_password = os.getenv("APP_PASSWORD", "").strip()
-    if not app_password:
-        return
-    if not credentials or not secrets.compare_digest(credentials.password, app_password):
+def require_admin(request: Request) -> Dict[str, Any]:
+    token = request.cookies.get("gji_admin_token")
+    data = verify_signed_token(token)
+    if not data or data.get("role") != "admin":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="需要输入访问密码",
-            headers={"WWW-Authenticate": "Basic"},
+            detail="需要管理员登录后台（/admin）后操作",
         )
+    return data
+
+
+def get_current_user(request: Request) -> Optional[Dict[str, Any]]:
+    token = request.cookies.get("gji_user_token")
+    data = verify_signed_token(token)
+    if not data or data.get("role") != "user":
+        return None
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id, email, nickname, is_active, created_at FROM users WHERE id = ?",
+            (data.get("uid"),),
+        ).fetchone()
+    if not row or not row["is_active"]:
+        return None
+    return dict(row)
 
 
 @asynccontextmanager
@@ -81,9 +104,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="全球期刊情报库",
-    version="2.0.0",
+    version="2.1.0",
     lifespan=lifespan,
-    dependencies=[Depends(verify_access)],
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -211,11 +233,288 @@ class CuratedJournalCreate(BaseModel):
     note: str = ""
 
 
+class SendCodeRequest(BaseModel):
+    email: str
+    purpose: str = "register"
+
+
+class UserRegisterRequest(BaseModel):
+    email: str
+    code: str
+    password: str
+    nickname: str = ""
+
+
+class UserLoginRequest(BaseModel):
+    email: str
+    password: str = ""
+    code: str = ""
+
+
+class AdminLoginRequest(BaseModel):
+    password: str
+
+
+class EmailSettingsUpdate(BaseModel):
+    provider: str = "resend"
+    resend_api_key: str = ""
+    from_email: str = "noreply@qkpublishing.us.ci"
+    from_name: str = "全球期刊情报库"
+    smtp_host: str = ""
+    smtp_port: str = "465"
+    smtp_user: str = ""
+    smtp_password: str = ""
+
+
+class EmailTestRequest(BaseModel):
+    to_email: str
+
+
 # ---------- Routes ----------
 
 @app.get("/", include_in_schema=False)
 def root():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/admin", include_in_schema=False)
+def admin_page():
+    return FileResponse(STATIC_DIR / "admin.html")
+
+
+# ---------- Frontend User Auth (Email Verification + Password) ----------
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    user = get_current_user(request)
+    admin = verify_signed_token(request.cookies.get("gji_admin_token"))
+    return {
+        "user": user,
+        "is_admin": bool(admin and admin.get("role") == "admin"),
+        "email_configured": is_email_configured(),
+    }
+
+
+@app.post("/api/auth/send-code")
+async def auth_send_code(payload: SendCodeRequest):
+    email = payload.email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="请输入有效的邮箱地址")
+
+    now_ts = int(time.time())
+    with get_db() as conn:
+        recent = conn.execute(
+            "SELECT created_at FROM email_codes WHERE email = ? ORDER BY id DESC LIMIT 1",
+            (email,),
+        ).fetchone()
+        if recent and (now_ts - int(recent["created_at"])) < 60:
+            raise HTTPException(status_code=429, detail="发送过于频繁，请 60 秒后再试")
+
+        code = f"{secrets.randbelow(900000) + 100000}"
+        conn.execute(
+            "INSERT INTO email_codes (email, code, purpose, expires_at, used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+            (email, code, payload.purpose, now_ts + 600, now_ts),
+        )
+
+    html = (
+        "<div style='font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>"
+        "<h2 style='color:#0f172a;margin:0 0 12px;'>全球期刊情报库 · 邮箱验证码</h2>"
+        "<p style='color:#475569;font-size:14px;'>您正在进行邮箱验证操作，本次 6 位验证码为：</p>"
+        f"<div style='font-size:28px;font-weight:700;letter-spacing:6px;color:#4f46e5;background:#f8fafc;padding:14px;text-align:center;border-radius:8px;margin:16px 0;'>{code}</div>"
+        "<p style='color:#64748b;font-size:12px;'>验证码 10 分钟内有效，如非本人操作请忽略本邮件。</p>"
+        "</div>"
+    )
+    ok, msg = await send_email(email, "【全球期刊情报库】您的邮箱验证码", html)
+    if not ok:
+        raise HTTPException(status_code=503, detail=msg)
+    return {"status": "sent", "message": "验证码已发送至您的邮箱，10 分钟内有效"}
+
+
+@app.post("/api/auth/register")
+def auth_register(payload: UserRegisterRequest, response: Response):
+    email = payload.email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="请输入有效的邮箱地址")
+    if len(payload.password.strip()) < 6:
+        raise HTTPException(status_code=400, detail="密码长度至少 6 位")
+
+    now_ts = int(time.time())
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        exists = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if exists:
+            raise HTTPException(status_code=400, detail="该邮箱已注册，请直接登录")
+
+        code_row = conn.execute(
+            """
+            SELECT id FROM email_codes
+            WHERE email = ? AND code = ? AND used = 0 AND expires_at >= ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (email, payload.code.strip(), now_ts),
+        ).fetchone()
+        if not code_row:
+            raise HTTPException(status_code=400, detail="验证码无效或已过期")
+
+        conn.execute("UPDATE email_codes SET used = 1 WHERE id = ?", (code_row["id"],))
+        nickname = payload.nickname.strip() or email.split("@")[0]
+        cur = conn.execute(
+            "INSERT INTO users (email, password_hash, nickname, role, is_active, created_at, last_login_at) VALUES (?, ?, ?, 'user', 1, ?, ?)",
+            (email, hash_password(payload.password.strip()), nickname, now_str, now_str),
+        )
+        uid = cur.lastrowid
+
+    token = create_signed_token({"uid": uid, "email": email, "role": "user"})
+    response.set_cookie("gji_user_token", token, httponly=True, samesite="lax", max_age=86400 * 14)
+    return {"status": "registered", "user": {"id": uid, "email": email, "nickname": nickname}}
+
+
+@app.post("/api/auth/login")
+def auth_login(payload: UserLoginRequest, response: Response):
+    email = payload.email.strip().lower()
+    now_ts = int(time.time())
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        user = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if payload.code.strip():
+            # Verification code login (auto-creates account if not yet registered, Zhiwei-style!)
+            code_row = conn.execute(
+                "SELECT id FROM email_codes WHERE email = ? AND code = ? AND used = 0 AND expires_at >= ? ORDER BY id DESC LIMIT 1",
+                (email, payload.code.strip(), now_ts),
+            ).fetchone()
+            if not code_row:
+                raise HTTPException(status_code=400, detail="验证码无效或已过期")
+            conn.execute("UPDATE email_codes SET used = 1 WHERE id = ?", (code_row["id"],))
+            if not user:
+                nickname = email.split("@")[0]
+                cur = conn.execute(
+                    "INSERT INTO users (email, password_hash, nickname, role, is_active, created_at, last_login_at) VALUES (?, ?, ?, 'user', 1, ?, ?)",
+                    (email, hash_password(secrets.token_hex(12)), nickname, now_str, now_str),
+                )
+                uid = cur.lastrowid
+            else:
+                if not user["is_active"]:
+                    raise HTTPException(status_code=403, detail="账号已被停用")
+                uid = user["id"]
+                nickname = user["nickname"]
+                conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_str, uid))
+        else:
+            if not user or not verify_password(payload.password.strip(), user["password_hash"]):
+                raise HTTPException(status_code=401, detail="邮箱或密码错误")
+            if not user["is_active"]:
+                raise HTTPException(status_code=403, detail="账号已被停用")
+            uid = user["id"]
+            nickname = user["nickname"]
+            conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_str, uid))
+
+    token = create_signed_token({"uid": uid, "email": email, "role": "user"})
+    response.set_cookie("gji_user_token", token, httponly=True, samesite="lax", max_age=86400 * 14)
+    return {"status": "ok", "user": {"id": uid, "email": email, "nickname": nickname}}
+
+
+@app.post("/api/auth/logout")
+def auth_logout(response: Response):
+    response.delete_cookie("gji_user_token")
+    return {"status": "ok"}
+
+
+# ---------- Admin Backend Auth & Management ----------
+
+@app.get("/api/admin/status")
+def admin_status(request: Request):
+    data = verify_signed_token(request.cookies.get("gji_admin_token"))
+    return {"authenticated": bool(data and data.get("role") == "admin")}
+
+
+@app.post("/api/admin/login")
+def admin_login(payload: AdminLoginRequest, response: Response):
+    if not verify_admin_password(payload.password):
+        raise HTTPException(status_code=401, detail="管理员密码错误")
+    token = create_signed_token({"role": "admin"}, ttl_seconds=86400 * 7)
+    response.set_cookie("gji_admin_token", token, httponly=True, samesite="lax", max_age=86400 * 7)
+    return {"status": "ok"}
+
+
+@app.post("/api/admin/logout")
+def admin_logout(response: Response):
+    response.delete_cookie("gji_admin_token")
+    return {"status": "ok"}
+
+
+@app.get("/api/admin/users", dependencies=[Depends(require_admin)])
+def admin_list_users():
+    with get_db() as conn:
+        return [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, email, nickname, is_active, created_at, last_login_at FROM users ORDER BY id DESC"
+            ).fetchall()
+        ]
+
+
+@app.patch("/api/admin/users/{uid}", dependencies=[Depends(require_admin)])
+def admin_toggle_user(uid: int, is_active: int = Query(...)):
+    with get_db() as conn:
+        conn.execute("UPDATE users SET is_active = ? WHERE id = ?", (1 if is_active else 0, uid))
+    return {"status": "updated"}
+
+
+@app.delete("/api/admin/users/{uid}", dependencies=[Depends(require_admin)])
+def admin_delete_user(uid: int):
+    with get_db() as conn:
+        conn.execute("DELETE FROM users WHERE id = ?", (uid,))
+    return {"status": "deleted"}
+
+
+@app.get("/api/admin/settings/email", dependencies=[Depends(require_admin)])
+def admin_get_email_settings():
+    cfg = get_email_config()
+    return {
+        "provider": cfg["provider"],
+        "from_email": cfg["from_email"],
+        "from_name": cfg["from_name"],
+        "resend_configured": bool(cfg["resend_api_key"]),
+        "resend_key_masked": (f"{cfg['resend_api_key'][:5]}...{cfg['resend_api_key'][-4:]}" if len(cfg["resend_api_key"]) > 10 else ""),
+        "smtp_host": cfg["smtp_host"],
+        "smtp_port": cfg["smtp_port"],
+        "smtp_user": cfg["smtp_user"],
+        "smtp_configured": bool(cfg["smtp_password"]),
+    }
+
+
+@app.post("/api/admin/settings/email", dependencies=[Depends(require_admin)])
+def admin_save_email_settings(payload: EmailSettingsUpdate):
+    pairs = [
+        ("email_provider", payload.provider.strip().lower()),
+        ("email_from", payload.from_email.strip()),
+        ("email_from_name", payload.from_name.strip() or "全球期刊情报库"),
+        ("email_smtp_host", payload.smtp_host.strip()),
+        ("email_smtp_port", payload.smtp_port.strip() or "465"),
+        ("email_smtp_user", payload.smtp_user.strip()),
+    ]
+    if payload.resend_api_key.strip():
+        pairs.append(("email_resend_api_key", payload.resend_api_key.strip()))
+    if payload.smtp_password.strip():
+        pairs.append(("email_smtp_password", payload.smtp_password.strip()))
+    with get_db() as conn:
+        for k, v in pairs:
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (k, v),
+            )
+    return {"status": "saved", "configured": is_email_configured()}
+
+
+@app.post("/api/admin/settings/email/test", dependencies=[Depends(require_admin)])
+async def admin_test_email(payload: EmailTestRequest):
+    ok, msg = await send_email(
+        payload.to_email.strip(),
+        "【全球期刊情报库】邮箱 API 测试邮件",
+        "<h3>配置成功！</h3><p>您的全球期刊情报库邮箱验证码服务已正常连通。</p>",
+    )
+    if not ok:
+        raise HTTPException(status_code=502, detail=msg)
+    return {"status": "sent", "message": f"测试邮件已发送至 {payload.to_email.strip()}"}
 
 
 @app.get("/api/health")
@@ -482,7 +781,7 @@ def update_intelligence(item_id: int, patch: IntelligencePatch):
     return {"id": item_id, "status": "updated"}
 
 
-@app.delete("/api/intelligence/{item_id}")
+@app.delete("/api/intelligence/{item_id}", dependencies=[Depends(require_admin)])
 def delete_intelligence(item_id: int):
     with get_db() as conn:
         conn.execute("DELETE FROM intelligence_items WHERE id = ?", (item_id,))
@@ -497,7 +796,7 @@ def list_rss():
         return [dict(r) for r in conn.execute("SELECT * FROM rss_sources ORDER BY id").fetchall()]
 
 
-@app.post("/api/rss")
+@app.post("/api/rss", dependencies=[Depends(require_admin)])
 def add_rss(src: RssSourceCreate):
     with get_db() as conn:
         try:
@@ -510,7 +809,7 @@ def add_rss(src: RssSourceCreate):
     return {"id": cur.lastrowid, "status": "created"}
 
 
-@app.delete("/api/rss/{source_id}")
+@app.delete("/api/rss/{source_id}", dependencies=[Depends(require_admin)])
 def delete_rss(source_id: int):
     with get_db() as conn:
         conn.execute("DELETE FROM rss_sources WHERE id = ?", (source_id,))
@@ -773,7 +1072,7 @@ def delete_financial(fin_id: int):
     return {"status": "deleted"}
 
 
-@app.get("/api/settings/llm")
+@app.get("/api/settings/llm", dependencies=[Depends(require_admin)])
 def read_llm_settings():
     cfg = get_llm_config()
     masked = ""
@@ -788,7 +1087,7 @@ def read_llm_settings():
     }
 
 
-@app.post("/api/settings/llm")
+@app.post("/api/settings/llm", dependencies=[Depends(require_admin)])
 def save_llm_settings(payload: LlmSettingsUpdate):
     with get_db() as conn:
         if payload.api_key != "__KEEP__":
