@@ -457,6 +457,8 @@ function renderCuratedJournalRows(rows, label) {
 window.openJournalColumnPapers = (issn, journalName, columnName) => {
   state.paperSourceFilter = { id: "", issn: issn, name: `${journalName} · ${columnName}` };
   document.getElementById("p-q").value = "";
+  const ps = document.getElementById("p-sort");
+  if (ps && ps.value === "relevance_score:desc") ps.value = "publication_date:desc";
   switchMainTab("papers");
 };
 
@@ -663,12 +665,16 @@ window.removeSavedJournal = async (id) => {
 window.openJournalPapers = (sourceId, sourceName) => {
   state.paperSourceFilter = { id: sourceId, issn: "", name: sourceName };
   document.getElementById("p-q").value = "";
+  const ps = document.getElementById("p-sort");
+  if (ps && ps.value === "relevance_score:desc") ps.value = "publication_date:desc";
   switchMainTab("papers");
 };
 
 window.openJournalPapersByIssn = (issn, name) => {
   state.paperSourceFilter = { id: "", issn: issn, name: name };
   document.getElementById("p-q").value = "";
+  const ps = document.getElementById("p-sort");
+  if (ps && ps.value === "relevance_score:desc") ps.value = "publication_date:desc";
   switchMainTab("papers");
 };
 

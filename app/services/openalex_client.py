@@ -361,6 +361,13 @@ async def search_journals(
     return payload
 
 
+ALLOWED_PAPER_SORTS = {
+    "publication_date:desc",
+    "cited_by_count:desc",
+    "relevance_score:desc",
+}
+
+
 async def search_papers(
     q: str = "",
     source_id: str = "",
@@ -371,7 +378,12 @@ async def search_papers(
     sort: str = "publication_date:desc",
     per_page: int = 20,
 ) -> Dict[str, Any]:
-    cache_key = f"p|{q.strip().lower()}|{source_id.strip()}|{issn.strip()}|{year_from}|{oa_only}|{work_type.strip()}|{sort}|{per_page}"
+    q_clean = (q or "").strip()
+    sort_clean = sort if sort in ALLOWED_PAPER_SORTS else "publication_date:desc"
+    if not q_clean and sort_clean == "relevance_score:desc":
+        sort_clean = "publication_date:desc"
+
+    cache_key = f"p|{q_clean.lower()}|{source_id.strip()}|{issn.strip()}|{year_from}|{oa_only}|{work_type.strip()}|{sort_clean}|{per_page}"
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -380,7 +392,7 @@ async def search_papers(
     fetch_count = min(target_count + 12, 50)
     params: Dict[str, Any] = {
         "per-page": fetch_count,
-        "sort": sort,
+        "sort": sort_clean,
     }
     filters = []
     if source_id.strip():
@@ -396,8 +408,8 @@ async def search_papers(
         filters.append(f"type:{work_type.strip()}")
     if filters:
         params["filter"] = ",".join(filters)
-    if q.strip():
-        params["search"] = q.strip()
+    if q_clean:
+        params["search"] = q_clean
 
     async with httpx.AsyncClient(timeout=18.0, headers=HEADERS) as client:
         resp = await client.get(f"{OPENALEX_BASE}/works", params=params)
