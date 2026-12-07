@@ -1,0 +1,12 @@
+.git
+.github
+.env
+.env.*
+data/
+**/__pycache__
+**/*.pyc
+*.md
+scripts/
+nginx/
+docker-compose*.yml
+deploy_*.sh

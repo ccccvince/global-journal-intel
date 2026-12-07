@@ -66,9 +66,9 @@ if [ -n "$CHANGED_FILES" ] && [ "${FORCE_DEPLOY:-0}" != "1" ]; then
   fi
 fi
 
-# Build immutable SHA-tagged image (isolated from active slot's running image!)
+# Build purely immutable SHA-tagged image (never overwrites active slot's running tag!)
 echo "=== Building immutable image global-journal-intel:${NEW_SHA} ==="
-sudo docker build --build-arg "GIT_SHA=${NEW_SHA}" -t "global-journal-intel:${NEW_SHA}" -t "global-journal-intel:latest" .
+sudo docker build --build-arg "GIT_SHA=${NEW_SHA}" -t "global-journal-intel:${NEW_SHA}" .
 
 # First-time bootstrap if router isn't running yet
 if ! sudo docker ps --format '{{.Names}}' | grep -qx "global_journal_router"; then
