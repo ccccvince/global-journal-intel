@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_16" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_17" />
   <style>
     :root {
       --ink: #1c1917;
@@ -784,71 +784,57 @@
       <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         <div id="saved-journals-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
 
-        <!-- Zotero-style Lightweight Saved Papers Workspace -->
-        <div id="saved-papers-workspace" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <!-- Left Sidebar: Folders + Tags + Zotero Export -->
-          <aside class="lg:col-span-3 bg-white border border-[#e5e2dc] rounded p-4 space-y-4">
-            <!-- Collections / Folders -->
-            <div class="space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-bold tracking-wide text-[#1c1917]">分类文件夹</span>
-                <button type="button" id="btn-toggle-new-folder" class="text-[11px] font-medium text-[#bf462b] hover:underline">+ 新建</button>
+        <!-- Zotero-style Lightweight Saved Papers Workspace (Compact Horizontal Ribbon + Full-Width List) -->
+        <div id="saved-papers-workspace" class="hidden space-y-3.5">
+          <div class="bg-white border border-[#e5e2dc] rounded px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-2">
+            <!-- Row 1: Folder Pills + Search + Compact Export/Actions -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5 text-xs min-w-0">
+                <span class="text-[11px] font-semibold text-stone-400 mr-0.5 shrink-0">文件夹</span>
+                <div id="zotero-folder-list" class="flex flex-wrap items-center gap-1.5"></div>
+                <button type="button" id="btn-toggle-new-folder" class="px-2 py-1 rounded border border-dashed border-stone-300 hover:border-[#bf462b] text-[11px] font-medium text-[#bf462b] bg-[#faf9f6] transition whitespace-nowrap">+ 新建</button>
               </div>
-
-              <!-- Inline New Folder Form -->
-              <form id="form-new-folder" class="hidden p-2.5 rounded bg-[#f8f7f4] border border-stone-200 space-y-2">
-                <input id="new-folder-name" type="text" maxlength="40" required placeholder="如：开题必读 / AI版权" class="w-full px-2.5 py-1.5 text-xs bg-white border border-stone-300 rounded focus:outline-none focus:border-[#1c1917]" />
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-1.5" id="new-folder-colors">
-                    <button type="button" data-color="#bf462b" class="folder-color-opt w-4 h-4 rounded-full bg-[#bf462b] ring-2 ring-offset-1 ring-[#1c1917]" aria-label="朱砂红"></button>
-                    <button type="button" data-color="#1b2a4a" class="folder-color-opt w-4 h-4 rounded-full bg-[#1b2a4a]" aria-label="深海蓝"></button>
-                    <button type="button" data-color="#eab308" class="folder-color-opt w-4 h-4 rounded-full bg-[#eab308]" aria-label="琥珀金"></button>
-                    <button type="button" data-color="#2f6f4e" class="folder-color-opt w-4 h-4 rounded-full bg-[#2f6f4e]" aria-label="松石绿"></button>
-                    <button type="button" data-color="#78716c" class="folder-color-opt w-4 h-4 rounded-full bg-[#78716c]" aria-label="暖石炭"></button>
-                  </div>
-                  <button type="submit" class="px-2.5 py-1 rounded bg-[#1c1917] text-white text-[11px] font-medium hover:bg-stone-800">创建</button>
+              <div class="flex flex-wrap items-center gap-2 text-xs w-full lg:w-auto justify-between lg:justify-end">
+                <div class="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-0">
+                  <input id="zotero-paper-q" type="text" placeholder="检索标题、作者、标签或笔记..." class="flex-1 sm:w-52 px-2.5 py-1 text-xs border border-stone-300 rounded focus:outline-none focus:border-[#1c1917] min-w-0" />
+                  <button type="button" id="btn-zotero-reset" class="hidden px-2 py-1 rounded border border-[#e6c8ba] bg-[#faf6f2] text-[#bf462b] text-[11px] whitespace-nowrap">重置</button>
                 </div>
-              </form>
-
-              <div id="zotero-folder-list" class="space-y-1 text-xs"></div>
-            </div>
-
-            <!-- Tag Cloud -->
-            <div class="pt-3 border-t border-stone-200 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold tracking-wide text-[#1c1917]">自定义标签</span>
-                <button type="button" id="btn-clear-tag-filter" class="hidden text-[11px] text-[#bf462b] hover:underline">清除标签</button>
-              </div>
-              <div id="zotero-tag-cloud" class="flex flex-wrap gap-1.5 text-[11px]"></div>
-            </div>
-
-            <!-- Zotero Export & Cross-Tool Actions -->
-            <div class="pt-3 border-t border-stone-200 space-y-2 text-xs">
-              <div class="text-[11px] font-semibold text-stone-500">Zotero 导出与分析联动</div>
-              <div class="grid grid-cols-2 gap-1.5">
-                <a id="btn-export-bib" href="/api/papers/export/bibtex" class="text-center px-2.5 py-1.5 rounded border border-stone-300 bg-[#f8f7f4] hover:border-[#1c1917] text-stone-700 font-medium transition">导出 BibTeX</a>
-                <a id="btn-export-ris" href="/api/papers/export/ris" class="text-center px-2.5 py-1.5 rounded border border-stone-300 bg-[#f8f7f4] hover:border-[#1c1917] text-stone-700 font-medium transition">导出 RIS</a>
-              </div>
-              <button type="button" id="btn-open-current-network" class="w-full px-3 py-1.5 rounded border border-[#1b2a4a] bg-[#f4f7fb] text-[#1b2a4a] hover:bg-[#1b2a4a] hover:text-white font-medium transition">
-                查看当前引文网络 →
-              </button>
-              <button type="button" id="btn-review-from-folder" class="w-full px-3 py-1.5 rounded border border-[#e6c8ba] bg-[#faf6f2] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-medium transition">
-                用当前列表生成综述 →
-              </button>
-            </div>
-          </aside>
-
-          <!-- Right Main List -->
-          <div class="lg:col-span-9 space-y-3.5 min-w-0">
-            <div class="bg-white border border-[#e5e2dc] rounded p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div id="zotero-active-meta" class="text-xs text-stone-600 font-medium">全部收藏论文</div>
-              <div class="flex items-center gap-2 w-full sm:w-auto">
-                <input id="zotero-paper-q" type="text" placeholder="检索标题、作者、标签或笔记..." class="flex-1 sm:w-60 px-3 py-1.5 text-xs border border-stone-300 rounded focus:outline-none focus:border-[#1c1917] min-w-0" />
-                <button type="button" id="btn-zotero-reset" class="hidden px-2.5 py-1.5 rounded border border-[#e6c8ba] bg-[#faf6f2] text-[#bf462b] text-xs whitespace-nowrap">重置</button>
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
+                  <a id="btn-export-bib" href="/api/papers/export/bibtex" class="px-2 py-1 rounded border border-stone-200 bg-[#f8f7f4] hover:border-[#1c1917] text-stone-700 transition">BibTeX</a>
+                  <a id="btn-export-ris" href="/api/papers/export/ris" class="px-2 py-1 rounded border border-stone-200 bg-[#f8f7f4] hover:border-[#1c1917] text-stone-700 transition">RIS</a>
+                  <span class="hidden sm:inline text-stone-300">|</span>
+                  <button type="button" id="btn-open-current-network" class="px-2 py-1 rounded border border-[#cbd5e1] bg-[#f4f7fb] text-[#1b2a4a] hover:bg-[#1b2a4a] hover:text-white font-medium transition">引文网络</button>
+                  <button type="button" id="btn-review-from-folder" class="px-2 py-1 rounded border border-[#e6c8ba] bg-[#faf6f2] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-medium transition">生成综述</button>
+                </div>
               </div>
             </div>
-            <div id="saved-papers-list" class="space-y-3.5"></div>
+
+            <!-- Inline New Folder Creator (toggled on "+ 新建") -->
+            <form id="form-new-folder" class="hidden pt-2 border-t border-stone-100 flex flex-wrap items-center gap-2 text-xs">
+              <input id="new-folder-name" type="text" maxlength="40" required placeholder="输入新文件夹名称（如：开题必读 / AI版权）" class="flex-1 sm:flex-initial sm:w-64 px-2.5 py-1 text-xs bg-[#faf9f6] border border-stone-300 rounded focus:outline-none focus:border-[#1c1917] min-w-0" />
+              <div class="flex items-center gap-1.5" id="new-folder-colors">
+                <button type="button" data-color="#bf462b" class="folder-color-opt w-4 h-4 rounded-full bg-[#bf462b] ring-2 ring-offset-1 ring-[#1c1917]" aria-label="朱砂红"></button>
+                <button type="button" data-color="#1b2a4a" class="folder-color-opt w-4 h-4 rounded-full bg-[#1b2a4a]" aria-label="深海蓝"></button>
+                <button type="button" data-color="#eab308" class="folder-color-opt w-4 h-4 rounded-full bg-[#eab308]" aria-label="琥珀金"></button>
+                <button type="button" data-color="#2f6f4e" class="folder-color-opt w-4 h-4 rounded-full bg-[#2f6f4e]" aria-label="松石绿"></button>
+                <button type="button" data-color="#78716c" class="folder-color-opt w-4 h-4 rounded-full bg-[#78716c]" aria-label="暖石炭"></button>
+              </div>
+              <button type="submit" class="px-3 py-1 rounded bg-[#1c1917] text-white text-[11px] font-medium hover:bg-stone-800">创建</button>
+            </form>
+
+            <!-- Row 2: Compact Tag Strip + Active Summary -->
+            <div class="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span class="font-semibold text-stone-400 shrink-0">标签</span>
+                <div id="zotero-tag-cloud" class="flex flex-wrap items-center gap-1"></div>
+                <button type="button" id="btn-clear-tag-filter" class="hidden text-[#bf462b] hover:underline ml-1">清除标签</button>
+              </div>
+              <div id="zotero-active-meta" class="text-stone-500 shrink-0">全部收藏论文</div>
+            </div>
           </div>
+
+          <!-- Full-Width Saved Paper Cards -->
+          <div id="saved-papers-list" class="space-y-3.5"></div>
         </div>
 
         <!-- Interactive Citation & Reference Network Panel -->
@@ -1387,6 +1373,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261207_16"></script>
+  <script src="/static/app.js?v=20261207_17"></script>
 </body>
 </html>

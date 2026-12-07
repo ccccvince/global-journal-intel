@@ -1163,38 +1163,37 @@ function renderZoteroSidebar(meta) {
   if (folderList) {
     const isAll = state.zoteroFolderFilter === "";
     const isUnfiled = state.zoteroFolderFilter === "0";
-    const rowCls = (active) =>
+    const pillCls = (active) =>
       active
-        ? "bg-[#1c1917] text-white font-medium"
-        : "text-stone-700 hover:bg-[#f8f7f4]";
-    const customRows = state.zoteroFolders
+        ? "bg-[#1c1917] text-white border-[#1c1917] font-medium"
+        : "bg-[#f8f7f4] text-stone-700 border-stone-200 hover:border-stone-400";
+    const customPills = state.zoteroFolders
       .map((f) => {
         const active = state.zoteroFolderFilter === String(f.id);
         return `
-          <div class="group flex items-center justify-between gap-1 px-2.5 py-1.5 rounded ${rowCls(active)} transition">
-            <button type="button" onclick="selectZoteroFolder('${f.id}')" class="flex items-center gap-2 min-w-0 flex-1 text-left">
-              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${esc(f.color)}"></span>
-              <span class="truncate">${esc(f.name)}</span>
-            </button>
-            <div class="flex items-center gap-1 shrink-0">
+          <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs ${pillCls(active)} transition">
+            <button type="button" onclick="selectZoteroFolder('${f.id}')" class="inline-flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(f.color)}"></span>
+              <span class="max-w-[120px] truncate">${esc(f.name)}</span>
               <span class="text-[10px] font-mono ${active ? "text-stone-300" : "text-stone-400"}">${f.paper_count || 0}</span>
-              <button type="button" onclick="renameZoteroFolder(${f.id}, '${esc(f.name)}')" class="opacity-60 hover:opacity-100 text-[10px] px-1" title="重命名">改</button>
-              <button type="button" onclick="deleteZoteroFolder(${f.id}, '${esc(f.name)}')" class="opacity-60 hover:opacity-100 text-[10px] px-1 ${active ? "text-red-300" : "text-[#9c351e]"}" title="删除文件夹（不删论文）">×</button>
-            </div>
+            </button>
+            <button type="button" onclick="renameZoteroFolder(${f.id}, '${esc(f.name)}')" class="ml-0.5 opacity-60 hover:opacity-100 text-[10px]" title="重命名">改</button>
+            <button type="button" onclick="deleteZoteroFolder(${f.id}, '${esc(f.name)}')" class="opacity-60 hover:opacity-100 text-[10px] ${active ? "text-red-300" : "text-[#9c351e]"}" title="删除文件夹（不删论文）">×</button>
           </div>`;
       })
       .join("");
 
     folderList.innerHTML = `
-      <button type="button" onclick="selectZoteroFolder('')" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded ${rowCls(isAll)} transition">
-        <span>全部收藏论文</span>
+      <button type="button" onclick="selectZoteroFolder('')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs ${pillCls(isAll)} transition">
+        <span>全部</span>
         <span class="text-[10px] font-mono ${isAll ? "text-stone-300" : "text-stone-400"}">${meta.total_count || 0}</span>
       </button>
-      <button type="button" onclick="selectZoteroFolder('0')" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded ${rowCls(isUnfiled)} transition">
-        <span class="inline-flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-stone-300 inline-block"></span>未分类</span>
+      <button type="button" onclick="selectZoteroFolder('0')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs ${pillCls(isUnfiled)} transition">
+        <span class="w-2 h-2 rounded-full bg-stone-300 inline-block"></span>
+        <span>未分类</span>
         <span class="text-[10px] font-mono ${isUnfiled ? "text-stone-300" : "text-stone-400"}">${meta.unfiled_count || 0}</span>
       </button>
-      ${customRows}
+      ${customPills}
     `;
   }
 
@@ -1213,7 +1212,7 @@ function renderZoteroSidebar(meta) {
             }">${esc(t.name)} <span class="opacity-60 font-mono">${t.count}</span></button>`;
           })
           .join("")
-      : `<span class="text-stone-400 text-[11px]">在右侧论文卡片底部的「+ 标签」输入回车即可建立标签体系</span>`;
+      : `<span class="text-stone-400">在下方论文卡片底部「+ 标签」输入回车即可添加</span>`;
   }
 
   // Sync network dropdown options too
@@ -1538,28 +1537,84 @@ function drawCitationNetwork() {
       ctx.lineWidth = isSelected ? 2.8 : 2;
       ctx.stroke();
     }
-
-    // Crisp short label for key / hovered / selected nodes or zoomed in
-    const showLabel =
-      isSelected ||
-      isHovered ||
-      netState.nodes.length <= 18 ||
-      netState.scale >= 1.15 ||
-      (n.in_deg + n.out_deg) >= 2;
-    if (showLabel) {
-      const shortTitle = n.title.length > 26 ? `${n.title.slice(0, 25)}…` : n.title;
-      const label = n.year ? `${shortTitle} (${n.year})` : shortTitle;
-      ctx.font = `${isSelected || isHovered ? "600 " : ""}11px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
-      const tw = ctx.measureText(label).width;
-      const lx = n.x + n.r + 5;
-      const ly = n.y + 4;
-      ctx.fillStyle = "rgba(250, 249, 246, 0.88)";
-      ctx.fillRect(lx - 3, ly - 11, tw + 6, 15);
-      ctx.fillStyle = n.kind === "cocited" ? "#92400e" : "#1c1917";
-      ctx.fillText(label, lx, ly);
-    }
     ctx.restore();
   });
+
+  // Pass 2: Compact Author-Year labels centered below nodes with collision avoidance
+  const getCiteLabel = (n) => {
+    const first = (n.authors || "").split(",")[0].replace(/\s+et al\.?$/i, "").trim();
+    if (first) {
+      const surname = /[\u4e00-\u9fff]/.test(first) ? first.slice(0, 4) : (first.split(/\s+/).pop() || first).slice(0, 12);
+      return n.year ? `${surname}, ${n.year}` : surname;
+    }
+    const shortT = n.title.length > 12 ? `${n.title.slice(0, 11)}…` : n.title;
+    return n.year ? `${shortT} (${n.year})` : shortT;
+  };
+
+  const labelOrder = [...netState.nodes].sort((a, b) => {
+    const aFocus = a.id === focusId ? 2 : activeSet && activeSet.has(a.id) ? 1 : 0;
+    const bFocus = b.id === focusId ? 2 : activeSet && activeSet.has(b.id) ? 1 : 0;
+    if (bFocus !== aFocus) return bFocus - aFocus;
+    if ((b.kind === "cocited") !== (a.kind === "cocited")) return b.kind === "cocited" ? 1 : -1;
+    return (b.in_deg + b.out_deg) - (a.in_deg + a.out_deg) || (b.cited_by_count || 0) - (a.cited_by_count || 0);
+  });
+
+  const placedBoxes = [];
+  const overlaps = (box) =>
+    placedBoxes.some(
+      (b) => !(box.x2 < b.x1 - 4 || box.x1 > b.x2 + 4 || box.y2 < b.y1 - 3 || box.y1 > b.y2 + 3)
+    );
+
+  labelOrder.forEach((n) => {
+    const isFocused = n.id === focusId;
+    const isNeighbor = !activeSet || activeSet.has(n.id);
+    if (!isFocused && activeSet && !isNeighbor) return;
+
+    const label = getCiteLabel(n);
+    ctx.save();
+    ctx.globalAlpha = isNeighbor ? 1 : 0.25;
+    ctx.font = `${isFocused || n.kind === "cocited" ? "600 " : ""}10.5px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+    const tw = ctx.measureText(label).width;
+    const lx = n.x - tw / 2;
+    const ly = n.y + n.r + 13;
+    const box = { x1: lx - 3, y1: ly - 10, x2: lx + tw + 3, y2: ly + 3 };
+
+    if (!isFocused && overlaps(box)) {
+      ctx.restore();
+      return;
+    }
+    placedBoxes.push(box);
+    ctx.fillStyle = "rgba(250, 249, 246, 0.9)";
+    ctx.fillRect(box.x1, box.y1, box.x2 - box.x1, box.y2 - box.y1);
+    ctx.fillStyle = n.kind === "cocited" ? "#92400e" : "#292524";
+    ctx.fillText(label, lx, ly);
+    ctx.restore();
+  });
+
+  // Pass 3: Floating full-title pill right above hovered or selected node
+  if (focusId && netState.nodeMap[focusId]) {
+    const fn = netState.nodeMap[focusId];
+    const titlePill = fn.title.length > 48 ? `${fn.title.slice(0, 47)}…` : fn.title;
+    const fullText = fn.year ? `${titlePill} (${fn.year})` : titlePill;
+    ctx.save();
+    ctx.font = '600 11px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    const tw = ctx.measureText(fullText).width;
+    const pw = tw + 16;
+    const ph = 22;
+    const px = fn.x - pw / 2;
+    const py = fn.y - fn.r - ph - 8;
+    ctx.fillStyle = fn.kind === "cocited" ? "#fffbeb" : "#1c1917";
+    ctx.strokeStyle = fn.kind === "cocited" ? "#eab308" : "#1c1917";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(px, py, pw, ph, 4);
+    else ctx.rect(px, py, pw, ph);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = fn.kind === "cocited" ? "#92400e" : "#ffffff";
+    ctx.fillText(fullText, px + 8, py + 15);
+    ctx.restore();
+  }
 
   ctx.restore();
 }
@@ -1571,7 +1626,7 @@ function stepNetworkSimulation() {
   if (!N) return;
 
   let energy = 0;
-  // Repulsion
+  // Repulsion (generous spacing so compact Author-Year labels never crowd)
   for (let i = 0; i < N; i++) {
     for (let j = i + 1; j < N; j++) {
       const a = nodes[i];
@@ -1579,9 +1634,9 @@ function stepNetworkSimulation() {
       let dx = b.x - a.x;
       let dy = b.y - a.y;
       let d2 = dx * dx + dy * dy + 0.01;
-      const minD = a.r + b.r + 36;
+      const minD = a.r + b.r + 56;
       const dist = Math.sqrt(d2);
-      const rep = (2400 / d2) + (dist < minD ? (minD - dist) * 0.25 : 0);
+      const rep = (3600 / d2) + (dist < minD ? (minD - dist) * 0.28 : 0);
       const fx = (dx / dist) * rep;
       const fy = (dy / dist) * rep;
       a.vx -= fx;
@@ -1598,8 +1653,8 @@ function stepNetworkSimulation() {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const dist = Math.hypot(dx, dy) || 1;
-    const targetLen = e.kind === "direct" ? 105 : e.kind === "cocited" ? 125 : 145;
-    const k = e.kind === "direct" ? 0.025 : 0.015;
+    const targetLen = e.kind === "direct" ? 130 : e.kind === "cocited" ? 148 : 168;
+    const k = e.kind === "direct" ? 0.022 : 0.014;
     const force = (dist - targetLen) * k;
     const fx = (dx / dist) * force;
     const fy = (dy / dist) * force;
@@ -1615,8 +1670,8 @@ function stepNetworkSimulation() {
       n.vy = 0;
       return;
     }
-    n.vx -= n.x * 0.008;
-    n.vy -= n.y * 0.008;
+    n.vx -= n.x * 0.0055;
+    n.vy -= n.y * 0.0055;
     n.vx *= 0.82;
     n.vy *= 0.82;
     n.x += Math.max(-14, Math.min(14, n.vx));
