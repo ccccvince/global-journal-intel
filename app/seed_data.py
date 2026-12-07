@@ -706,36 +706,61 @@ SEGMENT_FINANCIALS = [
 
 
 CURATED_JOURNALS = [
-    # --- 出版学 ESCI & 核心期刊 ---
-    ("Publishing Research Quarterly", "出版研究季刊", "1053-8801", "ESCI", "PUBLISHING", "Springer Nature", "国际出版学老牌核心刊，覆盖图书出版、数字出版与出版业经济"),
-    ("Logos", "国际出版界论坛", "0957-9656", "ESCI", "PUBLISHING", "De Gruyter Brill", "聚焦全球图书与学术出版产业趋势、版权与出版政策"),
-    ("Publications", "出版学开放期刊", "2304-6775", "ESCI", "PUBLISHING", "MDPI", "专注开放获取、同行评审、学术出版与科研评价（OA）"),
-    ("Journal of Electronic Publishing", "电子出版杂志", "1080-2711", "ESCI", "PUBLISHING", "Michigan Publishing", "聚焦数字学术出版、开放专著与大学出版社转型（钻石 OA）"),
-    ("Insights: The UKSG Journal", "UKSG 学术信息洞察", "2048-7754", "ESCI", "PUBLISHING", "Ubiquity Press", "高校图书馆与学术出版商对话核心刊（转换协议/OA/BPC）"),
-    ("Book History", "书籍史", "1098-7371", "ESCI", "PUBLISHING", "Johns Hopkins UP", "出版史、阅读史与图书文化权威刊（A&HCI/ESCI）"),
-    ("Learned Publishing", "学术出版", "0953-1513", "SSCI", "PUBLISHING", "Wiley / ALPSP", "全球 STM 与学术出版治理核心 SSCI 刊"),
-    ("Journal of Scholarly Publishing", "学术出版杂志", "1198-9742", "SSCI", "PUBLISHING", "Univ. of Toronto Press", "聚焦大学出版社、人文社科专著出版与编辑实务"),
-    ("Research Evaluation", "科研评价", "0958-2029", "SSCI", "PUBLISHING", "Oxford University Press", "科研评价改革、SEP/DORA/CoARA 与社会相关性顶刊"),
-    ("Scientometrics", "科学计量学", "0138-9130", "SSCI", "PUBLISHING", "Springer Nature", "科学计量、引文分析与科研评价核心 SSCI 刊"),
-    ("Quantitative Science Studies", "定量科学研究", "2641-3337", "SSCI", "PUBLISHING", "MIT Press", "ISSI 官方开放获取顶刊，深度关注开放科学与负责任评价"),
-    ("Journal of Informetrics", "信息计量学杂志", "1751-1577", "SSCI", "PUBLISHING", "Elsevier", "文献计量与科研评价方法论顶刊"),
-    # --- 新闻传播学 SSCI 核心期刊 ---
-    ("Journal of Communication", "传播学杂志", "0021-9916", "SSCI", "COMM", "Oxford University Press", "ICA 旗舰顶刊，新闻传播学公认顶级 SSCI Q1"),
-    ("New Media & Society", "新媒体与社会", "1461-4448", "SSCI", "COMM", "Sage", "数字媒体、平台治理、AI 传播与社会影响顶刊（Q1）"),
-    ("Communication Research", "传播研究", "0093-6502", "SSCI", "COMM", "Sage", "传播学实证与理论研究核心顶刊（Q1）"),
-    ("Digital Journalism", "数字新闻学", "2167-0811", "SSCI", "COMM", "Taylor & Francis", "数字新闻生产、算法与生成式 AI 新闻治理顶刊（Q1）"),
-    ("Journalism Studies", "新闻学研究", "1461-670X", "SSCI", "COMM", "Taylor & Francis", "国际新闻学与新闻业转型核心 SSCI 刊（Q1）"),
-    ("Journalism", "新闻学", "1464-8849", "SSCI", "COMM", "Sage", "新闻实践、新闻伦理与媒介制度核心 SSCI 刊（Q1）"),
-    ("Journalism & Mass Communication Quarterly", "新闻与大众传播季刊", "1077-6990", "SSCI", "COMM", "Sage", "AEJMC 旗舰刊，新闻与大众传播历史最悠久顶刊（Q1）"),
-    ("Information, Communication & Society", "信息、传播与社会", "1369-118X", "SSCI", "COMM", "Taylor & Francis", "数字社会、互联网治理与技术传播核心顶刊（Q1）"),
-    ("Media, Culture & Society", "媒介、文化与社会", "0163-4437", "SSCI", "COMM", "Sage", "媒介政治经济学、文化产业与出版媒介研究重镇（Q1）"),
-    ("Human Communication Research", "人类传播研究", "0360-3989", "SSCI", "COMM", "Oxford University Press", "ICA 旗下核心实证传播顶刊（Q1）"),
-    ("Political Communication", "政治传播", "1058-4609", "SSCI", "COMM", "Taylor & Francis", "政治传播、公共政策话语与媒介影响顶刊（Q1）"),
-    ("International Journal of Press/Politics", "国际新闻与政治杂志", "1940-1612", "SSCI", "COMM", "Sage", "新闻制度、公共政策与国际传播顶刊（Q1）"),
-    ("Social Media + Society", "社交媒体与社会", "2056-3051", "SSCI", "COMM", "Sage", "社交媒体与平台传播开放获取顶刊（Q1）"),
-    ("Communication Theory", "传播理论", "1050-3293", "SSCI", "COMM", "Oxford University Press", "传播学理论建构权威顶刊（Q1）"),
-    ("International Journal of Communication", "国际传播杂志", "1932-8036", "SSCI", "COMM", "USC Annenberg Press", "新传领域著名的免费钻石 OA SSCI 期刊"),
-    ("Chinese Journal of Communication", "中华传播学刊", "1754-4750", "SSCI", "COMM", "Taylor & Francis", "聚焦华语与大中华区新闻传播与媒介文化 SSCI 刊"),
+    # --- 1. 出版学 ESCI & 核心期刊 (PUBLISHING) ---
+    ("Publishing Research Quarterly", "出版研究季刊", "1053-8801", "ESCI", "PUBLISHING", "Springer Nature", "国际出版学老牌核心刊，覆盖图书出版、数字出版与出版业经济", "图书市场与经济|数字出版与AI|国际版权贸易|独立与大学出版|书评专栏"),
+    ("Logos", "国际出版界论坛", "0957-9656", "ESCI", "PUBLISHING", "De Gruyter Brill", "聚焦全球图书与学术出版产业趋势、版权与出版政策", "全球出版评论|学术出版转型|版权与开放获取|出版人访谈|行业观察"),
+    ("Publications", "出版学开放期刊", "2304-6775", "ESCI", "PUBLISHING", "MDPI", "专注开放获取、同行评审、学术出版与科研评价（OA）", "开放获取与APC/BPC|同行评审创新|科研诚信与撤稿|学术评价计量|数字出版技术"),
+    ("Journal of Electronic Publishing", "电子出版杂志", "1080-2711", "ESCI", "PUBLISHING", "Michigan Publishing", "聚焦数字学术出版、开放专著与大学出版社转型（钻石 OA）", "数字专著与开放图书|大学出版社治理|出版基础设施|钻石OA实践"),
+    ("Insights: The UKSG Journal", "UKSG 学术信息洞察", "2048-7754", "ESCI", "PUBLISHING", "Ubiquity Press", "高校图书馆与学术出版商对话核心刊（转换协议/OA/BPC）", "转换协议与谈判|图书馆采购与OA|学术交流生态|数据与基础设施|案例研究"),
+    ("Book History", "书籍史", "1098-7371", "AHCI", "PUBLISHING", "Johns Hopkins UP", "出版史、阅读史与图书文化权威刊（A&HCI/ESCI）", "书籍物质史|阅读史研究|出版机构史|印刷文化与传播|跨国图书流通"),
+    ("Learned Publishing", "学术出版", "0953-1513", "SSCI", "PUBLISHING", "Wiley / ALPSP", "全球 STM 与学术出版治理核心 SSCI 刊", "同行评审与编辑部|开放科学政策|学会出版商战略|学术诚信治理|行业调研"),
+    ("Journal of Scholarly Publishing", "学术出版杂志", "1198-9742", "SSCI", "PUBLISHING", "Univ. of Toronto Press", "聚焦大学出版社、人文社科专著出版与编辑实务", "人文社科专著|大学出版社运营|编辑与作者关系|开放专著BPC|学术书评"),
+    ("Research Evaluation", "科研评价", "0958-2029", "SSCI", "PUBLISHING", "Oxford University Press", "科研评价改革、SEP/DORA/CoARA 与社会相关性顶刊", "科研评价体系改革|社会相关性与影响|负责任计量DORA|资助评审机制|人文社科评价"),
+    ("Scientometrics", "科学计量学", "0138-9130", "SSCI", "PUBLISHING", "Springer Nature", "科学计量、引文分析与科研评价核心 SSCI 刊", "文献计量与引文网络|科研绩效评估|开放获取计量|合著与跨学科分析|期刊指标研究"),
+    ("Quantitative Science Studies", "定量科学研究", "2641-3337", "SSCI", "PUBLISHING", "MIT Press", "ISSI 官方开放获取顶刊，深度关注开放科学与负责任评价", "开放科学基础设施|科学计量方法|科研评价批判|数据共享与复用|学术生态治理"),
+    ("Journal of Informetrics", "信息计量学杂志", "1751-1577", "SSCI", "PUBLISHING", "Elsevier", "文献计量与科研评价方法论顶刊", "计量指标模型|引文分布与网络|科研影响力测度|altmetrics替代计量"),
+
+    # --- 2. 新闻传播学 SSCI 核心期刊 (COMM) ---
+    ("Journal of Communication", "传播学杂志", "0021-9916", "SSCI", "COMM", "Oxford University Press", "ICA 旗舰顶刊，新闻传播学公认顶级 SSCI Q1", "传播基础理论|媒介效果与受众|政治与公共传播|数字平台社会|书评与争鸣"),
+    ("New Media & Society", "新媒体与社会", "1461-4448", "SSCI", "COMM", "Sage", "数字媒体、平台治理、AI 传播与社会影响顶刊（Q1）", "平台治理与算法|生成式AI与媒介|数字文化与社群|隐私与数据权利|跨学科专刊"),
+    ("Communication Research", "传播研究", "0093-6502", "SSCI", "COMM", "Sage", "传播学实证与理论研究核心顶刊（Q1）", "实证传播模型|信息处理与认知|人际与组织传播|媒介心理机制"),
+    ("Digital Journalism", "数字新闻学", "2167-0811", "SSCI", "COMM", "Taylor & Francis", "数字新闻生产、算法与生成式 AI 新闻治理顶刊（Q1）", "AI与自动化新闻|平台与新闻业博弈|事实核查与虚假信息|新闻室数字化转型|受众参与"),
+    ("Journalism Studies", "新闻学研究", "1461-670X", "SSCI", "COMM", "Taylor & Francis", "国际新闻学与新闻业转型核心 SSCI 刊（Q1）", "新闻专业主义|比较新闻制度|新闻伦理与边界|媒介商业模式"),
+    ("Journalism", "新闻学", "1464-8849", "SSCI", "COMM", "Sage", "新闻实践、新闻伦理与媒介制度核心 SSCI 刊（Q1）", "新闻实践与文化|记者职业生态|全球新闻比较|媒介权力与话语"),
+    ("Journalism & Mass Communication Quarterly", "新闻与大众传播季刊", "1077-6990", "SSCI", "COMM", "Sage", "AEJMC 旗舰刊，新闻与大众传播历史最悠久顶刊（Q1）", "大众传播实证|新闻史与法制|媒介素养与受众|研究方法论坛|学术书评"),
+    ("Information, Communication & Society", "信息、传播与社会", "1369-118X", "SSCI", "COMM", "Taylor & Francis", "数字社会、互联网治理与技术传播核心顶刊（Q1）", "互联网与数字社会|数字不平等|平台劳动与算法|数字政治参与"),
+    ("Media, Culture & Society", "媒介、文化与社会", "0163-4437", "SSCI", "COMM", "Sage", "媒介政治经济学、文化产业与出版媒介研究重镇（Q1）", "媒介政治经济学|文化与创意产业|公共领域与政策|全球媒介流通|评论专栏"),
+    ("Human Communication Research", "人类传播研究", "0360-3989", "SSCI", "COMM", "Oxford University Press", "ICA 旗下核心实证传播顶刊（Q1）", "社会互动与沟通|人机传播HMC|说服与态度改变|实验与量化研究"),
+    ("Political Communication", "政治传播", "1058-4609", "SSCI", "COMM", "Taylor & Francis", "政治传播、公共政策话语与媒介影响顶刊（Q1）", "公共舆论与议程|选举与社交媒体|信息极化研究|政策传播分析"),
+    ("International Journal of Press/Politics", "国际新闻与政治杂志", "1940-1612", "SSCI", "COMM", "Sage", "新闻制度、公共政策与国际传播顶刊（Q1）", "比较媒介体制|新闻与民主治理|国际舆论场|平台监管政策"),
+    ("Social Media + Society", "社交媒体与社会", "2056-3051", "SSCI", "COMM", "Sage", "社交媒体与平台传播开放获取顶刊（Q1）", "社交平台生态|网红与内容创作者|网络动员与文化|开源数据研究"),
+    ("Communication Theory", "传播理论", "1050-3293", "SSCI", "COMM", "Oxford University Press", "传播学理论建构权威顶刊（Q1）", "元理论与范式对话|跨学科理论建构|批判传播理论|概念辨析"),
+    ("International Journal of Communication", "国际传播杂志", "1932-8036", "SSCI", "COMM", "USC Annenberg Press", "新传领域著名的免费钻石 OA SSCI 期刊", "全球传播专题|媒介政策与治理|数字文化研究|钻石OA专栏|书评"),
+    ("Chinese Journal of Communication", "中华传播学刊", "1754-4750", "SSCI", "COMM", "Taylor & Francis", "聚焦华语与大中华区新闻传播与媒介文化 SSCI 刊", "中国数字平台与社会|华语媒介文化|国际传播与形象|本土传播理论"),
+
+    # --- 3. 图书情报与档案管理 (LIS) ---
+    ("Journal of the Association for Information Science and Technology", "信息科学与技术学会志 (JASIST)", "2330-1635", "SSCI", "LIS", "Wiley", "国际图情与信息科学旗舰顶刊，聚焦学术交流、信息检索与科学计量", "学术交流与出版|信息检索与AI|信息行为研究|科学计量分析|数字图书馆"),
+    ("Journal of Documentation", "文献学杂志", "0022-0418", "SSCI", "LIS", "Emerald", "欧洲图情理论与知识组织权威 SSCI 刊", "知识组织与分类|信息哲学与理论|开放获取与馆藏|数字人文与文献"),
+    ("Information Processing & Management", "信息处理与管理", "0306-4573", "SSCI", "LIS", "Elsevier", "图情与数据科学交叉顶刊（Q1），关注文本挖掘与学术信息系统", "学术文本挖掘|信息系统与AI|虚假信息识别|用户检索行为"),
+    ("Library & Information Science Research", "图书情报学研究", "0740-8188", "SSCI", "LIS", "Elsevier", "聚焦高校图书馆服务、开放科学与研究方法论的 SSCI 刊", "高校图书馆治理|研究数据管理RDM|开放获取支持|图情研究方法"),
+    ("College & Research Libraries", "大学与研究型图书馆", "0010-0870", "SSCI", "LIS", "ACRL / ALA", "美国研究型高校图书馆旗舰钻石 OA 期刊，高频讨论转换协议与学术出版", "高校学术交流|图书馆联盟谈判|开放教育与专著|馆员角色转型|书评"),
+    ("Portal: Libraries and the Academy", "研究型图书馆门户", "1531-2542", "SSCI", "LIS", "Johns Hopkins UP", "聚焦高校图书馆与科研评价、学术出版协作的权威 SSCI 刊", "学术出版协作|科研数据服务|图书馆战略评估|高等教育信息生态"),
+
+    # --- 4. 科技政策与高等教育 (POLICY_ED) ---
+    ("Research Policy", "研究政策", "0048-7333", "SSCI", "POLICY_ED", "Elsevier", "国际科技政策、创新治理与科研评价领域第一旗舰刊（Q1）", "国家科研体系治理|科研资助与评价|产学研与知识转化|开放科学与政策"),
+    ("Science and Public Policy", "科学与公共政策", "0302-3427", "SSCI", "POLICY_ED", "Oxford University Press", "聚焦科技评价制度、资助机构改革与科学治理的权威 SSCI 刊", "科研评价政策|资助机构治理|负责任研究与创新RRI|欧洲科技政策"),
+    ("Higher Education", "高等教育", "0018-1560", "SSCI", "POLICY_ED", "Springer Nature", "国际高等教育治理、大学排名与学术职业评价顶刊（Q1）", "高校治理与问责|学术职业与晋升|大学评价与排名|国际化与科研产出"),
+    ("Studies in Higher Education", "高等教育研究", "0307-5079", "SSCI", "POLICY_ED", "Taylor & Francis", "欧洲高等教育政策、博士培养与学术评价核心 SSCI 刊（Q1）", "博士生培养与评价|学术工作量与文化|科研质量保障|院校战略"),
+    ("Minerva", "密涅瓦", "0026-4695", "SSCI", "POLICY_ED", "Springer Nature", "聚焦科学制度、大学自治、同行评审与知识治理的经典 SSCI 刊", "大学制度与自治|科研评价社会学|同行评审史与治理|学术自由"),
+    ("Assessment & Evaluation in Higher Education", "高等教育评估与评价", "0260-2938", "SSCI", "POLICY_ED", "Taylor & Francis", "高等教育评估体系与质性评价方法权威刊（Q1）", "院校质量评估|多元评价方法|同行评议机制|反馈与治理改进"),
+
+    # --- 5. 人文社科综合与数字人文 (HSS) ---
+    ("Humanities and Social Sciences Communications", "人文社会科学通讯", "2662-9992", "SSCI", "HSS", "Springer Nature", "Nature 旗下唯一人文社科综合开放获取顶刊（SSCI/A&HCI Q1）", "人文社科跨学科|数字社会与治理|文化与传播研究|开放科学实践|专题合集"),
+    ("Digital Scholarship in the Humanities", "数字人文学术", "2055-7671", "AHCI", "HSS", "Oxford University Press", "欧洲数字人文协会（EADH）旗舰刊，人文语料挖掘与数字出版重镇", "文本挖掘与语料库|数字版本与档案|计算人文方法|人文数字基础设施"),
+    ("Social Studies of Science", "科学社会研究", "0306-3127", "SSCI", "HSS", "Sage", "STS 科学技术学旗舰顶刊（Q1），深度探讨知识生产与评价基础设施", "科学知识生产|评价指标的社会建构|数据基础设施STS|科研伦理与争论"),
+    ("Theory, Culture & Society", "理论、文化与社会", "0263-2764", "SSCI", "HSS", "Sage", "当代社会理论、媒介技术哲学与文化研究顶刊（Q1）", "社会与文化理论|技术与人工智能哲学|知识社会学|经典专论"),
+    ("Cultural Studies", "文化研究", "0950-2386", "SSCI", "HSS", "Taylor & Francis", "国际文化研究核心 SSCI 刊，聚焦文化生产、出版与公共领域", "文化产业与生产|媒介与日常文化|公共知识分子与传播|跨文化比较"),
+    ("History and Theory", "历史与理论", "0018-2656", "AHCI", "HSS", "Wiley", "历史哲学、史学方法论与人文学术写作权威 A&HCI 顶刊", "史学理论与方法|数字史学反思|人文学术叙事|长篇书评专论"),
 ]
 
 
@@ -774,8 +799,12 @@ def seed_database() -> None:
         for cj in CURATED_JOURNALS:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO curated_journals (name, name_zh, issn, index_type, discipline, publisher, note)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO curated_journals (name, name_zh, issn, index_type, discipline, publisher, note, columns_info)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET
+                  index_type = excluded.index_type,
+                  discipline = excluded.discipline,
+                  columns_info = CASE WHEN curated_journals.columns_info = '' THEN excluded.columns_info ELSE curated_journals.columns_info END
                 """,
                 cj,
             )

@@ -130,6 +130,8 @@ async function loadOverview() {
   document.getElementById("kpi-publishers").textContent = data.counts.publishers;
   document.getElementById("kpi-segments").textContent = data.counts.segments;
   document.getElementById("kpi-intel").textContent = data.counts.intelligence;
+  const curatedEl = document.getElementById("kpi-curated");
+  if (curatedEl && data.counts.curated_journals) curatedEl.textContent = data.counts.curated_journals;
   const sj = data.counts.saved_journals || 0;
   const sp = data.counts.saved_papers || 0;
   document.getElementById("saved-j-count").textContent = sj;
@@ -160,27 +162,56 @@ function populateSegmentSelect(publisherId) {
 }
 
 // ---------- TAB 1: Journals Directory & OpenAlex Search ----------
+const DISCIPLINE_MAP = {
+  pub: { code: "PUBLISHING", label: "出版学 ESCI / 核心专刊目录" },
+  comm: { code: "COMM", label: "新闻传播学 SSCI 核心期刊目录" },
+  lis: { code: "LIS", label: "图书情报与档案管理核心期刊" },
+  policy_ed: { code: "POLICY_ED", label: "科技政策与高等教育核心期刊" },
+  hss: { code: "HSS", label: "人文社科综合与数字人文期刊" },
+};
+
 function setJournalMode(mode) {
   state.journalMode = mode;
-  const active = "sub-tab-active px-3.5 py-1.5 rounded text-xs sm:text-sm border transition";
-  const idle = "px-3.5 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition";
-  document.getElementById("btn-jmode-pub").className = mode === "pub" ? active : idle;
-  document.getElementById("btn-jmode-comm").className = mode === "comm" ? active : idle;
-  document.getElementById("btn-jmode-live").className = mode === "live" ? active : idle;
+  const active = "jmode-btn sub-tab-active px-3 py-1.5 rounded text-xs sm:text-sm border transition";
+  const idle = "jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition";
+  document.querySelectorAll(".jmode-btn").forEach((b) => {
+    b.className = b.dataset.jmode === mode ? active : idle;
+  });
 
-  if (mode === "pub") loadCuratedJournals("PUBLISHING");
-  else if (mode === "comm") loadCuratedJournals("COMM");
-  else searchGlobalJournals();
+  if (DISCIPLINE_MAP[mode]) {
+    loadCuratedJournals(DISCIPLINE_MAP[mode].code, DISCIPLINE_MAP[mode].label);
+  } else {
+    searchGlobalJournals();
+  }
 }
 
-async function loadCuratedJournals(discipline) {
+async function loadCuratedJournals(discipline, label) {
   const rows = await api(`/api/journals/curated?discipline=${encodeURIComponent(discipline)}`);
-  const label = discipline === "PUBLISHING" ? "出版学 ESCI / 核心专刊目录" : "新闻传播学 SSCI 核心期刊目录";
   document.getElementById("journal-results-meta").textContent = `${label} · 共 ${rows.length} 种`;
 
   document.getElementById("journal-results-grid").innerHTML = rows
     .map((j) => {
-      const idxClass = j.index_type === "ESCI" ? "tag-esci" : "tag-ssci";
+      const idxClass = j.index_type === "ESCI" ? "tag-esci" : j.index_type === "AHCI" ? "tag-oa" : "tag-ssci";
+      const cols = (j.columns_info || "")
+        .split("|")
+        .map((c) => c.trim())
+        .filter(Boolean);
+      const columnsHtml = cols.length
+        ? `
+          <div class="mt-3 pt-2.5 border-t border-dashed border-stone-200">
+            <div class="text-[11px] font-semibold text-stone-500 mb-1.5">常设专栏与核心板块</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${cols
+                .map(
+                  (col) =>
+                    `<button onclick="openJournalColumnPapers('${esc(j.issn)}', '${esc(j.name)}', '${esc(col)}')" class="px-2 py-0.5 rounded bg-[#f8f7f4] hover:bg-[#faf0ec] border border-stone-200 hover:border-[#bf462b] text-stone-700 hover:text-[#bf462b] text-[11px] transition">${esc(col)}</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+        `
+        : "";
+
       return `
         <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-5 transition flex flex-col justify-between">
           <div>
@@ -194,6 +225,7 @@ async function loadCuratedJournals(discipline) {
             <h3 class="font-editorial text-lg font-bold text-[#1c1917] mt-2 leading-snug">${esc(j.name)}</h3>
             ${j.name_zh ? `<div class="text-xs text-[#bf462b] font-medium mt-0.5">${esc(j.name_zh)}</div>` : ""}
             ${j.note ? `<p class="text-xs text-stone-600 mt-2 leading-relaxed">${esc(j.note)}</p>` : ""}
+            ${columnsHtml}
           </div>
 
           <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center gap-2 text-xs">
@@ -209,6 +241,12 @@ async function loadCuratedJournals(discipline) {
     })
     .join("");
 }
+
+window.openJournalColumnPapers = (issn, journalName, columnName) => {
+  state.paperSourceFilter = { id: "", issn: issn, name: `${journalName} · ${columnName}` };
+  document.getElementById("p-q").value = "";
+  switchMainTab("papers");
+};
 
 function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
   const grid = document.getElementById(targetId);
@@ -1133,9 +1171,9 @@ function bindEvents() {
     }
   });
 
-  document.getElementById("btn-jmode-pub").addEventListener("click", () => setJournalMode("pub"));
-  document.getElementById("btn-jmode-comm").addEventListener("click", () => setJournalMode("comm"));
-  document.getElementById("btn-jmode-live").addEventListener("click", () => setJournalMode("live"));
+  document.querySelectorAll(".jmode-btn").forEach((b) => {
+    b.addEventListener("click", () => setJournalMode(b.dataset.jmode));
+  });
 
   document.getElementById("form-paper-search").addEventListener("submit", (e) => {
     e.preventDefault();

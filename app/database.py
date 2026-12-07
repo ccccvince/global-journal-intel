@@ -210,10 +210,11 @@ def init_db() -> None:
                 name TEXT NOT NULL UNIQUE,
                 name_zh TEXT DEFAULT '',
                 issn TEXT DEFAULT '',
-                index_type TEXT NOT NULL, -- ESCI, SSCI
-                discipline TEXT NOT NULL, -- PUBLISHING, COMM
+                index_type TEXT NOT NULL, -- ESCI, SSCI, AHCI
+                discipline TEXT NOT NULL, -- PUBLISHING, COMM, LIS, POLICY_ED, HSS
                 publisher TEXT DEFAULT '',
-                note TEXT DEFAULT ''
+                note TEXT DEFAULT '',
+                columns_info TEXT DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS users (
@@ -238,3 +239,7 @@ def init_db() -> None:
             );
             """
         )
+        # Safe migration for existing production SQLite databases
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(curated_journals)").fetchall()]
+        if "columns_info" not in cols:
+            conn.execute("ALTER TABLE curated_journals ADD COLUMN columns_info TEXT DEFAULT ''")

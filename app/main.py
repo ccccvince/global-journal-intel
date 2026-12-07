@@ -231,6 +231,7 @@ class CuratedJournalCreate(BaseModel):
     discipline: str = "PUBLISHING"
     publisher: str = ""
     note: str = ""
+    columns_info: str = ""
 
 
 class SendCodeRequest(BaseModel):
@@ -538,6 +539,7 @@ def get_overview():
         starred_count = conn.execute("SELECT COUNT(*) FROM intelligence_items WHERE starred = 1").fetchone()[0]
         saved_journals_count = conn.execute("SELECT COUNT(*) FROM saved_journals").fetchone()[0]
         saved_papers_count = conn.execute("SELECT COUNT(*) FROM saved_papers").fetchone()[0]
+        curated_journals_count = conn.execute("SELECT COUNT(*) FROM curated_journals").fetchone()[0]
 
         by_sector = [
             dict(r)
@@ -573,6 +575,7 @@ def get_overview():
             "starred": starred_count,
             "saved_journals": saved_journals_count,
             "saved_papers": saved_papers_count,
+            "curated_journals": curated_journals_count,
         },
         "by_sector": by_sector,
         "by_category": by_category,
@@ -1146,8 +1149,8 @@ def api_add_curated_journal(payload: CuratedJournalCreate):
         try:
             cur = conn.execute(
                 """
-                INSERT INTO curated_journals (name, name_zh, issn, index_type, discipline, publisher, note)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO curated_journals (name, name_zh, issn, index_type, discipline, publisher, note, columns_info)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     payload.name.strip(),
@@ -1157,6 +1160,7 @@ def api_add_curated_journal(payload: CuratedJournalCreate):
                     payload.discipline.strip().upper(),
                     payload.publisher.strip(),
                     payload.note.strip(),
+                    payload.columns_info.strip(),
                 ),
             )
         except Exception as exc:
