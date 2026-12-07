@@ -16,7 +16,7 @@ def get_email_config() -> Dict[str, str]:
     return {
         "provider": (rows.get("email_provider") or "resend").strip().lower(),  # resend | smtp
         "resend_api_key": (rows.get("email_resend_api_key") or "").strip(),
-        "from_email": (rows.get("email_from") or "noreply@qkpublishing.us.ci").strip(),
+        "from_email": (rows.get("email_from") or "noreply@qikanpublishing.bond").strip(),
         "from_name": (rows.get("email_from_name") or "全球期刊情报库").strip(),
         "smtp_host": (rows.get("email_smtp_host") or "").strip(),
         "smtp_port": (rows.get("email_smtp_port") or "465").strip(),

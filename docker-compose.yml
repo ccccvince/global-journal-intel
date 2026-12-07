@@ -19,7 +19,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      - APP_DOMAIN=${APP_DOMAIN:-qkpublishing.us.ci}
+      - APP_DOMAIN=${APP_DOMAIN:-qikanpublishing.bond}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy_data:/data

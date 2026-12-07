@@ -258,7 +258,7 @@ class AdminLoginRequest(BaseModel):
 class EmailSettingsUpdate(BaseModel):
     provider: str = "resend"
     resend_api_key: str = ""
-    from_email: str = "noreply@qkpublishing.us.ci"
+    from_email: str = "noreply@qikanpublishing.bond"
     from_name: str = "全球期刊情报库"
     smtp_host: str = ""
     smtp_port: str = "465"
