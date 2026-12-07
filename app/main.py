@@ -274,12 +274,12 @@ class EmailTestRequest(BaseModel):
 
 @app.get("/", include_in_schema=False)
 def root():
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store, must-revalidate"})
 
 
 @app.get("/admin", include_in_schema=False)
 def admin_page():
-    return FileResponse(STATIC_DIR / "admin.html")
+    return FileResponse(STATIC_DIR / "admin.html", headers={"Cache-Control": "no-store, must-revalidate"})
 
 
 # ---------- Frontend User Auth (Email Verification + Password) ----------
