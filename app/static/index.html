@@ -219,6 +219,13 @@
 
           <form id="form-paper-search" class="mt-4 flex flex-col sm:flex-row items-stretch border border-stone-400 bg-white focus-within:border-[#1c1917]">
             <input id="p-q" type="text" placeholder="输入中英文研究关键词（如 Strategy Evaluation Protocol / BPC / CRIS）..." class="flex-1 px-4 py-2.5 text-sm focus:outline-none min-w-0" />
+            <select id="p-type" class="px-3 py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white border-t sm:border-t-0 sm:border-l border-stone-300">
+              <option value="article" selected>仅期刊论文</option>
+              <option value="">全部学术文献</option>
+              <option value="book">学术专著 / 图书</option>
+              <option value="book-chapter">图书章节</option>
+              <option value="preprint">预印本</option>
+            </select>
             <select id="p-year" class="px-3 py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white border-t sm:border-t-0 sm:border-l border-stone-300">
               <option value="2024">2024 年起</option>
               <option value="2022">2022 年起</option>
@@ -991,6 +998,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261207_7"></script>
+  <script src="/static/app.js?v=20261207_8"></script>
 </body>
 </html>

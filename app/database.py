@@ -212,13 +212,19 @@ def init_db() -> None:
                 name TEXT NOT NULL UNIQUE,
                 name_zh TEXT DEFAULT '',
                 issn TEXT DEFAULT '',
-                index_type TEXT NOT NULL, -- ESCI, SSCI, AHCI
+                index_type TEXT NOT NULL, -- ESCI, SSCI, AHCI, DOAJ
                 discipline TEXT NOT NULL, -- PUBLISHING, COMM, LIS, POLICY_ED, HSS
                 publisher TEXT DEFAULT '',
                 note TEXT DEFAULT '',
                 columns_info TEXT DEFAULT '',
                 impact_factor TEXT DEFAULT '',
-                h_index INTEGER DEFAULT 0
+                h_index INTEGER DEFAULT 0,
+                jcr_if TEXT DEFAULT '',
+                jcr_year TEXT DEFAULT '',
+                jcr_quartile TEXT DEFAULT '',
+                verification_status TEXT DEFAULT 'openalex_verified',
+                verified_at TEXT DEFAULT '',
+                mjl_url TEXT DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS users (
@@ -241,13 +247,32 @@ def init_db() -> None:
                 used INTEGER DEFAULT 0,
                 created_at INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS user_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                user_id INTEGER,
+                visitor_hash TEXT DEFAULT '',
+                detail TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_events_created_at ON user_events(created_at);
+            CREATE INDEX IF NOT EXISTS idx_user_events_type ON user_events(event_type);
             """
         )
         # Safe migration for existing production SQLite databases
         cols = [r[1] for r in conn.execute("PRAGMA table_info(curated_journals)").fetchall()]
-        if "columns_info" not in cols:
-            conn.execute("ALTER TABLE curated_journals ADD COLUMN columns_info TEXT DEFAULT ''")
-        if "impact_factor" not in cols:
-            conn.execute("ALTER TABLE curated_journals ADD COLUMN impact_factor TEXT DEFAULT ''")
-        if "h_index" not in cols:
-            conn.execute("ALTER TABLE curated_journals ADD COLUMN h_index INTEGER DEFAULT 0")
+        migrations = [
+            ("columns_info", "TEXT DEFAULT ''"),
+            ("impact_factor", "TEXT DEFAULT ''"),
+            ("h_index", "INTEGER DEFAULT 0"),
+            ("jcr_if", "TEXT DEFAULT ''"),
+            ("jcr_year", "TEXT DEFAULT ''"),
+            ("jcr_quartile", "TEXT DEFAULT ''"),
+            ("verification_status", "TEXT DEFAULT 'openalex_verified'"),
+            ("verified_at", "TEXT DEFAULT ''"),
+            ("mjl_url", "TEXT DEFAULT ''"),
+        ]
+        for col_name, col_def in migrations:
+            if col_name not in cols:
+                conn.execute(f"ALTER TABLE curated_journals ADD COLUMN {col_name} {col_def}")

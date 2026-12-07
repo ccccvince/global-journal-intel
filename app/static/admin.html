@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#1e1e1e" />
   <title>管理后台 · 全球期刊情报库</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <style>
     html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
     body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
@@ -58,22 +59,80 @@
 
     <main class="max-w-6xl w-full mx-auto p-3.5 sm:p-6 space-y-5 sm:space-y-6">
 
+      <!-- 0. User Analytics & Traffic Statistics -->
+      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">用户增长与站点访问统计</h2>
+            <p class="text-xs text-stone-500 mt-0.5">实时汇总前台注册增长、日活/独立访客（脱敏哈希，不存原始 IP）、检索/翻译/综述功能调用量。</p>
+          </div>
+          <button type="button" onclick="loadUserStats()" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs font-medium text-stone-700">
+            刷新统计
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div class="p-3 rounded bg-[#f8f7f4] border border-stone-200">
+            <div class="text-[11px] text-stone-500">总注册用户</div>
+            <div class="font-editorial text-2xl font-bold text-[#1c1917] mt-1" id="st-users-total">-</div>
+            <div class="text-[11px] text-[#bf462b] mt-0.5" id="st-users-new">今日 +0 · 7日 +0</div>
+          </div>
+          <div class="p-3 rounded bg-[#f8f7f4] border border-stone-200">
+            <div class="text-[11px] text-stone-500">近 7 日活跃登录</div>
+            <div class="font-editorial text-2xl font-bold text-[#1c1917] mt-1" id="st-users-login7">-</div>
+            <div class="text-[11px] text-stone-500 mt-0.5" id="st-users-active">正常账号 -</div>
+          </div>
+          <div class="p-3 rounded bg-[#f8f7f4] border border-stone-200">
+            <div class="text-[11px] text-stone-500">今日独立访客 UV</div>
+            <div class="font-editorial text-2xl font-bold text-[#1c1917] mt-1" id="st-uv-today">-</div>
+            <div class="text-[11px] text-stone-500 mt-0.5" id="st-pv-today">今日 PV - · 7日 UV -</div>
+          </div>
+          <div class="p-3 rounded bg-[#f8f7f4] border border-stone-200">
+            <div class="text-[11px] text-stone-500">近 7 日检索次数</div>
+            <div class="font-editorial text-2xl font-bold text-[#1c1917] mt-1" id="st-search-7d">-</div>
+            <div class="text-[11px] text-stone-500 mt-0.5" id="st-search-split">期刊 - / 论文 -</div>
+          </div>
+          <div class="p-3 rounded bg-[#f8f7f4] border border-stone-200">
+            <div class="text-[11px] text-stone-500">近 7 日翻译次数</div>
+            <div class="font-editorial text-2xl font-bold text-[#1c1917] mt-1" id="st-tr-7d">-</div>
+            <div class="text-[11px] text-stone-500 mt-0.5">含论文拆解与期刊译文</div>
+          </div>
+          <div class="p-3 rounded bg-[#f8f7f4] border border-stone-200">
+            <div class="text-[11px] text-stone-500">近 7 日综述生成</div>
+            <div class="font-editorial text-2xl font-bold text-[#1c1917] mt-1" id="st-rev-7d">-</div>
+            <div class="text-[11px] text-stone-500 mt-0.5" id="st-lib-saved">收藏刊 - / 论文 -</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-1">
+          <div class="lg:col-span-2 p-3.5 rounded border border-stone-200 bg-white">
+            <div class="text-xs font-semibold text-stone-600 mb-2">近 14 日独立访客（UV）、检索活跃与新增注册趋势</div>
+            <div class="h-56"><canvas id="chart-user-trend"></canvas></div>
+          </div>
+          <div class="p-3.5 rounded border border-stone-200 bg-[#faf9f6] flex flex-col">
+            <div class="text-xs font-semibold text-stone-600 mb-2">近 7 日热门检索词</div>
+            <div id="st-top-queries" class="flex-1 space-y-1.5 text-xs text-stone-600 overflow-y-auto max-h-56"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- 1. Email API Configuration -->
       <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
             <h2 class="font-editorial text-base font-bold text-[#1c1917]">前台邮箱注册发信接口配置</h2>
-            <p class="text-xs text-stone-500 mt-0.5">支持 Resend HTTP API 与通用 SMTP（如 Brevo / QQ / 网易 / Gmail），配置完成后前台即可发送 6 位邮箱验证码。</p>
+            <p class="text-xs text-stone-500 mt-0.5">支持 <b>Brevo HTTP API</b>（已在 Cloudflare 配过 Brevo DNS 时直接可用）、Resend HTTP API 与通用 SMTP。</p>
           </div>
           <span id="email-status-badge" class="px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800">待配置</span>
         </div>
 
-        <form id="form-email-cfg" class="space-y-4 text-sm">
+        <form id="form-email-cfg" class="space-y-4 text-sm" autocomplete="off">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label class="block text-xs text-stone-600 mb-1">发信通道</label>
               <select id="em-provider" class="w-full px-3 py-2 border border-stone-300 rounded bg-white">
-                <option value="resend">Resend API</option>
+                <option value="brevo">Brevo HTTP API（推荐 · Cloudflare 已配 Brevo DNS 时直连）</option>
+                <option value="resend">Resend HTTP API（需在 Resend 添加并验证域名 DNS）</option>
                 <option value="smtp">通用 SMTP（Brevo / QQ / 163 / Gmail）</option>
               </select>
             </div>
@@ -87,9 +146,15 @@
             </div>
           </div>
 
+          <div id="brevo-fields" class="hidden p-4 rounded bg-[#f8f7f4] border border-stone-200 space-y-2">
+            <label class="block text-xs font-medium text-stone-700">Brevo API Key（在 Brevo 后台 SMTP &amp; API -&gt; API Keys 生成，以 xkeysib- 开头；留空保留现有密钥）</label>
+            <input id="em-brevo-key" type="password" autocomplete="new-password" placeholder="xkeysib-xxxxxxxxxxxxxxxxx" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
+            <div id="em-brevo-mask" class="text-[11px] text-stone-500"></div>
+          </div>
+
           <div id="resend-fields" class="p-4 rounded bg-[#f8f7f4] border border-stone-200 space-y-2">
             <label class="block text-xs font-medium text-stone-700">Resend API Key（留空则保留现有密钥）</label>
-            <input id="em-resend-key" type="password" placeholder="re_xxxxxxxxxxxxxxxxx" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
+            <input id="em-resend-key" type="password" autocomplete="new-password" placeholder="re_xxxxxxxxxxxxxxxxx" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
             <div id="em-resend-mask" class="text-[11px] text-stone-500"></div>
           </div>
 
@@ -108,7 +173,7 @@
             </div>
             <div>
               <label class="block text-xs text-stone-600 mb-1">授权码 / SMTP Key</label>
-              <input id="em-smtp-pass" type="password" placeholder="留空则保留现有密码" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
+              <input id="em-smtp-pass" type="password" autocomplete="new-password" placeholder="留空则保留现有密码" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
             </div>
           </div>
 
@@ -123,14 +188,18 @@
               保存邮箱配置
             </button>
           </div>
+          <div id="em-test-result" class="hidden p-3 rounded text-xs leading-relaxed"></div>
         </form>
       </section>
 
       <!-- 2. Registered Users -->
       <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
-        <div class="flex items-center justify-between mb-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 class="font-editorial text-base font-bold text-[#1c1917]">前台注册用户列表</h2>
-          <button onclick="loadUsers()" class="text-xs text-[#bf462b] hover:underline">刷新列表</button>
+          <div class="flex items-center gap-2">
+            <input id="users-filter-q" type="text" placeholder="按邮箱或昵称筛选..." class="px-2.5 py-1 text-xs border border-stone-300 rounded w-44" />
+            <button onclick="loadUsers()" class="text-xs text-[#bf462b] hover:underline">刷新列表</button>
+          </div>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-sm border-collapse">
@@ -170,7 +239,7 @@
           </div>
           <div>
             <label class="block text-xs text-stone-600 mb-1">API Key</label>
-            <input id="llm-key" type="password" placeholder="sk-..." class="w-full px-3 py-2 border border-stone-300 rounded" />
+            <input id="llm-key" type="password" autocomplete="new-password" placeholder="sk-..." class="w-full px-3 py-2 border border-stone-300 rounded" />
           </div>
           <button type="submit" class="px-4 py-2 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">保存配置</button>
         </form>
@@ -220,7 +289,7 @@
               </div>
               <div>
                 <label class="block text-xs text-stone-600 mb-1">API Key（留空保留现有密钥）</label>
-                <input id="tr-api-key" type="password" placeholder="sk-..." class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
+                <input id="tr-api-key" type="password" autocomplete="new-password" placeholder="sk-..." class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
               </div>
             </div>
             <div id="tr-llm-mask" class="text-[11px] text-stone-500"></div>
@@ -237,7 +306,7 @@
               </div>
               <div>
                 <label class="block text-xs text-stone-600 mb-1">DeepL Auth Key（留空保留现有密钥）</label>
-                <input id="tr-deepl-key" type="password" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
+                <input id="tr-deepl-key" type="password" autocomplete="new-password" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
               </div>
             </div>
             <div id="tr-deepl-mask" class="text-[11px] text-stone-500"></div>
@@ -288,11 +357,60 @@
       return res.json();
     }
 
+    let userTrendChart = null;
+    let cachedUsers = [];
+
     function toggleProviderFields() {
       const p = document.getElementById("em-provider").value;
+      document.getElementById("brevo-fields").classList.toggle("hidden", p !== "brevo");
       document.getElementById("resend-fields").classList.toggle("hidden", p !== "resend");
       document.getElementById("smtp-fields").classList.toggle("hidden", p !== "smtp");
     }
+
+    window.loadUserStats = async () => {
+      const d = await api("/api/admin/stats/users");
+      document.getElementById("st-users-total").textContent = d.users.total;
+      document.getElementById("st-users-new").textContent = `今日 +${d.users.new_today} · 7日 +${d.users.new_7d} · 30日 +${d.users.new_30d}`;
+      document.getElementById("st-users-login7").textContent = d.users.logged_in_7d;
+      document.getElementById("st-users-active").textContent = `正常账号 ${d.users.active} 人`;
+      document.getElementById("st-uv-today").textContent = d.traffic.uv_today;
+      document.getElementById("st-pv-today").textContent = `今日 PV ${d.traffic.pv_today} · 7日 UV ${d.traffic.uv_7d}`;
+      const sTotal = (d.features_7d.journal_search || 0) + (d.features_7d.paper_search || 0);
+      document.getElementById("st-search-7d").textContent = sTotal;
+      document.getElementById("st-search-split").textContent = `期刊 ${d.features_7d.journal_search} / 论文 ${d.features_7d.paper_search}`;
+      document.getElementById("st-tr-7d").textContent = d.features_7d.translate;
+      document.getElementById("st-rev-7d").textContent = d.features_7d.review_generate;
+      document.getElementById("st-lib-saved").textContent = `收藏刊 ${d.library.saved_journals} / 论文 ${d.library.saved_papers}`;
+
+      const topEl = document.getElementById("st-top-queries");
+      topEl.innerHTML = d.top_queries_7d.length
+        ? d.top_queries_7d.map((item, idx) => `
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-white border border-stone-200/80">
+              <span class="truncate"><span class="font-mono text-[#bf462b] font-semibold mr-1.5">${idx + 1}.</span>${item.query}</span>
+              <span class="text-[11px] font-mono text-stone-400 shrink-0">${item.count} 次</span>
+            </div>`).join("")
+        : `<div class="text-stone-400 py-8 text-center">近 7 日暂无检索记录</div>`;
+
+      const trend = d.daily_trend || [];
+      if (userTrendChart) userTrendChart.destroy();
+      userTrendChart = new Chart(document.getElementById("chart-user-trend").getContext("2d"), {
+        type: "line",
+        data: {
+          labels: trend.map(t => t.date),
+          datasets: [
+            { label: "独立访客 UV", data: trend.map(t => t.uv), borderColor: "#1b2a4a", backgroundColor: "rgba(27,42,74,0.08)", fill: true, tension: 0.25 },
+            { label: "检索活跃", data: trend.map(t => t.searches), borderColor: "#bf462b", backgroundColor: "transparent", tension: 0.25 },
+            { label: "新增注册", data: trend.map(t => t.new_users), borderColor: "#2f6f4e", backgroundColor: "transparent", borderDash: [4, 3], tension: 0.25 },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
+        },
+      });
+    };
 
     window.fillPreset = (type) => {
       if (type === "deepseek") {
@@ -350,30 +468,34 @@
     async function loadDashboard() {
       document.getElementById("login-view").classList.add("hidden");
       document.getElementById("dashboard-view").classList.remove("hidden");
-      await Promise.all([loadEmailCfg(), loadUsers(), loadLlmCfg(), loadTranslateCfg(), loadLogs()]);
+      await Promise.all([loadUserStats(), loadEmailCfg(), loadUsers(), loadLlmCfg(), loadTranslateCfg(), loadLogs()]);
     }
 
     async function loadEmailCfg() {
       const c = await api("/api/admin/settings/email");
-      document.getElementById("em-provider").value = c.provider || "resend";
+      document.getElementById("em-provider").value = c.provider || "brevo";
       document.getElementById("em-from").value = c.from_email || "noreply@qikanpublishing.bond";
       document.getElementById("em-from-name").value = c.from_name || "全球期刊情报库";
       document.getElementById("em-smtp-host").value = c.smtp_host || "";
       document.getElementById("em-smtp-port").value = c.smtp_port || "587";
       document.getElementById("em-smtp-user").value = c.smtp_user || "";
       document.getElementById("em-resend-mask").textContent = c.resend_configured ? `已配置 Resend Key：${c.resend_key_masked}` : "尚未配置 Resend Key";
-      const ok = (c.provider === "resend" && c.resend_configured) || (c.provider === "smtp" && c.smtp_configured);
+      document.getElementById("em-brevo-mask").textContent = c.brevo_configured ? `已配置 Brevo Key：${c.brevo_key_masked}` : "尚未配置 Brevo Key";
+      const ok = (c.provider === "resend" && c.resend_configured) || (c.provider === "brevo" && c.brevo_configured) || (c.provider === "smtp" && c.smtp_configured);
       const badge = document.getElementById("email-status-badge");
-      badge.textContent = ok ? "已连通可用" : "待配置";
+      badge.textContent = ok ? "已配置" : "待配置";
       badge.className = ok ? "px-2.5 py-1 rounded text-xs font-semibold bg-emerald-100 text-emerald-800" : "px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800";
       toggleProviderFields();
     }
 
-    window.loadUsers = async () => {
-      const users = await api("/api/admin/users");
+    function renderUsersTable() {
+      const q = (document.getElementById("users-filter-q")?.value || "").trim().toLowerCase();
+      const users = q
+        ? cachedUsers.filter(u => (u.email || "").toLowerCase().includes(q) || (u.nickname || "").toLowerCase().includes(q))
+        : cachedUsers;
       const tbody = document.getElementById("users-tbody");
       if (!users.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-stone-400 text-xs">暂无前台注册用户</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-stone-400 text-xs">${q ? "无匹配注册用户" : "暂无前台注册用户"}</td></tr>`;
         return;
       }
       tbody.innerHTML = users.map(u => `
@@ -390,6 +512,11 @@
           </td>
         </tr>
       `).join("");
+    }
+
+    window.loadUsers = async () => {
+      cachedUsers = await api("/api/admin/users");
+      renderUsersTable();
     };
 
     window.toggleUser = async (id, active) => {
@@ -470,6 +597,8 @@
       location.reload();
     });
 
+    document.getElementById("users-filter-q").addEventListener("input", renderUsersTable);
+
     document.getElementById("form-email-cfg").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
@@ -481,6 +610,7 @@
             from_email: document.getElementById("em-from").value,
             from_name: document.getElementById("em-from-name").value,
             resend_api_key: document.getElementById("em-resend-key").value,
+            brevo_api_key: document.getElementById("em-brevo-key").value,
             smtp_host: document.getElementById("em-smtp-host").value,
             smtp_port: document.getElementById("em-smtp-port").value,
             smtp_user: document.getElementById("em-smtp-user").value,
@@ -488,6 +618,7 @@
           }),
         });
         document.getElementById("em-resend-key").value = "";
+        document.getElementById("em-brevo-key").value = "";
         document.getElementById("em-smtp-pass").value = "";
         toast("邮箱配置已保存");
         loadEmailCfg();
@@ -497,10 +628,19 @@
     document.getElementById("btn-test-email").addEventListener("click", async () => {
       const to = document.getElementById("em-test-to").value.trim();
       if (!to) return toast("请先输入接收测试邮件的邮箱地址", true);
+      const resBox = document.getElementById("em-test-result");
+      resBox.className = "p-3 rounded text-xs leading-relaxed bg-stone-50 border border-stone-200 text-stone-600";
+      resBox.textContent = "正在发送测试邮件...";
       try {
         const res = await api("/api/admin/settings/email/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to_email: to }) });
+        resBox.className = "p-3 rounded text-xs leading-relaxed bg-emerald-50 border border-emerald-200 text-emerald-800";
+        resBox.textContent = `发送成功：${res.message}`;
         toast(res.message);
-      } catch (err) { toast(err.message, true); }
+      } catch (err) {
+        resBox.className = "p-3 rounded text-xs leading-relaxed bg-red-50 border border-red-200 text-red-800";
+        resBox.textContent = `发送失败：${err.message}`;
+        toast(err.message, true);
+      }
     });
 
     document.getElementById("form-llm-cfg").addEventListener("submit", async (e) => {

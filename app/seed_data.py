@@ -981,14 +981,14 @@ CURATED_JOURNALS = [
     ("Publishing Research Quarterly", "出版研究季刊", "1053-8801", "ESCI", "PUBLISHING", "Springer Nature", "国际出版学老牌核心刊，覆盖图书出版、数字出版与出版业经济", "图书市场与经济|数字出版与AI|国际版权贸易|独立与大学出版|书评专栏", "1.24", 42),
     ("Logos", "国际出版界论坛", "0957-9656", "ESCI", "PUBLISHING", "De Gruyter Brill", "聚焦全球图书与学术出版产业趋势、版权与出版政策", "全球出版评论|学术出版转型|版权与开放获取|出版人访谈|行业观察", "0.64", 16),
     ("Publications", "出版学开放期刊", "2304-6775", "ESCI", "PUBLISHING", "MDPI", "专注开放获取、同行评审、学术出版与科研评价（OA）", "开放获取与APC/BPC|同行评审创新|科研诚信与撤稿|学术评价计量|数字出版技术", "9.34", 53),
-    ("Journal of Electronic Publishing", "电子出版杂志", "1080-2711", "ESCI", "PUBLISHING", "Michigan Publishing", "聚焦数字学术出版、开放专著与大学出版社转型（钻石 OA）", "数字专著与开放图书|大学出版社治理|出版基础设施|钻石OA实践", "1.17", 36),
-    ("Insights: The UKSG Journal", "UKSG 学术信息洞察", "2048-7754", "ESCI", "PUBLISHING", "Ubiquity Press", "高校图书馆与学术出版商对话核心刊（转换协议/OA/BPC）", "转换协议与谈判|图书馆采购与OA|学术交流生态|数据与基础设施|案例研究", "3.11", 30),
-    ("Book History", "书籍史", "1098-7371", "AHCI", "PUBLISHING", "Johns Hopkins UP", "出版史、阅读史与图书文化权威刊（A&HCI/ESCI）", "书籍物质史|阅读史研究|出版机构史|印刷文化与传播|跨国图书流通", "1.03", 44),
+    ("Journal of Electronic Publishing", "电子出版杂志", "1080-2711", "DOAJ", "PUBLISHING", "Michigan Publishing", "聚焦数字学术出版、开放专著与大学出版社转型（DOAJ / Scopus 钻石 OA）", "数字专著与开放图书|大学出版社治理|出版基础设施|钻石OA实践", "1.17", 36),
+    ("Insights: The UKSG Journal", "UKSG 学术信息洞察", "2048-7754", "ESCI", "PUBLISHING", "Ubiquity Press", "高校图书馆与学术出版商对话核心刊（转换协议/OA/BPC，WoS ESCI）", "转换协议与谈判|图书馆采购与OA|学术交流生态|数据与基础设施|案例研究", "3.11", 30),
+    ("Book History", "书籍史", "1098-7371", "ESCI", "PUBLISHING", "Johns Hopkins UP", "出版史、阅读史与图书文化权威刊（WoS ESCI History）", "书籍物质史|阅读史研究|出版机构史|印刷文化与传播|跨国图书流通", "1.03", 44),
     ("Learned Publishing", "学术出版", "0953-1513", "SSCI", "PUBLISHING", "Wiley / ALPSP", "全球 STM 与学术出版治理核心 SSCI 刊", "同行评审与编辑部|开放科学政策|学会出版商战略|学术诚信治理|行业调研", "6.12", 74),
-    ("Journal of Scholarly Publishing", "学术出版杂志", "1198-9742", "SSCI", "PUBLISHING", "Univ. of Toronto Press", "聚焦大学出版社、人文社科专著出版与编辑实务", "人文社科专著|大学出版社运营|编辑与作者关系|开放专著BPC|学术书评", "1.33", 34),
+    ("Journal of Scholarly Publishing", "学术出版杂志", "1198-9742", "SSCI", "PUBLISHING", "Univ. of Toronto Press", "聚焦大学出版社、人文社科专著出版与编辑实务（WoS SSCI / AHCI）", "人文社科专著|大学出版社运营|编辑与作者关系|开放专著BPC|学术书评", "1.33", 34),
     ("Research Evaluation", "科研评价", "0958-2029", "SSCI", "PUBLISHING", "Oxford University Press", "科研评价改革、SEP/DORA/CoARA 与社会相关性顶刊", "科研评价体系改革|社会相关性与影响|负责任计量DORA|资助评审机制|人文社科评价", "2.99", 100),
     ("Scientometrics", "科学计量学", "0138-9130", "SSCI", "PUBLISHING", "Springer Nature", "科学计量、引文分析与科研评价核心 SSCI 刊", "文献计量与引文网络|科研绩效评估|开放获取计量|合著与跨学科分析|期刊指标研究", "5.64", 231),
-    ("Quantitative Science Studies", "定量科学研究", "2641-3337", "SSCI", "PUBLISHING", "MIT Press", "ISSI 官方开放获取顶刊，深度关注开放科学与负责任评价", "开放科学基础设施|科学计量方法|科研评价批判|数据共享与复用|学术生态治理", "9.49", 58),
+    ("Quantitative Science Studies", "定量科学研究", "2641-3337", "ESCI", "PUBLISHING", "MIT Press", "ISSI 官方开放获取期刊，深度关注开放科学与负责任评价（WoS ESCI Q1）", "开放科学基础设施|科学计量方法|科研评价批判|数据共享与复用|学术生态治理", "9.49", 58),
     ("Journal of Informetrics", "信息计量学杂志", "1751-1577", "SSCI", "PUBLISHING", "Elsevier", "文献计量与科研评价方法论顶刊", "计量指标模型|引文分布与网络|科研影响力测度|altmetrics替代计量", "5.57", 130),
 
     # --- 2. 新闻传播学 SSCI 核心期刊 (COMM) ---
@@ -1035,6 +1035,17 @@ CURATED_JOURNALS = [
 ]
 
 
+VERIFIED_JCR_META = {
+    # Verified against Clarivate WoS/JCR & official publisher pages (2026-12-07)
+    "2641-3337": ("5.6", "2024", "Q1", "verified", "2026-12-07"),  # Quantitative Science Studies (ESCI)
+    "1098-7371": ("", "2024", "", "verified", "2026-12-07"),        # Book History (ESCI History)
+    "1080-2711": ("", "", "", "verified", "2026-12-07"),            # Journal of Electronic Publishing (DOAJ/Scopus)
+    "2048-7754": ("", "2024", "", "verified", "2026-12-07"),        # Insights: The UKSG Journal (ESCI)
+    "1198-9742": ("", "2024", "", "verified", "2026-12-07"),        # Journal of Scholarly Publishing (SSCI/AHCI)
+    "2055-7671": ("", "2024", "", "verified", "2026-12-07"),        # Digital Scholarship in the Humanities (SSCI/AHCI)
+}
+
+
 def seed_database() -> None:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     with get_db() as conn:
@@ -1068,18 +1079,33 @@ def seed_database() -> None:
             )
 
         for cj in CURATED_JOURNALS:
+            issn = cj[2]
+            jcr_if, jcr_year, jcr_q, v_status, v_at = VERIFIED_JCR_META.get(
+                issn, ("", "", "", "openalex_verified", "2026-12-07")
+            )
+            mjl_url = f"https://mjl.clarivate.com/search-results?issn={issn}" if issn else ""
             conn.execute(
                 """
-                INSERT INTO curated_journals (name, name_zh, issn, index_type, discipline, publisher, note, columns_info, impact_factor, h_index)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO curated_journals (
+                    name, name_zh, issn, index_type, discipline, publisher, note, columns_info,
+                    impact_factor, h_index, jcr_if, jcr_year, jcr_quartile, verification_status, verified_at, mjl_url
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(name) DO UPDATE SET
                   index_type = excluded.index_type,
                   discipline = excluded.discipline,
+                  note = excluded.note,
                   columns_info = CASE WHEN curated_journals.columns_info = '' THEN excluded.columns_info ELSE curated_journals.columns_info END,
                   impact_factor = CASE WHEN excluded.impact_factor != '' THEN excluded.impact_factor ELSE curated_journals.impact_factor END,
-                  h_index = CASE WHEN excluded.h_index > 0 THEN excluded.h_index ELSE curated_journals.h_index END
+                  h_index = CASE WHEN excluded.h_index > 0 THEN excluded.h_index ELSE curated_journals.h_index END,
+                  jcr_if = CASE WHEN excluded.jcr_if != '' THEN excluded.jcr_if ELSE curated_journals.jcr_if END,
+                  jcr_year = CASE WHEN excluded.jcr_year != '' THEN excluded.jcr_year ELSE curated_journals.jcr_year END,
+                  jcr_quartile = CASE WHEN excluded.jcr_quartile != '' THEN excluded.jcr_quartile ELSE curated_journals.jcr_quartile END,
+                  verification_status = excluded.verification_status,
+                  verified_at = excluded.verified_at,
+                  mjl_url = excluded.mjl_url
                 """,
-                cj,
+                (*cj, jcr_if, jcr_year, jcr_q, v_status, v_at, mjl_url),
             )
 
         for row in LIFECYCLE_MATRIX:

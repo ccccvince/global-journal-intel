@@ -206,7 +206,12 @@ async function loadCuratedJournals(discipline, label) {
 
   document.getElementById("journal-results-grid").innerHTML = rows
     .map((j) => {
-      const idxClass = j.index_type === "ESCI" ? "tag-esci" : j.index_type === "AHCI" ? "tag-oa" : "tag-ssci";
+      const idxClass =
+        j.index_type === "ESCI"
+          ? "tag-esci"
+          : j.index_type === "AHCI" || j.index_type === "DOAJ"
+            ? "tag-oa"
+            : "tag-ssci";
       const cols = (j.columns_info || "")
         .split("|")
         .map((c) => c.trim())
@@ -226,13 +231,17 @@ async function loadCuratedJournals(discipline, label) {
           </div>
         `
         : "";
+      const jcrBadge = j.jcr_if
+        ? `<span class="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-medium" title="已核验 Clarivate JCR (${esc(j.jcr_year || "")})">JCR IF ${esc(j.jcr_if)}${j.jcr_quartile ? ` · ${esc(j.jcr_quartile)}` : ""}</span>`
+        : "";
 
       return `
         <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-5 transition flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between gap-2 text-xs">
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <span class="px-2 py-0.5 rounded font-semibold text-[11px] ${idxClass}">${esc(j.index_type)}</span>
+                ${jcrBadge}
                 <span class="font-mono text-stone-500">ISSN ${esc(j.issn || "-")}</span>
               </div>
               <span class="text-stone-500 truncate">${esc(j.publisher)}</span>
@@ -245,8 +254,8 @@ async function loadCuratedJournals(discipline, label) {
               </div>
               ${
                 j.impact_factor
-                  ? `<div class="text-right shrink-0 pl-3 border-l border-stone-200 min-w-[76px]">
-                       <div class="text-[10px] text-stone-400 tracking-wide">影响因子</div>
+                  ? `<div class="text-right shrink-0 pl-3 border-l border-stone-200 min-w-[88px]" title="OpenAlex 开放图谱 2 年篇均被引（非 Clarivate JCR 影响因子）">
+                       <div class="text-[10px] text-stone-400 tracking-wide">OpenAlex 2年均引</div>
                        <div class="font-editorial text-2xl font-bold text-[#bf462b] leading-tight mt-0.5">${esc(j.impact_factor)}</div>
                        ${j.h_index ? `<div class="text-[10px] text-stone-400 mt-0.5">h-index ${j.h_index}</div>` : ""}
                      </div>`
@@ -256,13 +265,16 @@ async function loadCuratedJournals(discipline, label) {
             ${columnsHtml}
           </div>
 
-          <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center gap-2 text-xs">
-            <button onclick="openJournalPapersByIssn('${esc(j.issn)}', '${esc(j.name)}')" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">
-              查看最新论文
-            </button>
-            <button onclick="quickJournalSearch('${esc(j.name)}')" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 font-medium">
-              查询 APC 与被引指标
-            </button>
+          <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="openJournalPapersByIssn('${esc(j.issn)}', '${esc(j.name)}')" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">
+                查看最新论文
+              </button>
+              <button onclick="quickJournalSearch('${esc(j.name)}')" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 font-medium">
+                查询 APC 与被引指标
+              </button>
+            </div>
+            ${j.mjl_url ? `<a href="${esc(j.mjl_url)}" target="_blank" rel="noopener" class="text-[11px] text-stone-400 hover:text-[#bf462b] hover:underline" title="前往 Clarivate Master Journal List 核验收录状态">MJL 核验</a>` : ""}
           </div>
         </article>
       `;
@@ -289,11 +301,26 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
     .map((j) => {
       state.journalCache[j.id] = j;
       const apcText =
-        j.apc_usd !== null && j.apc_usd !== undefined
+        j.apc_display ||
+        (j.apc_usd !== null && j.apc_usd !== undefined
           ? j.apc_usd === 0
             ? "免 APC（钻石 OA）"
-            : `$${Number(j.apc_usd).toLocaleString()}`
-          : "未公开 / 混合";
+            : `约 USD ${Number(j.apc_usd).toLocaleString()}`
+          : "未公开 / 混合");
+      const apcColorClass =
+        j.apc_status === "conflict"
+          ? "text-amber-700 font-bold"
+          : j.apc_status === "diamond_oa" || j.apc_usd === 0
+            ? "text-emerald-700 font-semibold"
+            : "text-[#9c351e] font-semibold";
+      const matchBadge =
+        !isSavedView && j.match_label && j.match_type !== "browse"
+          ? `<span class="px-2 py-0.5 rounded text-[10px] font-medium ${
+              j.match_type === "exact_issn" || j.match_type === "exact_title"
+                ? "bg-[#1c1917] text-white"
+                : "bg-stone-100 text-stone-600"
+            }">${esc(j.match_label)}</span>`
+          : "";
       const topics = (j.topics || [])
         .map((t) => `<span class="px-2 py-0.5 rounded tag-muted text-[11px]">${esc(t)}</span>`)
         .join("");
@@ -304,6 +331,7 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  ${matchBadge}
                   ${j.is_oa ? '<span class="px-2 py-0.5 rounded tag-oa font-semibold">开放获取 OA</span>' : '<span class="px-2 py-0.5 rounded tag-muted">订阅 / 混合</span>'}
                   ${j.is_in_doaj ? '<span class="px-2 py-0.5 rounded tag-ssci font-semibold">DOAJ 收录</span>' : ""}
                   ${j.issn_l ? `<span class="font-mono text-stone-500">ISSN ${esc(j.issn_l)}</span>` : ""}
@@ -312,8 +340,8 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
                 <h3 class="font-editorial text-lg font-bold text-[#1c1917] mt-1.5 leading-snug">${esc(j.name)}</h3>
                 <div class="text-xs text-stone-500 mt-0.5">出版机构：<span class="text-stone-800 font-medium">${esc(j.publisher || "未标明")}</span></div>
               </div>
-              <div class="text-right shrink-0 pl-3 border-l border-stone-200">
-                <div class="text-[10px] text-stone-400 tracking-wide">影响因子</div>
+              <div class="text-right shrink-0 pl-3 border-l border-stone-200" title="OpenAlex 开放图谱 2 年篇均被引（非 Clarivate JCR 影响因子）">
+                <div class="text-[10px] text-stone-400 tracking-wide">OpenAlex 2年均引</div>
                 <div class="font-editorial text-2xl font-bold text-[#bf462b]">${Number(j.two_yr_mean_citedness || 0).toFixed(2)}</div>
               </div>
             </div>
@@ -331,11 +359,12 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
                 <div class="text-[10px] text-stone-500">总被引频次</div>
                 <div class="text-sm font-bold text-[#1c1917]">${Number(j.cited_by_count || 0).toLocaleString()}</div>
               </div>
-              <div>
+              <div title="${esc(j.apc_note || "以期刊官网最新公布为准")}">
                 <div class="text-[10px] text-stone-500">APC 费用</div>
-                <div class="text-xs font-semibold ${j.apc_usd === 0 ? "text-emerald-700" : "text-[#9c351e]"} mt-0.5">${esc(apcText)}</div>
+                <div class="text-[11px] leading-snug ${apcColorClass} mt-0.5">${esc(apcText)}</div>
               </div>
             </div>
+            ${j.apc_note ? `<div class="text-[11px] ${j.apc_status === "conflict" ? "text-amber-700" : "text-stone-400"} mt-1.5">${esc(j.apc_note)}${j.apc_official_url ? ` · <a href="${esc(j.apc_official_url)}" target="_blank" rel="noopener" class="underline text-[#bf462b]">官网 APC 页</a>` : ""}</div>` : ""}
 
             ${topics ? `<div class="flex flex-wrap gap-1.5 mt-3">${topics}</div>` : ""}
             <div id="j-zh-${esc(j.id)}" class="hidden mt-3 p-3 rounded bg-[#f4f7fb] border border-slate-200 text-xs"></div>
@@ -348,6 +377,7 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
               </button>
               <button onclick="translateJournalCard('${esc(j.id)}')" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1b2a4a] hover:text-[#1b2a4a] text-stone-700">中文翻译</button>
               ${j.homepage_url ? `<a href="${esc(j.homepage_url)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded border border-stone-300 text-stone-600 hover:border-[#1c1917]">期刊官网</a>` : ""}
+              ${j.mjl_url ? `<a href="${esc(j.mjl_url)}" target="_blank" rel="noopener" class="text-[11px] text-stone-400 hover:text-[#bf462b] hover:underline">MJL 核验</a>` : ""}
             </div>
             ${
               isSavedView
@@ -432,13 +462,27 @@ function renderPaperList(papers, targetId, isSavedView = false) {
       const oaBadge = p.is_oa
         ? `<span class="px-2 py-0.5 rounded tag-oa font-medium text-[11px]">OA · ${esc(p.oa_status || "open")}</span>`
         : `<span class="px-2 py-0.5 rounded tag-muted text-[11px]">订阅</span>`;
+      const typeBadge = p.work_type_zh
+        ? `<span class="px-2 py-0.5 rounded bg-stone-100 border border-stone-200 text-stone-600 text-[11px]">${esc(p.work_type_zh)}</span>`
+        : "";
+      const isNonJournalSrc = p.source_type && p.source_type !== "journal";
+      const srcLabel = p.source_name || p.journal_name || "学术出版源";
+      const srcHtml = isNonJournalSrc
+        ? `<span class="text-stone-500 text-[11px]">[${esc(p.source_type_zh || p.source_type)}]</span> <span class="font-semibold text-stone-700">${esc(srcLabel)}</span>`
+        : `<span class="font-semibold text-[#1b2a4a]">${esc(srcLabel)}</span>`;
+      const primaryLink = p.oa_url || p.landing_page_url || p.doi_url || p.doi || "";
       const absPreview = p.abstract ? (p.abstract.length > 380 ? p.abstract.slice(0, 380) + "..." : p.abstract) : "";
+      const linkBits = [];
+      if (p.oa_url) linkBits.push(`<a href="${esc(p.oa_url)}" target="_blank" rel="noopener" class="text-emerald-700 font-medium hover:underline">OA 全文</a>`);
+      if (p.pdf_url && p.pdf_url !== p.oa_url) linkBits.push(`<a href="${esc(p.pdf_url)}" target="_blank" rel="noopener" class="text-[#bf462b] font-medium hover:underline">PDF</a>`);
+      if (p.doi_url || p.doi) linkBits.push(`<a href="${esc(p.doi_url || p.doi)}" target="_blank" rel="noopener" class="text-stone-400 hover:text-[#1c1917] font-mono">DOI: ${esc(p.doi)}</a>`);
       return `
         <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-4 sm:p-5 transition">
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
               ${oaBadge}
-              <span class="font-semibold text-[#1b2a4a]">${esc(p.journal_name || "学术文献")}</span>
+              ${typeBadge}
+              ${srcHtml}
               ${p.publisher_name ? `<span class="text-stone-400">· ${esc(p.publisher_name)}</span>` : ""}
               <span class="text-stone-400 font-mono">${esc(p.publication_date || p.publication_year || "")}</span>
             </div>
@@ -451,18 +495,17 @@ function renderPaperList(papers, targetId, isSavedView = false) {
                   ? `<button onclick="removeSavedPaper('${esc(p.id)}')" class="px-2.5 py-1 rounded border border-stone-300 text-[#9c351e]">移出收藏</button>`
                   : `<button onclick="savePaper('${esc(p.id)}')" class="px-2.5 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1c1917]">收藏</button>`
               }
-              <button onclick="paperToIntel('${esc(p.id)}')" class="px-2.5 py-1 rounded bg-[#1c1917] hover:bg-stone-800 text-white">转入情报</button>
             </div>
           </div>
 
           <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-2 leading-snug">
-            ${p.oa_url ? `<a href="${esc(p.oa_url)}" target="_blank" rel="noopener" class="hover:text-[#bf462b] hover:underline">${esc(p.title)}</a>` : esc(p.title)}
+            ${primaryLink ? `<a href="${esc(primaryLink)}" target="_blank" rel="noopener" class="hover:text-[#bf462b] hover:underline">${esc(p.title)}</a>` : esc(p.title)}
           </h3>
           ${p.authors ? `<div class="text-xs text-stone-500 mt-1">作者：${esc(p.authors)}</div>` : ""}
           ${absPreview ? `<p class="text-xs text-stone-600 mt-2.5 leading-relaxed bg-[#f8f7f4] p-3 rounded border-l-2 border-stone-300">${esc(absPreview)}</p>` : ""}
           <div id="paper-zh-${esc(p.id)}" class="hidden mt-2.5 p-3.5 rounded bg-[#f4f7fb] border border-slate-200 text-xs space-y-1.5"></div>
           <div id="paper-struct-${esc(p.id)}" class="hidden mt-2.5 p-3.5 rounded bg-[#faf6f2] border border-[#ebd7cc] text-xs space-y-2"></div>
-          ${p.doi ? `<div class="text-[11px] text-stone-400 mt-2 font-mono">DOI: ${esc(p.doi)}</div>` : ""}
+          ${linkBits.length ? `<div class="flex flex-wrap items-center gap-3 text-[11px] mt-2">${linkBits.join('<span class="text-stone-300">|</span>')}</div>` : ""}
         </article>
       `;
     })
@@ -471,6 +514,7 @@ function renderPaperList(papers, targetId, isSavedView = false) {
 
 async function searchGlobalPapers() {
   const q = document.getElementById("p-q").value.trim();
+  const workType = document.getElementById("p-type") ? document.getElementById("p-type").value : "";
   const year = document.getElementById("p-year").value;
   const sort = document.getElementById("p-sort").value;
   const oa = document.getElementById("p-oa").checked;
@@ -491,6 +535,7 @@ async function searchGlobalPapers() {
 
   try {
     const params = new URLSearchParams({ q, sort, oa_only: String(oa), per_page: "16" });
+    if (workType) params.set("work_type", workType);
     if (year) params.set("year_from", year);
     if (state.paperSourceFilter) {
       if (state.paperSourceFilter.id) params.set("source_id", state.paperSourceFilter.id);
@@ -1527,6 +1572,10 @@ function bindEvents() {
   document.getElementById("form-paper-search").addEventListener("submit", (e) => {
     e.preventDefault();
     searchGlobalPapers();
+  });
+  ["p-type", "p-year", "p-sort", "p-oa"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("change", searchGlobalPapers);
   });
 
   document.getElementById("btn-saved-tab-r").addEventListener("click", () => switchSavedTab("review"));

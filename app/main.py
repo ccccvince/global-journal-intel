@@ -1,10 +1,11 @@
+import hashlib
 import io
 import os
 import re
 import secrets
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -291,12 +292,13 @@ class AdminLoginRequest(BaseModel):
 
 
 class EmailSettingsUpdate(BaseModel):
-    provider: str = "resend"
+    provider: str = "resend"  # resend | brevo | smtp
     resend_api_key: str = ""
+    brevo_api_key: str = ""
     from_email: str = "noreply@qikanpublishing.bond"
     from_name: str = "全球期刊情报库"
     smtp_host: str = ""
-    smtp_port: str = "465"
+    smtp_port: str = "587"
     smtp_user: str = ""
     smtp_password: str = ""
 
@@ -316,10 +318,44 @@ class ReviewGenerateRequest(BaseModel):
     custom_api_key: str = ""
 
 
+# ---------- Lightweight Privacy-Safe Analytics Tracker ----------
+
+def _visitor_hash(request: Request) -> str:
+    ip = (
+        request.headers.get("cf-connecting-ip")
+        or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+    ua = (request.headers.get("user-agent") or "")[:120]
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return hashlib.sha256(f"{day}|{ip}|{ua}".encode("utf-8")).hexdigest()[:16]
+
+
+def _log_event(request: Optional[Request], event_type: str, detail: str = "", user_id: Optional[int] = None) -> None:
+    try:
+        uid = user_id
+        vhash = ""
+        if request is not None:
+            vhash = _visitor_hash(request)
+            if uid is None:
+                u = get_current_user(request)
+                if u:
+                    uid = u["id"]
+        now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO user_events (event_type, user_id, visitor_hash, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+                (event_type, uid, vhash, (detail or "")[:120], now_str),
+            )
+    except Exception:
+        pass
+
+
 # ---------- Routes ----------
 
 @app.get("/", include_in_schema=False)
-def root():
+def root(request: Request):
+    _log_event(request, "page_view", "/")
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store, must-revalidate"})
 
 
@@ -412,11 +448,12 @@ def auth_register(payload: UserRegisterRequest, response: Response):
 
     token = create_signed_token({"uid": uid, "email": email, "role": "user"})
     response.set_cookie("gji_user_token", token, httponly=True, samesite="lax", max_age=86400 * 14)
+    _log_event(None, "user_register", email, user_id=uid)
     return {"status": "registered", "user": {"id": uid, "email": email, "nickname": nickname}}
 
 
 @app.post("/api/auth/login")
-def auth_login(payload: UserLoginRequest, response: Response):
+def auth_login(payload: UserLoginRequest, response: Response, request: Request):
     email = payload.email.strip().lower()
     now_ts = int(time.time())
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -455,6 +492,7 @@ def auth_login(payload: UserLoginRequest, response: Response):
 
     token = create_signed_token({"uid": uid, "email": email, "role": "user"})
     response.set_cookie("gji_user_token", token, httponly=True, samesite="lax", max_age=86400 * 14)
+    _log_event(request, "user_login", email, user_id=uid)
     return {"status": "ok", "user": {"id": uid, "email": email, "nickname": nickname}}
 
 
@@ -512,15 +550,165 @@ def admin_delete_user(uid: int):
     return {"status": "deleted"}
 
 
+@app.get("/api/admin/stats/users", dependencies=[Depends(require_admin)])
+def admin_user_stats():
+    now_utc = datetime.now(timezone.utc)
+    today_str = now_utc.strftime("%Y-%m-%d")
+    d7_str = (now_utc - timedelta(days=6)).strftime("%Y-%m-%d")
+    d14_str = (now_utc - timedelta(days=13)).strftime("%Y-%m-%d")
+    d30_str = (now_utc - timedelta(days=29)).strftime("%Y-%m-%d")
+
+    with get_db() as conn:
+        # Opportunistically prune events older than 90 days
+        cutoff_90 = (now_utc - timedelta(days=90)).strftime("%Y-%m-%d 00:00:00")
+        conn.execute("DELETE FROM user_events WHERE created_at < ?", (cutoff_90,))
+
+        total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        active_users = conn.execute("SELECT COUNT(*) FROM users WHERE is_active = 1").fetchone()[0]
+        new_today = conn.execute("SELECT COUNT(*) FROM users WHERE substr(created_at, 1, 10) = ?", (today_str,)).fetchone()[0]
+        new_7d = conn.execute("SELECT COUNT(*) FROM users WHERE substr(created_at, 1, 10) >= ?", (d7_str,)).fetchone()[0]
+        new_30d = conn.execute("SELECT COUNT(*) FROM users WHERE substr(created_at, 1, 10) >= ?", (d30_str,)).fetchone()[0]
+        logged_in_7d = conn.execute(
+            "SELECT COUNT(*) FROM users WHERE last_login_at != '' AND substr(last_login_at, 1, 10) >= ?",
+            (d7_str,),
+        ).fetchone()[0]
+
+        pv_today = conn.execute(
+            "SELECT COUNT(*) FROM user_events WHERE event_type = 'page_view' AND substr(created_at, 1, 10) = ?",
+            (today_str,),
+        ).fetchone()[0]
+        uv_today = conn.execute(
+            "SELECT COUNT(DISTINCT visitor_hash) FROM user_events WHERE visitor_hash != '' AND substr(created_at, 1, 10) = ?",
+            (today_str,),
+        ).fetchone()[0]
+        pv_7d = conn.execute(
+            "SELECT COUNT(*) FROM user_events WHERE event_type = 'page_view' AND substr(created_at, 1, 10) >= ?",
+            (d7_str,),
+        ).fetchone()[0]
+        uv_7d = conn.execute(
+            "SELECT COUNT(DISTINCT visitor_hash) FROM user_events WHERE visitor_hash != '' AND substr(created_at, 1, 10) >= ?",
+            (d7_str,),
+        ).fetchone()[0]
+
+        feat_rows = conn.execute(
+            """
+            SELECT event_type, COUNT(*) AS cnt
+            FROM user_events
+            WHERE substr(created_at, 1, 10) >= ?
+            GROUP BY event_type
+            """,
+            (d7_str,),
+        ).fetchall()
+        feat_map = {r["event_type"]: r["cnt"] for r in feat_rows}
+
+        # 14-day daily trend
+        user_by_day = {
+            r["d"]: r["cnt"]
+            for r in conn.execute(
+                "SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS cnt FROM users WHERE substr(created_at, 1, 10) >= ? GROUP BY d",
+                (d14_str,),
+            ).fetchall()
+        }
+        ev_by_day: Dict[str, Dict[str, int]] = {}
+        for r in conn.execute(
+            """
+            SELECT substr(created_at, 1, 10) AS d,
+                   COUNT(DISTINCT CASE WHEN visitor_hash != '' THEN visitor_hash END) AS uv,
+                   SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS pv,
+                   SUM(CASE WHEN event_type IN ('journal_search', 'paper_search') THEN 1 ELSE 0 END) AS searches,
+                   SUM(CASE WHEN event_type IN ('paper_translate', 'journal_translate') THEN 1 ELSE 0 END) AS translations,
+                   SUM(CASE WHEN event_type = 'review_generate' THEN 1 ELSE 0 END) AS reviews
+            FROM user_events
+            WHERE substr(created_at, 1, 10) >= ?
+            GROUP BY d
+            """,
+            (d14_str,),
+        ).fetchall():
+            ev_by_day[r["d"]] = {
+                "uv": r["uv"] or 0,
+                "pv": r["pv"] or 0,
+                "searches": r["searches"] or 0,
+                "translations": r["translations"] or 0,
+                "reviews": r["reviews"] or 0,
+            }
+
+        daily_trend = []
+        for i in range(13, -1, -1):
+            d = (now_utc - timedelta(days=i)).strftime("%Y-%m-%d")
+            ev = ev_by_day.get(d, {})
+            daily_trend.append(
+                {
+                    "date": d[5:],  # MM-DD
+                    "full_date": d,
+                    "new_users": user_by_day.get(d, 0),
+                    "uv": ev.get("uv", 0),
+                    "pv": ev.get("pv", 0),
+                    "searches": ev.get("searches", 0),
+                    "translations": ev.get("translations", 0),
+                    "reviews": ev.get("reviews", 0),
+                }
+            )
+
+        top_queries = [
+            {"query": r["detail"], "count": r["cnt"]}
+            for r in conn.execute(
+                """
+                SELECT detail, COUNT(*) AS cnt
+                FROM user_events
+                WHERE event_type IN ('journal_search', 'paper_search')
+                  AND trim(detail) != ''
+                  AND substr(created_at, 1, 10) >= ?
+                GROUP BY detail
+                ORDER BY cnt DESC
+                LIMIT 10
+                """,
+                (d7_str,),
+            ).fetchall()
+        ]
+
+        saved_j = conn.execute("SELECT COUNT(*) FROM saved_journals").fetchone()[0]
+        saved_p = conn.execute("SELECT COUNT(*) FROM saved_papers").fetchone()[0]
+
+    return {
+        "users": {
+            "total": total_users,
+            "active": active_users,
+            "new_today": new_today,
+            "new_7d": new_7d,
+            "new_30d": new_30d,
+            "logged_in_7d": logged_in_7d,
+        },
+        "traffic": {
+            "pv_today": pv_today,
+            "uv_today": uv_today,
+            "pv_7d": pv_7d,
+            "uv_7d": uv_7d,
+        },
+        "features_7d": {
+            "journal_search": feat_map.get("journal_search", 0),
+            "paper_search": feat_map.get("paper_search", 0),
+            "translate": feat_map.get("paper_translate", 0) + feat_map.get("journal_translate", 0),
+            "review_generate": feat_map.get("review_generate", 0),
+        },
+        "library": {"saved_journals": saved_j, "saved_papers": saved_p},
+        "daily_trend": daily_trend,
+        "top_queries_7d": top_queries,
+    }
+
+
 @app.get("/api/admin/settings/email", dependencies=[Depends(require_admin)])
 def admin_get_email_settings():
     cfg = get_email_config()
+    def _mask(k: str) -> str:
+        return f"{k[:5]}...{k[-4:]}" if len(k) > 10 else ("****" if k else "")
     return {
         "provider": cfg["provider"],
         "from_email": cfg["from_email"],
         "from_name": cfg["from_name"],
         "resend_configured": bool(cfg["resend_api_key"]),
-        "resend_key_masked": (f"{cfg['resend_api_key'][:5]}...{cfg['resend_api_key'][-4:]}" if len(cfg["resend_api_key"]) > 10 else ""),
+        "resend_key_masked": _mask(cfg["resend_api_key"]),
+        "brevo_configured": bool(cfg["brevo_api_key"]),
+        "brevo_key_masked": _mask(cfg["brevo_api_key"]),
         "smtp_host": cfg["smtp_host"],
         "smtp_port": cfg["smtp_port"],
         "smtp_user": cfg["smtp_user"],
@@ -535,11 +723,13 @@ def admin_save_email_settings(payload: EmailSettingsUpdate):
         ("email_from", payload.from_email.strip()),
         ("email_from_name", payload.from_name.strip() or "全球期刊情报库"),
         ("email_smtp_host", payload.smtp_host.strip()),
-        ("email_smtp_port", payload.smtp_port.strip() or "465"),
+        ("email_smtp_port", payload.smtp_port.strip() or "587"),
         ("email_smtp_user", payload.smtp_user.strip()),
     ]
     if payload.resend_api_key.strip():
         pairs.append(("email_resend_api_key", payload.resend_api_key.strip()))
+    if payload.brevo_api_key.strip():
+        pairs.append(("email_brevo_api_key", payload.brevo_api_key.strip()))
     if payload.smtp_password.strip():
         pairs.append(("email_smtp_password", payload.smtp_password.strip()))
     with get_db() as conn:
@@ -580,9 +770,10 @@ def api_translate_status():
 
 
 @app.post("/api/translate/text")
-async def api_translate_text(payload: TranslateTextRequest):
+async def api_translate_text(payload: TranslateTextRequest, request: Request):
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="待翻译内容不能为空")
+    _log_event(request, "journal_translate", payload.text.strip()[:80])
     return await translate_simple_text(
         text=payload.text.strip(),
         context=payload.context.strip(),
@@ -1295,12 +1486,14 @@ def api_delete_curated_journal(cid: int):
 
 @app.get("/api/journals/search")
 async def api_search_journals(
+    request: Request,
     q: str = "",
     oa_only: bool = False,
     doaj_only: bool = False,
     sort: str = "cited_by_count:desc",
     per_page: int = Query(default=18, le=50),
 ):
+    _log_event(request, "journal_search", q.strip())
     try:
         return await search_journals(q=q, oa_only=oa_only, doaj_only=doaj_only, sort=sort, per_page=per_page)
     except Exception as exc:
@@ -1378,17 +1571,27 @@ def export_saved_journals_excel():
 
 @app.get("/api/papers/search")
 async def api_search_papers(
+    request: Request,
     q: str = "",
     source_id: str = "",
     issn: str = "",
     year_from: Optional[int] = None,
     oa_only: bool = False,
+    work_type: str = "",
     sort: str = "publication_date:desc",
     per_page: int = Query(default=18, le=50),
 ):
+    _log_event(request, "paper_search", q.strip() or issn.strip())
     try:
         return await search_papers(
-            q=q, source_id=source_id, issn=issn, year_from=year_from, oa_only=oa_only, sort=sort, per_page=per_page
+            q=q,
+            source_id=source_id,
+            issn=issn,
+            year_from=year_from,
+            oa_only=oa_only,
+            work_type=work_type,
+            sort=sort,
+            per_page=per_page,
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"OpenAlex 论文检索暂时不可用: {exc}")
@@ -1427,7 +1630,8 @@ def api_delete_saved_paper(paper_id: str):
 
 
 @app.post("/api/papers/analyze")
-async def api_analyze_paper(payload: PaperAnalyzeRequest):
+async def api_analyze_paper(payload: PaperAnalyzeRequest, request: Request):
+    _log_event(request, "paper_translate", payload.title.strip()[:80])
     return await analyze_and_translate(
         item_key=payload.item_key.strip(),
         title=payload.title.strip(),
@@ -1444,11 +1648,12 @@ async def api_analyze_paper(payload: PaperAnalyzeRequest):
 
 
 @app.post("/api/review/generate")
-async def api_generate_review(payload: ReviewGenerateRequest):
+async def api_generate_review(payload: ReviewGenerateRequest, request: Request):
     if not payload.topic.strip():
         raise HTTPException(status_code=400, detail="请输入文献综述主题或研究问题")
     if payload.api_mode.strip() == "custom" and not payload.custom_api_key.strip():
         raise HTTPException(status_code=400, detail="使用自定义 API 时请填写个人 API Key，或切回本站 API")
+    _log_event(request, "review_generate", payload.topic.strip()[:80])
     return await generate_literature_review(
         topic=payload.topic.strip(),
         style=payload.style.strip(),

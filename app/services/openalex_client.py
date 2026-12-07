@@ -1,11 +1,51 @@
-from typing import Any, Dict, List, Optional
+import asyncio
+import re
+import time
+from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 OPENALEX_BASE = "https://api.openalex.org"
+DOAJ_BASE = "https://doaj.org/api/search/journals"
 HEADERS = {
     "User-Agent": "GlobalJournalIntelHub/1.0 (mailto:research-hub@example.org)",
     "Accept": "application/json",
 }
+
+ISSN_RE = re.compile(r"^\s*(\d{4})-?(\d{3}[\dXx])\s*$")
+_DOAJ_CACHE: Dict[str, Tuple[float, Optional[Dict[str, Any]]]] = {}
+_DOAJ_TTL_SECONDS = 12 * 3600
+
+WORK_TYPE_LABELS = {
+    "article": "期刊论文",
+    "review": "综述论文",
+    "book": "学术图书",
+    "book-chapter": "图书章节",
+    "preprint": "预印本",
+    "proceedings-article": "会议论文",
+    "editorial": "社论/编者按",
+    "letter": "读者来信",
+    "paratext": "刊物前附/目录",
+    "dataset": "数据集",
+    "dissertation": "学位论文",
+    "report": "研究报告",
+}
+
+SOURCE_TYPE_LABELS = {
+    "journal": "学术期刊",
+    "ebook platform": "电子图书平台",
+    "book series": "丛书系列",
+    "repository": "开放仓储/预印本库",
+    "conference": "学术会议",
+    "metadata": "元数据集合",
+    "other": "其他出版源",
+}
+
+
+def _norm_title(text: str) -> str:
+    s = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", (text or "").lower()).strip()
+    if s.startswith("the "):
+        s = s[4:].strip()
+    return s
 
 
 def _reconstruct_abstract(inverted_index: Optional[Dict[str, List[int]]]) -> str:
@@ -21,6 +61,136 @@ def _reconstruct_abstract(inverted_index: Optional[Dict[str, List[int]]]) -> str
     return " ".join(w for _, w in pos_words)
 
 
+async def _fetch_doaj_apc(issn: str, client: httpx.AsyncClient) -> Optional[Dict[str, Any]]:
+    """Fetch DOAJ APC record by ISSN with 12h in-memory TTL cache."""
+    if not issn:
+        return None
+    now = time.time()
+    cached = _DOAJ_CACHE.get(issn)
+    if cached and (now - cached[0]) < _DOAJ_TTL_SECONDS:
+        return cached[1]
+    try:
+        resp = await client.get(f"{DOAJ_BASE}/issn:{issn}", timeout=3.5)
+        if resp.status_code != 200:
+            _DOAJ_CACHE[issn] = (now, None)
+            return None
+        results = resp.json().get("results") or []
+        if not results:
+            _DOAJ_CACHE[issn] = (now, None)
+            return None
+        rec = results[0]
+        bib = rec.get("bibjson") or {}
+        apc = bib.get("apc") or {}
+        max_list = apc.get("max") or []
+        first_max = max_list[0] if max_list else {}
+        parsed = {
+            "has_apc": bool(apc.get("has_apc")),
+            "amount": first_max.get("price"),
+            "currency": (first_max.get("currency") or "").upper(),
+            "url": apc.get("url") or "",
+            "updated_at": (rec.get("last_updated") or "")[:10],
+        }
+        _DOAJ_CACHE[issn] = (now, parsed)
+        return parsed
+    except Exception:
+        return None
+
+
+def _build_apc_info(item: Dict[str, Any], doaj_apc: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    apc_prices = item.get("apc_prices") or []
+    oa_orig_amt = None
+    oa_orig_cur = ""
+    if apc_prices and isinstance(apc_prices, list) and isinstance(apc_prices[0], dict):
+        oa_orig_amt = apc_prices[0].get("price")
+        oa_orig_cur = (apc_prices[0].get("currency") or "").upper()
+    oa_usd = item.get("apc_usd")
+
+    info: Dict[str, Any] = {
+        "apc_usd": oa_usd,
+        "apc_original_amount": oa_orig_amt,
+        "apc_original_currency": oa_orig_cur,
+        "apc_doaj_amount": doaj_apc["amount"] if doaj_apc else None,
+        "apc_doaj_currency": doaj_apc["currency"] if doaj_apc else "",
+        "apc_doaj_updated": doaj_apc["updated_at"] if doaj_apc else "",
+        "apc_official_url": doaj_apc["url"] if doaj_apc else "",
+        "apc_status": "unknown",  # diamond_oa | verified | estimated_fx | openalex_ref | conflict | unknown
+        "apc_display": "未公开 / 混合",
+        "apc_note": "",
+    }
+
+    # Case 1: Cross-checked with DOAJ
+    if doaj_apc is not None:
+        if not doaj_apc["has_apc"]:
+            info["apc_status"] = "diamond_oa"
+            info["apc_display"] = "免 APC（DOAJ 钻石 OA）"
+            info["apc_note"] = f"DOAJ 核验免费（更新于 {doaj_apc['updated_at'] or '近年'}）"
+            return info
+
+        d_amt = doaj_apc["amount"]
+        d_cur = doaj_apc["currency"]
+        if d_amt is not None and d_cur:
+            # Check conflict against OpenAlex original price in same currency
+            same_currency = (oa_orig_cur == d_cur) and (oa_orig_amt is not None)
+            if same_currency and abs(float(oa_orig_amt) - float(d_amt)) > 1:
+                info["apc_status"] = "conflict"
+                info["apc_display"] = f"APC 待复核（OpenAlex {oa_orig_cur} {oa_orig_amt:,} / DOAJ {d_cur} {d_amt:,}）"
+                info["apc_note"] = f"OpenAlex 与 DOAJ（{doaj_apc['updated_at']}）存在差异，请以出版商官网为准"
+                return info
+            # Non-USD currency with OpenAlex USD FX estimate
+            if d_cur != "USD":
+                info["apc_status"] = "estimated_fx"
+                est = f"（约 ${int(oa_usd):,}，OpenAlex 汇率换算）" if oa_usd else ""
+                info["apc_display"] = f"{d_cur} {d_amt:,}{est}"
+                info["apc_note"] = f"原始报价为 {d_cur}，DOAJ 更新于 {doaj_apc['updated_at']}"
+                return info
+            # USD verified match
+            info["apc_status"] = "verified"
+            info["apc_display"] = f"USD {d_amt:,}"
+            info["apc_note"] = f"OpenAlex 与 DOAJ 核验一致（{doaj_apc['updated_at']}）"
+            return info
+
+    # Case 2: OpenAlex only (no DOAJ record)
+    if oa_orig_amt is not None and oa_orig_cur:
+        if oa_orig_amt == 0:
+            info["apc_status"] = "diamond_oa"
+            info["apc_display"] = "免 APC（OpenAlex 标注 0）"
+            return info
+        if oa_orig_cur != "USD":
+            info["apc_status"] = "estimated_fx"
+            est = f"（约 ${int(oa_usd):,}，汇率换算）" if oa_usd else ""
+            info["apc_display"] = f"{oa_orig_cur} {oa_orig_amt:,}{est}"
+            info["apc_note"] = "原币种报价，美元值为 OpenAlex 汇率估算"
+            return info
+        info["apc_status"] = "openalex_ref"
+        info["apc_display"] = f"USD {oa_orig_amt:,}"
+        info["apc_note"] = "OpenAlex 参考值，请以期刊官网最新报价为准"
+        return info
+
+    if oa_usd is not None:
+        if oa_usd == 0:
+            info["apc_status"] = "diamond_oa"
+            info["apc_display"] = "免 APC（钻石 OA）"
+        else:
+            info["apc_status"] = "openalex_ref"
+            info["apc_display"] = f"约 USD {int(oa_usd):,}"
+            info["apc_note"] = "OpenAlex 折算参考值"
+    return info
+
+
+def _classify_match(query: str, display_name: str, is_exact_issn: bool) -> Tuple[int, str, str]:
+    if is_exact_issn:
+        return (0, "exact_issn", "ISSN 精确匹配")
+    nq = _norm_title(query)
+    nt = _norm_title(display_name)
+    if not nq:
+        return (2, "browse", "目录浏览")
+    if nt == nq:
+        return (0, "exact_title", "精确刊名匹配")
+    if nq in nt:
+        return (1, "title_contains", "刊名包含")
+    return (2, "topic_related", "主题相关")
+
+
 async def search_journals(
     q: str = "",
     oa_only: bool = False,
@@ -28,26 +198,76 @@ async def search_journals(
     sort: str = "cited_by_count:desc",
     per_page: int = 20,
 ) -> Dict[str, Any]:
-    params: Dict[str, Any] = {
-        "per-page": min(max(per_page, 1), 50),
-        "sort": sort,
-    }
+    q_clean = (q or "").strip()
+    issn_match = ISSN_RE.match(q_clean)
+    is_exact_issn = bool(issn_match)
+
     filters = ["type:journal"]
     if oa_only:
         filters.append("is_oa:true")
     if doaj_only:
         filters.append("is_in_doaj:true")
+
+    params: Dict[str, Any] = {
+        "per-page": min(max(per_page, 1), 50),
+        "sort": sort,
+    }
+    if is_exact_issn:
+        norm_issn = f"{issn_match.group(1)}-{issn_match.group(2).upper()}"
+        filters.append(f"issn:{norm_issn}")
+    elif q_clean:
+        params["search"] = q_clean
     params["filter"] = ",".join(filters)
-    if q.strip():
-        params["search"] = q.strip()
 
     async with httpx.AsyncClient(timeout=18.0, headers=HEADERS) as client:
         resp = await client.get(f"{OPENALEX_BASE}/sources", params=params)
         resp.raise_for_status()
         data = resp.json()
+        raw_items = list(data.get("results", []))
+
+        # For text queries, also probe exact display_name match so short titles (e.g. "Publications") aren't buried!
+        if q_clean and not is_exact_issn:
+            try:
+                exact_filters = list(filters) + [f"display_name.search:{q_clean}"]
+                r_exact = await client.get(
+                    f"{OPENALEX_BASE}/sources",
+                    params={"filter": ",".join(exact_filters), "per-page": 10},
+                    timeout=6.0,
+                )
+                if r_exact.status_code == 200:
+                    seen_ids = {it.get("id") for it in raw_items}
+                    for it in r_exact.json().get("results", []):
+                        if it.get("id") not in seen_ids:
+                            raw_items.append(it)
+                            seen_ids.add(it.get("id"))
+            except Exception:
+                pass
+
+        # Pre-rank so exact title hits rise to top before trimming to per_page
+        ranked_raw: List[Tuple[int, int, Dict[str, Any], str, str]] = []
+        for idx, item in enumerate(raw_items):
+            tier, m_type, m_label = _classify_match(q_clean, item.get("display_name") or "", is_exact_issn)
+            ranked_raw.append((tier, idx, item, m_type, m_label))
+        if q_clean and not is_exact_issn:
+            ranked_raw.sort(key=lambda x: (x[0], x[1]))
+        ranked_raw = ranked_raw[: min(max(per_page, 1), 50)]
+
+        # Fast parallel DOAJ cross-check for DOAJ-indexed journals (cached 12h)
+        doaj_tasks = []
+        doaj_indices = []
+        for pos, (_, _, item, _, _) in enumerate(ranked_raw):
+            issn_l = item.get("issn_l") or ((item.get("issn") or [""])[0])
+            if item.get("is_in_doaj") and issn_l:
+                doaj_indices.append(pos)
+                doaj_tasks.append(_fetch_doaj_apc(issn_l, client))
+        doaj_map: Dict[int, Optional[Dict[str, Any]]] = {}
+        if doaj_tasks:
+            doaj_results = await asyncio.gather(*doaj_tasks, return_exceptions=True)
+            for pos, res in zip(doaj_indices, doaj_results):
+                doaj_map[pos] = res if isinstance(res, dict) else None
 
     results = []
-    for item in data.get("results", []):
+    for pos, (_, _, item, m_type, m_label) in enumerate(ranked_raw):
         summary_stats = item.get("summary_stats") or {}
         topics = [t.get("display_name", "") for t in (item.get("topics") or [])[:3] if t.get("display_name")]
         counts = sorted(
@@ -55,22 +275,27 @@ async def search_journals(
             key=lambda c: c.get("year", 0),
             reverse=True,
         )[:5]
+        issn_l = item.get("issn_l") or ((item.get("issn") or [""])[0])
+        apc_info = _build_apc_info(item, doaj_map.get(pos))
         results.append(
             {
                 "id": (item.get("id") or "").split("/")[-1],
                 "openalex_url": item.get("id") or "",
-                "issn_l": item.get("issn_l") or "",
+                "issn_l": issn_l,
                 "name": item.get("display_name") or "",
                 "publisher": item.get("host_organization_name") or "未标明出版商",
                 "country_code": item.get("country_code") or "",
                 "is_oa": bool(item.get("is_oa")),
                 "is_in_doaj": bool(item.get("is_in_doaj")),
-                "apc_usd": item.get("apc_usd"),
+                **apc_info,
                 "works_count": item.get("works_count") or 0,
                 "cited_by_count": item.get("cited_by_count") or 0,
                 "two_yr_mean_citedness": round(float(summary_stats.get("2yr_mean_citedness") or 0), 2),
                 "h_index": summary_stats.get("h_index") or 0,
                 "homepage_url": item.get("homepage_url") or "",
+                "mjl_url": f"https://mjl.clarivate.com/search-results?issn={issn_l}" if issn_l else "",
+                "match_type": m_type,
+                "match_label": m_label,
                 "topics": topics,
                 "counts_by_year": counts,
             }
@@ -88,6 +313,7 @@ async def search_papers(
     issn: str = "",
     year_from: Optional[int] = None,
     oa_only: bool = False,
+    work_type: str = "",  # article | book | book-chapter | preprint | ""
     sort: str = "publication_date:desc",
     per_page: int = 20,
 ) -> Dict[str, Any]:
@@ -105,6 +331,8 @@ async def search_papers(
         filters.append(f"from_publication_date:{year_from}-01-01")
     if oa_only:
         filters.append("is_oa:true")
+    if work_type.strip():
+        filters.append(f"type:{work_type.strip()}")
     if filters:
         params["filter"] = ",".join(filters)
     if q.strip():
@@ -120,6 +348,8 @@ async def search_papers(
         loc = w.get("primary_location") or {}
         src = loc.get("source") or {}
         oa = w.get("open_access") or {}
+        best_oa = w.get("best_oa_location") or {}
+
         auths = [
             (a.get("author") or {}).get("display_name", "")
             for a in (w.get("authorships") or [])[:5]
@@ -130,22 +360,39 @@ async def search_papers(
 
         abstract = _reconstruct_abstract(w.get("abstract_inverted_index"))
         doi_raw = w.get("doi") or ""
+        doi_url = doi_raw if doi_raw.startswith("http") else (f"https://doi.org/{doi_raw}" if doi_raw else "")
+        landing_page_url = loc.get("landing_page_url") or ""
+        pdf_url = loc.get("pdf_url") or best_oa.get("pdf_url") or ""
+        # Strictly OA full-text URL only (NEVER substitute closed landing page or DOI)
+        strict_oa_url = oa.get("oa_url") or (best_oa.get("landing_page_url") if oa.get("is_oa") else "") or ""
+
+        w_type = w.get("type") or ""
+        s_type = src.get("type") or ""
+        source_name = src.get("display_name") or ""
+
         results.append(
             {
                 "id": (w.get("id") or "").split("/")[-1],
                 "doi": doi_raw,
+                "doi_url": doi_url,
+                "landing_page_url": landing_page_url,
+                "pdf_url": pdf_url,
+                "oa_url": strict_oa_url,
                 "title": w.get("display_name") or w.get("title") or "(Untitled)",
                 "publication_year": w.get("publication_year"),
                 "publication_date": w.get("publication_date") or "",
-                "type": w.get("type") or "",
-                "journal_name": src.get("display_name") or "",
+                "type": w_type,
+                "work_type_zh": WORK_TYPE_LABELS.get(w_type, w_type or "学术文献"),
+                "journal_name": source_name,
+                "source_name": source_name,
+                "source_type": s_type,
+                "source_type_zh": SOURCE_TYPE_LABELS.get(s_type, s_type or "出版载体"),
                 "journal_id": (src.get("id") or "").split("/")[-1] if src.get("id") else "",
                 "publisher_name": src.get("host_organization_name") or "",
                 "authors": authors_str,
                 "cited_by_count": w.get("cited_by_count") or 0,
                 "is_oa": bool(oa.get("is_oa")),
                 "oa_status": oa.get("oa_status") or "",
-                "oa_url": oa.get("oa_url") or loc.get("landing_page_url") or doi_raw,
                 "abstract": abstract,
             }
         )
