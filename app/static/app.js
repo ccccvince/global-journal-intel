@@ -1214,7 +1214,8 @@ function bindEvents() {
   });
 
   document.getElementById("btn-quick-fetch").addEventListener("click", triggerFetch);
-  document.getElementById("btn-rss-fetch-now").addEventListener("click", triggerFetch);
+  const rssFetchNow = document.getElementById("btn-rss-fetch-now");
+  if (rssFetchNow) rssFetchNow.addEventListener("click", triggerFetch);
 
   document.getElementById("btn-open-ai-drawer").addEventListener("click", window.openAiDrawer);
   document.getElementById("btn-close-ai-drawer").addEventListener("click", closeAiDrawer);
