@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="全球期刊情报库" />
   <title>全球期刊情报库</title>
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_11" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_12" />
   <style>
     :root {
       --ink: #1c1917;
@@ -49,27 +49,27 @@
 
   <!-- Masthead Layer 1: Authoritative Charcoal Bar (DOAJ Style) -->
   <div class="bg-[#1e1e1e] text-stone-200 border-b border-stone-800">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-      <a href="/" onclick="event.preventDefault(); switchMainTab('journals');" class="flex items-center gap-3 min-w-0">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
+      <a href="/" onclick="event.preventDefault(); switchMainTab('journals');" class="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
         <!-- Minimal geometric stacked-pages mark -->
-        <svg class="w-7 h-7 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <svg class="w-6 h-6 sm:w-7 sm:h-7 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
           <path d="M4 6h7c4.5 0 7 2.8 7 10s-2.5 10-7 10H4V6z" fill="#bf462b"/>
           <path d="M12 6h6c4.5 0 7 2.8 7 10s-2.5 10-7 10h-6V6z" fill="#e06d4f" fill-opacity="0.88"/>
           <path d="M20 6h4c3.5 0 5.5 2.8 5.5 10s-2 10-5.5 10h-4V6z" fill="#eab308" fill-opacity="0.82"/>
         </svg>
         <div class="flex items-baseline gap-2.5 min-w-0">
-          <span class="font-editorial text-lg sm:text-xl font-bold tracking-wide text-white truncate">全球期刊情报库</span>
+          <span class="font-editorial text-base sm:text-xl font-bold tracking-wide text-white whitespace-nowrap">全球期刊情报库</span>
           <span class="hidden md:inline text-[11px] tracking-[0.18em] text-stone-400 border-l border-stone-600 pl-2.5">开放 · 索引 · 学术治理</span>
         </div>
       </a>
 
-      <div class="flex items-center gap-3 sm:gap-5 text-xs">
-        <button id="btn-open-translate-modal" class="text-stone-300 hover:text-white transition whitespace-nowrap">翻译设置</button>
+      <div class="flex items-center gap-2.5 sm:gap-5 text-xs shrink-0">
+        <button id="btn-open-translate-modal" class="hidden sm:inline text-stone-300 hover:text-white transition whitespace-nowrap">翻译设置</button>
         <button id="btn-open-ai-drawer" class="text-stone-300 hover:text-white transition whitespace-nowrap">文献研判</button>
         <button id="btn-export-excel" class="hidden sm:inline text-stone-300 hover:text-white transition whitespace-nowrap">导出表格</button>
         <a href="/admin" class="hidden sm:inline text-stone-400 hover:text-white transition whitespace-nowrap">管理后台</a>
-        <div id="user-auth-slot" class="flex items-center gap-2">
-          <button id="btn-open-auth-modal" class="px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-100 font-medium transition whitespace-nowrap">
+        <div id="user-auth-slot" class="flex items-center gap-1.5 sm:gap-2">
+          <button id="btn-open-auth-modal" class="px-2.5 sm:px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-100 font-medium transition whitespace-nowrap">
             登录 / 注册
           </button>
         </div>
@@ -121,14 +121,14 @@
             </h1>
 
             <!-- DOAJ-style Radio Toggle: 期刊 vs 论文 -->
-            <div class="flex items-center gap-6 mt-5 text-sm">
-              <label class="inline-flex items-center gap-2 cursor-pointer font-medium text-[#1c1917]">
-                <input type="radio" name="hero-search-target" value="journals" checked class="accent-[#bf462b] w-4 h-4" />
-                <span>检索期刊（ISSN / 刊名 / 指标）</span>
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-2 mt-5 text-xs sm:text-sm">
+              <label class="inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer font-medium text-[#1c1917] whitespace-nowrap">
+                <input type="radio" name="hero-search-target" value="journals" checked class="accent-[#bf462b] w-4 h-4 shrink-0" />
+                <span>检索期刊<span class="hidden sm:inline">（ISSN / 刊名 / 指标）</span><span class="sm:hidden text-stone-500 font-normal">（刊名/ISSN）</span></span>
               </label>
-              <label class="inline-flex items-center gap-2 cursor-pointer text-stone-600">
-                <input type="radio" name="hero-search-target" value="papers" class="accent-[#bf462b] w-4 h-4" />
-                <span>检索论文（主题 / DOI / 译文拆解）</span>
+              <label class="inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer text-stone-600 whitespace-nowrap">
+                <input type="radio" name="hero-search-target" value="papers" class="accent-[#bf462b] w-4 h-4 shrink-0" />
+                <span>检索论文<span class="hidden sm:inline">（主题 / DOI / 译文拆解）</span><span class="sm:hidden text-stone-500 font-normal">（主题/DOI）</span></span>
               </label>
             </div>
 
@@ -195,12 +195,14 @@
             <button data-jmode="hss" class="jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition">人文社科与数字人文</button>
             <button data-jmode="live" class="jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition">全球实时检索</button>
           </div>
-          <div class="flex items-center gap-3 text-xs">
-            <span id="journal-results-meta" class="text-stone-500"></span>
-            <button type="button" onclick="openTranslateModal()" class="text-stone-600 hover:text-[#1c1917] border border-stone-300 bg-white px-2.5 py-1 rounded shrink-0">
-              翻译：<span class="tr-current-label font-medium text-[#1c1917]">本站翻译</span>
-            </button>
-            <a href="/api/journals/export/excel" class="text-[#bf462b] hover:underline font-medium shrink-0">导出收藏期刊表</a>
+          <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 text-xs w-full lg:w-auto">
+            <span id="journal-results-meta" class="text-stone-500 w-full sm:w-auto"></span>
+            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+              <button type="button" onclick="openTranslateModal()" class="text-stone-600 hover:text-[#1c1917] border border-stone-300 bg-white px-2.5 py-1 rounded max-w-full truncate">
+                翻译：<span class="tr-current-label font-medium text-[#1c1917]">本站翻译</span>
+              </button>
+              <a href="/api/journals/export/excel" class="text-[#bf462b] hover:underline font-medium whitespace-nowrap">导出收藏期刊表</a>
+            </div>
           </div>
         </div>
 
@@ -217,33 +219,35 @@
           <p class="text-xs sm:text-sm text-stone-500 mt-1">直连 OpenAlex 2.5 亿文献库，支持按精确 ISSN 追踪指定期刊最新发文，一键翻译并提取研究主题、主要内容与研究方法。</p>
 
           <form id="form-paper-search" class="mt-4 flex flex-col sm:flex-row items-stretch border border-stone-400 bg-white focus-within:border-[#1c1917]">
-            <input id="p-q" type="text" placeholder="输入中英文研究关键词（如 Strategy Evaluation Protocol / BPC / CRIS）..." class="flex-1 px-4 py-2.5 text-sm focus:outline-none min-w-0" />
-            <select id="p-type" class="px-3 py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white border-t sm:border-t-0 sm:border-l border-stone-300">
-              <option value="article" selected>仅期刊论文</option>
-              <option value="">全部学术文献</option>
-              <option value="book">学术专著 / 图书</option>
-              <option value="book-chapter">图书章节</option>
-              <option value="preprint">预印本</option>
-            </select>
-            <select id="p-year" class="px-3 py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white border-t sm:border-t-0 sm:border-l border-stone-300">
-              <option value="2024">2024 年起</option>
-              <option value="2022">2022 年起</option>
-              <option value="2020">2020 年起</option>
-              <option value="">全部年份</option>
-            </select>
-            <select id="p-sort" class="px-3 py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white border-t sm:border-t-0 sm:border-l border-stone-300">
-              <option value="publication_date:desc">最新发表</option>
-              <option value="cited_by_count:desc">最高被引</option>
-              <option value="relevance_score:desc">相关性</option>
-            </select>
+            <input id="p-q" type="text" placeholder="输入中英文研究关键词（如 SEP / BPC / CRIS）..." class="flex-1 px-3.5 sm:px-4 py-2.5 text-sm focus:outline-none min-w-0" />
+            <div class="grid grid-cols-3 sm:contents border-t sm:border-t-0 border-stone-300 divide-x sm:divide-x-0 divide-stone-300">
+              <select id="p-type" class="px-2 sm:px-3 py-2 sm:py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white sm:border-l border-stone-300 min-w-0">
+                <option value="article" selected>仅期刊论文</option>
+                <option value="">全部文献</option>
+                <option value="book">专著/图书</option>
+                <option value="book-chapter">图书章节</option>
+                <option value="preprint">预印本</option>
+              </select>
+              <select id="p-year" class="px-2 sm:px-3 py-2 sm:py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white sm:border-l border-stone-300 min-w-0">
+                <option value="2024">2024 年起</option>
+                <option value="2022">2022 年起</option>
+                <option value="2020">2020 年起</option>
+                <option value="">全部年份</option>
+              </select>
+              <select id="p-sort" class="px-2 sm:px-3 py-2 sm:py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white sm:border-l border-stone-300 min-w-0">
+                <option value="publication_date:desc">最新发表</option>
+                <option value="cited_by_count:desc">最高被引</option>
+                <option value="relevance_score:desc">相关性</option>
+              </select>
+            </div>
             <button type="submit" id="btn-p-search" class="px-6 py-2.5 bg-[#1c1917] hover:bg-stone-800 text-white font-medium text-sm transition shrink-0">
               检索论文
             </button>
           </form>
 
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex flex-wrap items-center gap-2">
-              <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer mr-2">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer mr-1">
                 <input type="checkbox" id="p-oa" class="accent-[#bf462b]" /> 仅看 OA 全文
               </label>
               <span class="text-stone-400">快捷专题：</span>
@@ -253,8 +257,8 @@
               <button onclick="quickPaperSearch('generative AI scholarly publishing copyright licensing')" class="px-2.5 py-1 rounded border border-stone-300 bg-stone-50 hover:border-[#bf462b] hover:text-[#bf462b] text-stone-700">AI 出版与版权</button>
               <button onclick="quickPaperSearch('diamond open access university press')" class="px-2.5 py-1 rounded border border-stone-300 bg-stone-50 hover:border-[#bf462b] hover:text-[#bf462b] text-stone-700">大学社与钻石 OA</button>
             </div>
-            <button type="button" onclick="openTranslateModal()" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 shrink-0">
-              翻译引擎：<span class="tr-current-label font-medium text-[#1c1917]">本站翻译</span>（切换）
+            <button type="button" onclick="openTranslateModal()" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 max-w-full truncate">
+              翻译：<span class="tr-current-label font-medium text-[#1c1917]">本站翻译</span>（切换）
             </button>
           </div>
         </div>
@@ -284,11 +288,11 @@
             </div>
           </div>
 
-          <div class="mt-4 flex items-center gap-5 overflow-x-auto no-scrollbar text-sm" id="pub-hub-nav">
-            <button data-pub-sub="radar" class="pub-sub-btn pub-sub-active pb-3 whitespace-nowrap text-stone-600 hover:text-[#bf462b]">行业动态</button>
-            <button data-pub-sub="publishers" class="pub-sub-btn pb-3 whitespace-nowrap text-stone-600 hover:text-[#bf462b]">出版商与板块 (<span id="pub-tab-count">30</span>)</button>
-            <button data-pub-sub="ecosystem" class="pub-sub-btn pb-3 whitespace-nowrap text-stone-600 hover:text-[#bf462b]">科研生态与治理对比</button>
-            <button data-pub-sub="matrix" class="pub-sub-btn pb-3 whitespace-nowrap text-stone-600 hover:text-[#bf462b]">板块财务与矩阵</button>
+          <div class="mt-4 flex flex-wrap items-center gap-x-4 sm:gap-x-6 gap-y-1 text-xs sm:text-sm" id="pub-hub-nav">
+            <button data-pub-sub="radar" class="pub-sub-btn pub-sub-active pb-2.5 sm:pb-3 whitespace-nowrap text-stone-600 hover:text-[#bf462b]">行业动态</button>
+            <button data-pub-sub="publishers" class="pub-sub-btn pb-2.5 sm:pb-3 whitespace-nowrap text-stone-600 hover:text-[#bf462b]">出版商与板块 (<span id="pub-tab-count">30</span>)</button>
+            <button data-pub-sub="ecosystem" class="pub-sub-btn pb-2.5 sm:pb-3 whitespace-nowrap text-stone-600 hover:text-[#bf462b]">科研生态与治理对比</button>
+            <button data-pub-sub="matrix" class="pub-sub-btn pb-2.5 sm:pb-3 whitespace-nowrap text-stone-600 hover:text-[#bf462b]">板块财务与矩阵</button>
           </div>
         </div>
       </div>
@@ -297,17 +301,17 @@
 
         <!-- SUB 1: 行业动态 (Radar) -->
         <div id="pub-sub-radar" class="pub-sub-panel space-y-4">
-          <div class="bg-white border border-[#e5e2dc] rounded p-3.5 flex flex-wrap gap-2.5 items-center">
-            <select id="filter-sector" class="px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded bg-white">
+          <div class="bg-white border border-[#e5e2dc] rounded p-3 sm:p-3.5 grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-2.5 items-center">
+            <select id="filter-sector" class="w-full sm:w-auto px-2.5 sm:px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded bg-white min-w-0">
               <option value="">全部阵营</option>
               <option value="STM">STM 学术与专业</option>
               <option value="TRADE">大众出版</option>
               <option value="EDUCATION">教育出版</option>
             </select>
-            <select id="filter-publisher" class="px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded bg-white max-w-[200px]">
+            <select id="filter-publisher" class="w-full sm:w-auto px-2.5 sm:px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded bg-white sm:max-w-[200px] min-w-0">
               <option value="">全部出版商</option>
             </select>
-            <select id="filter-category" class="px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded bg-white">
+            <select id="filter-category" class="w-full sm:w-auto px-2.5 sm:px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded bg-white min-w-0">
               <option value="">全部议题</option>
               <option value="RESEARCH_EVAL">科研评价与工具</option>
               <option value="OA">OA与开放科学</option>
@@ -316,11 +320,13 @@
               <option value="MA_REORG">并购与板块重组</option>
               <option value="FINANCIAL">财报与业绩</option>
             </select>
-            <input id="filter-q" type="text" placeholder="检索关键词（如 Scopus / BPC / 转换协议）..." class="flex-1 min-w-[180px] px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded" />
-            <label class="inline-flex items-center gap-1.5 text-xs text-stone-600 cursor-pointer">
-              <input type="checkbox" id="filter-starred" class="accent-[#bf462b]" /> 仅标星
-            </label>
-            <button id="btn-reset-filters" class="px-2.5 py-1.5 text-xs text-stone-500 hover:text-[#1c1917]">重置</button>
+            <div class="flex items-center justify-end sm:justify-start gap-3 px-1">
+              <label class="inline-flex items-center gap-1.5 text-xs text-stone-600 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" id="filter-starred" class="accent-[#bf462b]" /> 仅标星
+              </label>
+              <button id="btn-reset-filters" class="px-2 py-1 text-xs text-stone-500 hover:text-[#1c1917] whitespace-nowrap">重置</button>
+            </div>
+            <input id="filter-q" type="text" placeholder="检索关键词（如 Scopus / BPC / 转换协议）..." class="col-span-2 sm:flex-1 sm:min-w-[180px] px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded min-w-0" />
           </div>
           <div id="intel-list" class="space-y-3"></div>
         </div>
@@ -580,8 +586,8 @@
 
               <!-- API Mode Selector: Site Default vs Custom BYOK -->
               <div class="p-3.5 rounded bg-[#faf9f6] border border-stone-200 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="text-xs font-semibold text-[#1c1917]">模型 API 通道配置</div>
+                <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <div class="text-xs font-semibold text-[#1c1917] shrink-0">模型 API 通道配置</div>
                   <span id="rv-default-api-status" class="text-[11px] text-stone-400"></span>
                 </div>
                 <div class="flex flex-wrap gap-4 text-xs">
@@ -1004,6 +1010,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261207_11"></script>
+  <script src="/static/app.js?v=20261207_12"></script>
 </body>
 </html>

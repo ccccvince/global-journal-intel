@@ -61,8 +61,21 @@ async function api(url, opts = {}) {
   return res.json();
 }
 
-function esc(str) {
+function decodeHtmlEntities(str) {
   return String(str || "")
+    .replace(/&#8230;/g, "…")
+    .replace(/&#8217;/g, "’")
+    .replace(/&#8216;/g, "‘")
+    .replace(/&#8220;/g, "“")
+    .replace(/&#8221;/g, "”")
+    .replace(/&#8211;/g, "–")
+    .replace(/&#8212;/g, "—")
+    .replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ");
+}
+
+function esc(str) {
+  return decodeHtmlEntities(str)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -491,7 +504,7 @@ function renderPaperList(papers, targetId, isSavedView = false) {
       const linkBits = [];
       if (p.oa_url) linkBits.push(`<a href="${esc(p.oa_url)}" target="_blank" rel="noopener" class="text-emerald-700 font-medium hover:underline">OA 全文</a>`);
       if (p.pdf_url && p.pdf_url !== p.oa_url) linkBits.push(`<a href="${esc(p.pdf_url)}" target="_blank" rel="noopener" class="text-[#bf462b] font-medium hover:underline">PDF</a>`);
-      if (p.doi_url || p.doi) linkBits.push(`<a href="${esc(p.doi_url || p.doi)}" target="_blank" rel="noopener" class="text-stone-400 hover:text-[#1c1917] font-mono">DOI: ${esc(p.doi)}</a>`);
+      if (p.doi_url || p.doi) linkBits.push(`<a href="${esc(p.doi_url || p.doi)}" target="_blank" rel="noopener" class="text-stone-400 hover:text-[#1c1917] font-mono break-all">DOI: ${esc(p.doi)}</a>`);
       return `
         <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-4 sm:p-5 transition">
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1232,7 +1245,7 @@ function ensureChartJs() {
   if (!chartJsPromise) {
     chartJsPromise = new Promise((resolve, reject) => {
       const s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js";
+      s.src = "/static/chart.umd.min.js?v=4.4.3";
       s.onload = () => resolve();
       s.onerror = () => reject(new Error("Chart.js 加载失败"));
       document.head.appendChild(s);
@@ -1251,11 +1264,22 @@ async function loadMatrixAndFinancials() {
   ]);
 
   const pubGroups = {};
+  const pubMeta = {};
   financials.forEach((f) => {
-    if (!pubGroups[f.publisher_name]) pubGroups[f.publisher_name] = [];
+    if (!pubGroups[f.publisher_name]) {
+      pubGroups[f.publisher_name] = [];
+      pubMeta[f.publisher_name] = { name: f.publisher_name, nameZh: f.publisher_name_zh || "" };
+    }
     pubGroups[f.publisher_name].push(f);
   });
   const pubLabels = Object.keys(pubGroups);
+  const isMobileViewport = window.innerWidth < 640;
+  const chartLabels = pubLabels.map((p) => {
+    if (!isMobileViewport) return p;
+    const zh = (pubMeta[p] && pubMeta[p].nameZh ? pubMeta[p].nameZh : "").replace(/（.*?）|\(.*?\)/g, "").trim();
+    if (zh) return zh.length > 9 ? `${zh.slice(0, 8)}…` : zh;
+    return p.length > 16 ? `${p.slice(0, 15)}…` : p;
+  });
   const maxSegs = Math.max(1, ...pubLabels.map((p) => pubGroups[p].length));
   const palette = ["#1b2a4a", "#bf462b", "#eab308", "#57534e", "#2f6f4e"];
   const datasets = [];
@@ -1272,16 +1296,32 @@ async function loadMatrixAndFinancials() {
   if (state.charts.financials) state.charts.financials.destroy();
   state.charts.financials = new Chart(document.getElementById("chart-financials").getContext("2d"), {
     type: "bar",
-    data: { labels: pubLabels, datasets },
+    data: { labels: chartLabels, datasets },
     options: {
       indexAxis: "y",
       responsive: true,
       maintainAspectRatio: false,
-      scales: { x: { stacked: true, title: { display: true, text: "营收规模（百万美元）" } }, y: { stacked: true } },
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { font: { size: isMobileViewport ? 10 : 12 } },
+          title: { display: true, text: "营收规模（百万美元）", font: { size: isMobileViewport ? 11 : 12 } },
+        },
+        y: {
+          stacked: true,
+          ticks: { autoSkip: false, font: { size: isMobileViewport ? 11 : 12 } },
+        },
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
           callbacks: {
+            title: (items) => {
+              if (!items || !items.length) return "";
+              const rawName = pubLabels[items[0].dataIndex] || items[0].label;
+              const zh = pubMeta[rawName] && pubMeta[rawName].nameZh ? ` ${pubMeta[rawName].nameZh}` : "";
+              return `${rawName}${zh}`;
+            },
             label: (ctx) => {
               const meta = ctx.dataset.segmentMeta[ctx.dataIndex];
               return meta ? `${meta.segment_name}: $${meta.revenue_usd_m}M${meta.margin_pct ? ` (利润率 ${meta.margin_pct}%)` : ""}` : "";

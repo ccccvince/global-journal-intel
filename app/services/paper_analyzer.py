@@ -75,16 +75,17 @@ def get_public_translate_status() -> Dict[str, Any]:
     provider = tcfg["provider"]
     if provider == "index_translate":
         mdl = tcfg["index_model"] or INDEX_TRANSLATE_DEFAULT_MODEL
-        return {"provider": "index_translate", "label": f"本站 Index-Translate ({mdl})", "api_configured": True}
+        short_mdl = mdl.replace("Index-Translate-", "").replace("-A3B", "")
+        return {"provider": "index_translate", "label": f"本站 Index-Translate {short_mdl}", "api_configured": True}
     if provider == "deepl" and tcfg["deepl_key"]:
-        return {"provider": "deepl", "label": "本站 DeepL 专业翻译", "api_configured": True}
+        return {"provider": "deepl", "label": "本站 DeepL 翻译", "api_configured": True}
     if provider == "custom_llm" and tcfg["api_key"]:
-        return {"provider": "custom_llm", "label": f"本站翻译模型 ({tcfg['model']})", "api_configured": True}
+        return {"provider": "custom_llm", "label": f"本站模型 ({tcfg['model']})", "api_configured": True}
     if provider == "site_llm":
         lcfg = get_llm_config()
         if lcfg["api_key"]:
-            return {"provider": "site_llm", "label": f"本站大模型翻译 ({lcfg['model']})", "api_configured": True}
-    return {"provider": "builtin", "label": "本站内置免费翻译", "api_configured": False}
+            return {"provider": "site_llm", "label": f"本站模型 ({lcfg['model']})", "api_configured": True}
+    return {"provider": "builtin", "label": "本站免费翻译", "api_configured": False}
 
 
 async def free_translate_zh(text: str) -> str:
