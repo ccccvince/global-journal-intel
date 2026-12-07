@@ -10,7 +10,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy via SSH to Google Cloud VM
+      - name: Zero-Downtime Deploy via SSH
         env:
           GCP_HOST: ${{ secrets.GCP_HOST }}
           GCP_USER: ${{ secrets.GCP_USER }}
@@ -22,7 +22,7 @@ jobs:
           ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no -o ConnectTimeout=20 "${GCP_USER}@${GCP_HOST}" '
             set -e
             cd ~/global-journal-intel
+            OLD_HEAD=$(git rev-parse HEAD)
             git pull origin main
-            sudo docker compose up -d --build --remove-orphans
-            sudo docker image prune -f >/dev/null 2>&1 || true
+            OLD_HEAD="$OLD_HEAD" bash scripts/zero_downtime_deploy.sh
           '
