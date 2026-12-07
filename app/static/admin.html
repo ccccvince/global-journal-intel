@@ -350,8 +350,16 @@
     async function api(url, opts = {}) {
       const res = await fetch(url, opts);
       if (!res.ok) {
-        let d = res.statusText;
-        try { d = (await res.json()).detail || d; } catch {}
+        let d = `HTTP ${res.status}${res.statusText ? " " + res.statusText : ""}`;
+        try {
+          const text = await res.text();
+          try {
+            const j = JSON.parse(text);
+            if (j && j.detail) d = j.detail;
+          } catch {
+            if (text && !text.trim().startsWith("<")) d = `${d}: ${text.slice(0, 180)}`;
+          }
+        } catch {}
         throw new Error(d);
       }
       return res.json();
@@ -633,13 +641,20 @@
       resBox.textContent = "正在发送测试邮件...";
       try {
         const res = await api("/api/admin/settings/email/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to_email: to }) });
-        resBox.className = "p-3 rounded text-xs leading-relaxed bg-emerald-50 border border-emerald-200 text-emerald-800";
-        resBox.textContent = `发送成功：${res.message}`;
-        toast(res.message);
+        const meta = `[当前通道: ${res.provider || "-"} | 发件人: ${res.from_email || "-"} | 密钥: ${res.key_hint || "-"}]`;
+        if (res.ok) {
+          resBox.className = "p-3 rounded text-xs leading-relaxed bg-emerald-50 border border-emerald-200 text-emerald-800";
+          resBox.textContent = `发送成功：${res.message} ${meta}`;
+          toast(res.message);
+        } else {
+          resBox.className = "p-3 rounded text-xs leading-relaxed bg-red-50 border border-red-200 text-red-800";
+          resBox.textContent = `发送失败：${res.message} ${meta}`;
+          toast(res.message, true);
+        }
       } catch (err) {
         resBox.className = "p-3 rounded text-xs leading-relaxed bg-red-50 border border-red-200 text-red-800";
-        resBox.textContent = `发送失败：${err.message}`;
-        toast(err.message, true);
+        resBox.textContent = `发送失败：${err.message || "请求异常"}`;
+        toast(err.message || "请求异常", true);
       }
     });
 

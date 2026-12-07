@@ -408,7 +408,7 @@ async def auth_send_code(payload: SendCodeRequest):
     )
     ok, msg = await send_email(email, "【全球期刊情报库】您的邮箱验证码", html)
     if not ok:
-        raise HTTPException(status_code=503, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
     return {"status": "sent", "message": "验证码已发送至您的邮箱，10 分钟内有效"}
 
 
@@ -743,14 +743,27 @@ def admin_save_email_settings(payload: EmailSettingsUpdate):
 
 @app.post("/api/admin/settings/email/test", dependencies=[Depends(require_admin)])
 async def admin_test_email(payload: EmailTestRequest):
+    cfg = get_email_config()
+    active_key = (
+        cfg["resend_api_key"]
+        if cfg["provider"] == "resend"
+        else (cfg["brevo_api_key"] if cfg["provider"] == "brevo" else cfg["smtp_password"])
+    )
+    key_hint = (f"{active_key[:6]}...{active_key[-4:]}" if len(active_key) > 10 else ("(过短或异常)" if active_key else "(未填写)"))
     ok, msg = await send_email(
         payload.to_email.strip(),
         "【全球期刊情报库】邮箱 API 测试邮件",
         "<h3>配置成功！</h3><p>您的全球期刊情报库邮箱验证码服务已正常连通。</p>",
     )
-    if not ok:
-        raise HTTPException(status_code=502, detail=msg)
-    return {"status": "sent", "message": f"测试邮件已发送至 {payload.to_email.strip()}"}
+    # Return HTTP 200 with structured ok/message so Cloudflare NEVER intercepts 502/503 and hides the real error!
+    return {
+        "ok": ok,
+        "status": "sent" if ok else "failed",
+        "provider": cfg["provider"],
+        "from_email": cfg["from_email"],
+        "key_hint": key_hint,
+        "message": f"测试邮件已发送至 {payload.to_email.strip()}" if ok else msg,
+    }
 
 
 @app.get("/api/health")
@@ -1497,7 +1510,7 @@ async def api_search_journals(
     try:
         return await search_journals(q=q, oa_only=oa_only, doaj_only=doaj_only, sort=sort, per_page=per_page)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"OpenAlex 期刊检索暂时不可用: {exc}")
+        raise HTTPException(status_code=400, detail=f"OpenAlex 期刊检索暂时不可用: {exc}")
 
 
 @app.get("/api/journals/saved")
@@ -1594,7 +1607,7 @@ async def api_search_papers(
             per_page=per_page,
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"OpenAlex 论文检索暂时不可用: {exc}")
+        raise HTTPException(status_code=400, detail=f"OpenAlex 论文检索暂时不可用: {exc}")
 
 
 @app.get("/api/papers/saved")

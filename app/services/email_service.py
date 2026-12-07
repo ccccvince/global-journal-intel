@@ -41,14 +41,19 @@ async def send_email(to_email: str, subject: str, html_body: str) -> Tuple[bool,
 
     # 1. Resend HTTP API
     if cfg["provider"] == "resend":
-        if not cfg["resend_api_key"]:
+        key = cfg["resend_api_key"]
+        if not key:
             return False, "管理员尚未配置 Resend API Key，请先在 /admin 后台完成邮箱 API 配置。"
+        if key.startswith("re_re_"):
+            return False, "检测到 Resend Key 开头重复填写了 `re_re_`，请删除多余的 `re_` 后重新粘贴原样 Key 并点击「保存邮箱配置」。"
+        if key.startswith("xkeysib-") or key.startswith("xsmtpsib-"):
+            return False, "当前填写的是 Brevo 密钥，但通道选成了 Resend API。请将发信通道切为「Brevo HTTP API」并重新填入该密钥保存。"
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 resp = await client.post(
                     "https://api.resend.com/emails",
                     headers={
-                        "Authorization": f"Bearer {cfg['resend_api_key']}",
+                        "Authorization": f"Bearer {key}",
                         "Content-Type": "application/json",
                     },
                     json={
@@ -59,12 +64,12 @@ async def send_email(to_email: str, subject: str, html_body: str) -> Tuple[bool,
                     },
                 )
                 if resp.status_code >= 400:
-                    detail = resp.text[:220]
+                    detail = resp.text[:240]
                     if "not verified" in detail.lower() or resp.status_code == 403:
                         return (
                             False,
                             f"Resend 拒绝发送 ({resp.status_code})：{detail}。"
-                            "（提示：若 Cloudflare 配的是 Brevo 域名记录，请将发信通道切为「Brevo HTTP API」；若要用 Resend，需在 Resend Domains 添加该域名并在 Cloudflare 填入 Resend 的 DKIM/SPF 记录。）",
+                            "（原因：你的 Cloudflare 上配的是 Brevo 域名记录，尚未配置 Resend 的 DNS。建议直接切到「Brevo HTTP API」，或去 Resend Domains 添加该域名 DNS。）",
                         )
                     return False, f"Resend 接口返回错误 ({resp.status_code}): {detail}"
                 return True, "ok"
@@ -73,14 +78,19 @@ async def send_email(to_email: str, subject: str, html_body: str) -> Tuple[bool,
 
     # 2. Brevo HTTP API (recommended when domain is verified on Brevo; works cleanly over HTTPS 443 on GCP)
     if cfg["provider"] == "brevo":
-        if not cfg["brevo_api_key"]:
-            return False, "管理员尚未配置 Brevo API Key，请先在 /admin 后台完成配置。"
+        key = cfg["brevo_api_key"]
+        if not key:
+            return False, "管理员尚未配置 Brevo API Key，请先在 /admin 后台粘贴 xkeysib- 开头的 API Key 并点击「保存邮箱配置」。"
+        if key.startswith("re_"):
+            return False, "检测到密钥以 `re_` 开头（请不要手动加 `re_`，Brevo 的 API Key 原样以 `xkeysib-` 开头）。请直接原样粘贴 Brevo API Key 并点击「保存邮箱配置」。"
+        if key.startswith("xsmtpsib-"):
+            return False, "检测到填写的是 Brevo SMTP 密钥（`xsmtpsib-`）。若用「Brevo HTTP API」请改用 Brevo 后台 `API Keys` 标签页生成的 `xkeysib-` 密钥；或把发信通道切为「通用 SMTP」（服务器 smtp-relay.brevo.com，端口 587）。"
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 resp = await client.post(
                     "https://api.brevo.com/v3/smtp/email",
                     headers={
-                        "api-key": cfg["brevo_api_key"],
+                        "api-key": key,
                         "Content-Type": "application/json",
                         "Accept": "application/json",
                     },
@@ -92,7 +102,14 @@ async def send_email(to_email: str, subject: str, html_body: str) -> Tuple[bool,
                     },
                 )
                 if resp.status_code >= 400:
-                    return False, f"Brevo 接口返回错误 ({resp.status_code}): {resp.text[:220]}"
+                    detail = resp.text[:260]
+                    if "unrecognised ip" in detail.lower() or "unrecognized ip" in detail.lower():
+                        return (
+                            False,
+                            f"Brevo 安全拦截 ({resp.status_code})：{detail}。"
+                            "（解决方法：登录 Brevo 后台 -> Security -> Authorized IPs，将服务器 IP `34.4.216.247` 加入白名单或关闭 IP 限制后重试。）",
+                        )
+                    return False, f"Brevo 接口返回错误 ({resp.status_code}): {detail}"
                 return True, "ok"
         except Exception as exc:
             return False, f"Brevo 发送异常: {exc}"

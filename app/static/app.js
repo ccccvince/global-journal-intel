@@ -46,10 +46,15 @@ function showToast(msg, isError = false) {
 async function api(url, opts = {}) {
   const res = await fetch(url, opts);
   if (!res.ok) {
-    let detail = res.statusText;
+    let detail = `HTTP ${res.status}${res.statusText ? " " + res.statusText : ""}`;
     try {
-      const data = await res.json();
-      detail = data.detail || detail;
+      const text = await res.text();
+      try {
+        const data = JSON.parse(text);
+        if (data && data.detail) detail = data.detail;
+      } catch {
+        if (text && !text.trim().startsWith("<")) detail = `${detail}: ${text.slice(0, 180)}`;
+      }
     } catch {}
     throw new Error(detail);
   }
