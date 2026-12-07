@@ -23,6 +23,8 @@ const state = {
   currentDocId: null,
   currentDocMeta: null,
   pubSectorFilter: "",
+  pubRegionFilter: "",
+  siteTranslateLabel: "本站内置免费翻译",
   charts: { financials: null, categories: null },
   journalCache: {},
   paperCache: {},
@@ -149,6 +151,11 @@ async function loadOverview() {
 
 async function loadPublishers() {
   state.publishers = await api("/api/publishers");
+  const total = state.publishers.length;
+  const tabCnt = document.getElementById("pub-tab-count");
+  const allCnt = document.getElementById("pub-all-count");
+  if (tabCnt) tabCnt.textContent = total;
+  if (allCnt) allCnt.textContent = total;
   const optionsHtml = state.publishers
     .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}（${esc(p.name_zh)}）</option>`)
     .join("");
@@ -230,9 +237,22 @@ async function loadCuratedJournals(discipline, label) {
               </div>
               <span class="text-stone-500 truncate">${esc(j.publisher)}</span>
             </div>
-            <h3 class="font-editorial text-lg font-bold text-[#1c1917] mt-2 leading-snug">${esc(j.name)}</h3>
-            ${j.name_zh ? `<div class="text-xs text-[#bf462b] font-medium mt-0.5">${esc(j.name_zh)}</div>` : ""}
-            ${j.note ? `<p class="text-xs text-stone-600 mt-2 leading-relaxed">${esc(j.note)}</p>` : ""}
+            <div class="flex items-start justify-between gap-4 mt-2">
+              <div class="min-w-0">
+                <h3 class="font-editorial text-lg font-bold text-[#1c1917] leading-snug">${esc(j.name)}</h3>
+                ${j.name_zh ? `<div class="text-xs text-[#bf462b] font-medium mt-0.5">${esc(j.name_zh)}</div>` : ""}
+                ${j.note ? `<p class="text-xs text-stone-600 mt-2 leading-relaxed">${esc(j.note)}</p>` : ""}
+              </div>
+              ${
+                j.impact_factor
+                  ? `<div class="text-right shrink-0 pl-3 border-l border-stone-200 min-w-[76px]">
+                       <div class="text-[10px] text-stone-400 tracking-wide">影响因子</div>
+                       <div class="font-editorial text-2xl font-bold text-[#bf462b] leading-tight mt-0.5">${esc(j.impact_factor)}</div>
+                       ${j.h_index ? `<div class="text-[10px] text-stone-400 mt-0.5">h-index ${j.h_index}</div>` : ""}
+                     </div>`
+                  : ""
+              }
+            </div>
             ${columnsHtml}
           </div>
 
@@ -293,7 +313,7 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
                 <div class="text-xs text-stone-500 mt-0.5">出版机构：<span class="text-stone-800 font-medium">${esc(j.publisher || "未标明")}</span></div>
               </div>
               <div class="text-right shrink-0 pl-3 border-l border-stone-200">
-                <div class="text-[10px] text-stone-400 uppercase">2年均引</div>
+                <div class="text-[10px] text-stone-400 tracking-wide">影响因子</div>
                 <div class="font-editorial text-2xl font-bold text-[#bf462b]">${Number(j.two_yr_mean_citedness || 0).toFixed(2)}</div>
               </div>
             </div>
@@ -318,6 +338,7 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
             </div>
 
             ${topics ? `<div class="flex flex-wrap gap-1.5 mt-3">${topics}</div>` : ""}
+            <div id="j-zh-${esc(j.id)}" class="hidden mt-3 p-3 rounded bg-[#f4f7fb] border border-slate-200 text-xs"></div>
           </div>
 
           <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -325,6 +346,7 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
               <button onclick="openJournalPapers('${esc(j.id)}', '${esc(j.name)}')" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">
                 查看该刊最新论文
               </button>
+              <button onclick="translateJournalCard('${esc(j.id)}')" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1b2a4a] hover:text-[#1b2a4a] text-stone-700">中文翻译</button>
               ${j.homepage_url ? `<a href="${esc(j.homepage_url)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded border border-stone-300 text-stone-600 hover:border-[#1c1917]">期刊官网</a>` : ""}
             </div>
             ${
@@ -525,20 +547,145 @@ window.paperToIntel = (id) => {
   document.getElementById("modal-intel").classList.remove("hidden");
 };
 
+// ---------- User Translation Settings (Site Default / Built-in / Custom BYOK) ----------
+function getUserTranslateConfig() {
+  return {
+    mode: localStorage.getItem("gji_tr_mode") || "site", // site | builtin | custom_llm | custom_deepl
+    base_url: localStorage.getItem("gji_tr_url") || "https://api.deepseek.com/v1",
+    model: localStorage.getItem("gji_tr_model") || "deepseek-chat",
+    api_key: localStorage.getItem("gji_tr_key") || "",
+    deepl_endpoint: localStorage.getItem("gji_tr_deepl_ep") || "https://api-free.deepl.com/v2/translate",
+    deepl_key: localStorage.getItem("gji_tr_deepl_key") || "",
+  };
+}
+
+function getTranslatePayload() {
+  const cfg = getUserTranslateConfig();
+  return {
+    translate_mode: cfg.mode,
+    custom_base_url: cfg.mode === "custom_llm" ? cfg.base_url : "",
+    custom_model: cfg.mode === "custom_llm" ? cfg.model : "",
+    custom_api_key: cfg.mode === "custom_llm" ? cfg.api_key : "",
+    custom_deepl_key: cfg.mode === "custom_deepl" ? cfg.deepl_key : "",
+    custom_deepl_endpoint: cfg.mode === "custom_deepl" ? cfg.deepl_endpoint : "",
+  };
+}
+
+function getCurrentTranslateShortLabel() {
+  const cfg = getUserTranslateConfig();
+  if (cfg.mode === "builtin") return "内置免费翻译";
+  if (cfg.mode === "custom_llm") return `自定义 (${cfg.model || "LLM"})`;
+  if (cfg.mode === "custom_deepl") return "自定义 DeepL";
+  return state.siteTranslateLabel || "本站翻译";
+}
+
+function updateTranslateLabels() {
+  const label = getCurrentTranslateShortLabel();
+  document.querySelectorAll(".tr-current-label").forEach((el) => {
+    el.textContent = label;
+  });
+  const siteDesc = document.getElementById("tr-site-desc");
+  if (siteDesc) {
+    siteDesc.textContent = `跟随后台默认配置（当前：${state.siteTranslateLabel || "本站内置免费翻译"}）`;
+  }
+}
+
+async function loadSiteTranslateStatus() {
+  try {
+    const st = await api("/api/translate/status");
+    state.siteTranslateLabel = st.label || "本站内置免费翻译";
+  } catch {}
+  updateTranslateLabels();
+}
+
+function toggleUserTranslateFields() {
+  const mode = document.querySelector('input[name="user-tr-mode"]:checked')?.value || "site";
+  document.getElementById("utr-llm-fields").classList.toggle("hidden", mode !== "custom_llm");
+  document.getElementById("utr-deepl-fields").classList.toggle("hidden", mode !== "custom_deepl");
+}
+
+window.openTranslateModal = () => {
+  const cfg = getUserTranslateConfig();
+  const radio = document.querySelector(`input[name="user-tr-mode"][value="${cfg.mode}"]`);
+  if (radio) radio.checked = true;
+  document.getElementById("utr-base-url").value = cfg.base_url;
+  document.getElementById("utr-model").value = cfg.model;
+  document.getElementById("utr-api-key").value = cfg.api_key;
+  document.getElementById("utr-deepl-endpoint").value = cfg.deepl_endpoint;
+  document.getElementById("utr-deepl-key").value = cfg.deepl_key;
+  updateTranslateLabels();
+  toggleUserTranslateFields();
+  document.getElementById("modal-translate-cfg").classList.remove("hidden");
+};
+
+function closeTranslateModal() {
+  document.getElementById("modal-translate-cfg").classList.add("hidden");
+}
+
+window.fillUserTrPreset = (type) => {
+  if (type === "deepseek") {
+    document.getElementById("utr-base-url").value = "https://api.deepseek.com/v1";
+    document.getElementById("utr-model").value = "deepseek-chat";
+  } else if (type === "gemini") {
+    document.getElementById("utr-base-url").value = "https://generativelanguage.googleapis.com/v1beta/openai";
+    document.getElementById("utr-model").value = "gemini-2.5-flash";
+  } else {
+    document.getElementById("utr-base-url").value = "https://api.openai.com/v1";
+    document.getElementById("utr-model").value = "gpt-4o-mini";
+  }
+};
+
+window.translateJournalCard = async (id) => {
+  const j = state.journalCache[id];
+  const box = document.getElementById(`j-zh-${id}`);
+  if (!j || !box) return;
+  const curMode = getUserTranslateConfig().mode;
+  if (!box.classList.contains("hidden") && box.dataset.loadedMode === curMode) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = `<div class="text-stone-500">正在翻译期刊信息（${esc(getCurrentTranslateShortLabel())}）...</div>`;
+  try {
+    const topicsText = (j.topics || []).length ? `；核心主题：${j.topics.join(", ")}` : "";
+    const text = `Journal: ${j.name}; Publisher: ${j.publisher || "N/A"}${topicsText}`;
+    const res = await api("/api/translate/text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        context: "学术期刊刊名、出版机构与学科主题翻译",
+        ...getTranslatePayload(),
+      }),
+    });
+    box.innerHTML = `
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <span class="text-[11px] font-semibold text-[#1b2a4a]">期刊中文译文</span>
+        <span class="text-[10px] text-stone-400">引擎：${esc(res.engine_label)}</span>
+      </div>
+      <div class="text-stone-700 leading-relaxed">${esc(res.translated)}</div>
+    `;
+    box.dataset.loadedMode = curMode;
+  } catch (err) {
+    box.innerHTML = `<div class="text-[#9c351e]">翻译失败：${esc(err.message)}</div>`;
+  }
+};
+
 window.analyzePaperCard = async (id, viewMode) => {
   const p = state.paperCache[id];
   if (!p) return;
   const zhBox = document.getElementById(`paper-zh-${id}`);
   const stBox = document.getElementById(`paper-struct-${id}`);
   const targetBox = viewMode === "translate" ? zhBox : stBox;
+  const curMode = getUserTranslateConfig().mode;
 
-  if (!targetBox.classList.contains("hidden") && targetBox.dataset.loaded === "1") {
+  if (!targetBox.classList.contains("hidden") && targetBox.dataset.loadedMode === curMode) {
     targetBox.classList.add("hidden");
     return;
   }
 
   targetBox.classList.remove("hidden");
-  targetBox.innerHTML = `<div class="text-stone-500">正在处理中文译文与文献结构拆解...</div>`;
+  targetBox.innerHTML = `<div class="text-stone-500">正在处理中文译文与文献结构拆解（${esc(getCurrentTranslateShortLabel())}）...</div>`;
 
   try {
     const res = await api("/api/papers/analyze", {
@@ -549,18 +696,25 @@ window.analyzePaperCard = async (id, viewMode) => {
         title: p.title,
         abstract: p.abstract || "",
         journal_name: p.journal_name || "",
+        ...getTranslatePayload(),
       }),
     });
 
     zhBox.innerHTML = `
-      <div class="text-[11px] font-semibold text-[#1b2a4a]">中文译文</div>
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-[11px] font-semibold text-[#1b2a4a]">中文译文</div>
+        <span class="text-[10px] text-stone-400">引擎：${esc(res.engine_label || "本站翻译")}</span>
+      </div>
       <div class="font-bold text-[#1c1917] text-sm">${esc(res.title_zh)}</div>
       <div class="text-stone-700 leading-relaxed">${esc(res.abstract_zh || "该文献暂无英文摘要，请点击标题查看原文。")}</div>
     `;
-    zhBox.dataset.loaded = "1";
+    zhBox.dataset.loadedMode = curMode;
 
     stBox.innerHTML = `
-      <div class="text-[11px] font-semibold text-[#bf462b]">文献要点拆解</div>
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-[11px] font-semibold text-[#bf462b]">文献要点拆解</div>
+        <span class="text-[10px] text-stone-400">引擎：${esc(res.engine_label || "本站翻译")}</span>
+      </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
         <div class="p-2.5 rounded bg-white border border-stone-200">
           <div class="font-bold text-[#1c1917] mb-1">研究主题</div>
@@ -576,7 +730,7 @@ window.analyzePaperCard = async (id, viewMode) => {
         </div>
       </div>
     `;
-    stBox.dataset.loaded = "1";
+    stBox.dataset.loadedMode = curMode;
   } catch (err) {
     targetBox.innerHTML = `<div class="text-[#9c351e]">解析失败：${esc(err.message)}</div>`;
   }
@@ -585,23 +739,27 @@ window.analyzePaperCard = async (id, viewMode) => {
 window.translateIntelCard = async (id, title, summary) => {
   const box = document.getElementById(`intel-zh-${id}`);
   if (!box) return;
-  if (!box.classList.contains("hidden") && box.dataset.loaded === "1") {
+  const curMode = getUserTranslateConfig().mode;
+  if (!box.classList.contains("hidden") && box.dataset.loadedMode === curMode) {
     box.classList.add("hidden");
     return;
   }
   box.classList.remove("hidden");
-  box.innerHTML = `<div class="text-stone-500">正在翻译为中文...</div>`;
+  box.innerHTML = `<div class="text-stone-500">正在翻译为中文（${esc(getCurrentTranslateShortLabel())}）...</div>`;
   try {
     const res = await api("/api/papers/analyze", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ item_key: `intel:${id}`, title, abstract: summary }),
+      body: JSON.stringify({ item_key: `intel:${id}`, title, abstract: summary, ...getTranslatePayload() }),
     });
     box.innerHTML = `
-      <div class="font-bold text-[#1c1917]">${esc(res.title_zh)}</div>
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <div class="font-bold text-[#1c1917]">${esc(res.title_zh)}</div>
+        <span class="text-[10px] text-stone-400 shrink-0">${esc(res.engine_label || "本站翻译")}</span>
+      </div>
       <div class="text-stone-700 mt-1 leading-relaxed">${esc(res.abstract_zh || res.main_content)}</div>
     `;
-    box.dataset.loaded = "1";
+    box.dataset.loadedMode = curMode;
   } catch (err) {
     box.innerHTML = `<div class="text-[#9c351e]">翻译失败：${esc(err.message)}</div>`;
   }
@@ -633,13 +791,13 @@ async function initReviewWorkbench() {
   const statusEl = document.getElementById("rv-default-api-status");
   if (statusEl) {
     statusEl.textContent = health.llm_configured
-      ? "站长默认 API 已就绪"
-      : "站长未配 Key（将用免费汇编或下方自定义 API）";
+      ? "本站 API 已就绪"
+      : "本站暂未配置 Key（将用免费汇编或自定义 API）";
   }
 
   const box = document.getElementById("rv-saved-checklist");
   if (!rows.length) {
-    box.innerHTML = `<div class="text-stone-400 py-2">暂无收藏论文。可直接将上方「文献来源」切为 <b>按关键词实时检索 OpenAlex</b>，或先去「前沿论文检索」收藏论文。</div>`;
+    box.innerHTML = `<div class="text-stone-400 py-2">暂无收藏论文。可将上方「文献来源」切为 <b>由本站自动检索文献</b>，或先去「前沿论文检索」收藏论文。</div>`;
     return;
   }
   box.innerHTML = rows
@@ -866,16 +1024,35 @@ window.toggleVerify = async (id, val) => {
   await Promise.all([loadIntelligence(), loadOverview()]);
 };
 
+function detectPubRegion(hq) {
+  const s = (hq || "").toLowerCase();
+  if (s.includes("east asia") || s.includes("china") || s.includes("japan") || s.includes("korea")) return "EAST_ASIA";
+  if (s.includes("latin america") || s.includes("brazil") || s.includes("mexico") || s.includes("spain")) return "LATAM";
+  return "WEST";
+}
+
+const REGION_LABELS = { WEST: "欧美", EAST_ASIA: "东亚", LATAM: "拉美" };
+
 function renderPublishers() {
-  const list = state.pubSectorFilter ? state.publishers.filter((p) => p.sector === state.pubSectorFilter) : state.publishers;
+  let list = state.pubSectorFilter ? state.publishers.filter((p) => p.sector === state.pubSectorFilter) : state.publishers;
+  if (state.pubRegionFilter) {
+    list = list.filter((p) => detectPubRegion(p.hq_country) === state.pubRegionFilter);
+  }
+  if (!list.length) {
+    document.getElementById("publisher-grid").innerHTML = `<div class="lg:col-span-2 bg-white border border-[#e5e2dc] rounded p-10 text-center text-stone-400 text-sm">当前筛选条件下暂无出版商记录。</div>`;
+    return;
+  }
   document.getElementById("publisher-grid").innerHTML = list
     .map(
-      (p) => `
+      (p) => {
+        const reg = detectPubRegion(p.hq_country);
+        return `
       <div class="bg-white border border-[#e5e2dc] rounded p-5 flex flex-col">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <div class="flex items-center gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
               <span class="px-2 py-0.5 rounded tag-ssci font-medium">${esc(SECTOR_LABELS[p.sector] || p.sector)}</span>
+              <span class="px-2 py-0.5 rounded tag-muted text-[11px]">${REGION_LABELS[reg]}</span>
               <span class="text-stone-400">${esc(p.hq_country)} · ${esc(p.currency)} · 财年止 ${esc(p.fiscal_year_end)}</span>
             </div>
             <h3 class="font-editorial text-base font-bold text-[#1c1917] mt-1.5">${esc(p.name)} <span class="text-sm font-normal text-stone-500">${esc(p.name_zh)}</span></h3>
@@ -905,7 +1082,8 @@ function renderPublishers() {
           <span>母公司：${esc(p.parent_group)}</span>
           ${p.ir_url ? `<a href="${esc(p.ir_url)}" target="_blank" rel="noopener" class="text-[#bf462b] hover:underline">年报官网</a>` : ""}
         </div>
-      </div>`
+      </div>`;
+      }
     )
     .join("");
 }
@@ -1386,7 +1564,7 @@ function bindEvents() {
     const customKey = document.getElementById("rv-custom-key").value.trim();
 
     if (apiMode === "custom") {
-      if (!customKey) return showToast("请填入自定义 API Key，或切回「使用站长默认 API」", true);
+      if (!customKey) return showToast("请填入自定义 API Key，或切回「使用本站 API」", true);
       localStorage.setItem("gji_rv_url", customUrl);
       localStorage.setItem("gji_rv_model", customModel);
       localStorage.setItem("gji_rv_key", customKey);
@@ -1396,6 +1574,9 @@ function bindEvents() {
       source === "saved"
         ? Array.from(document.querySelectorAll(".rv-paper-cb:checked")).map((c) => c.value)
         : [];
+    if (source === "saved" && !paperIds.length) {
+      return showToast("当前未勾选收藏论文，请先收藏论文或将「文献来源」切为「由本站自动检索文献」", true);
+    }
     const autoQuery = source === "openalex" ? document.getElementById("rv-auto-query").value.trim() || topic : "";
 
     const btn = document.getElementById("btn-rv-generate");
@@ -1481,6 +1662,48 @@ function bindEvents() {
       renderPublishers();
     });
   });
+
+  const pubRegionSel = document.getElementById("pub-region-filter");
+  if (pubRegionSel) {
+    pubRegionSel.addEventListener("change", (e) => {
+      state.pubRegionFilter = e.target.value;
+      renderPublishers();
+    });
+  }
+
+  // User translation settings modal
+  const openTrBtn = document.getElementById("btn-open-translate-modal");
+  if (openTrBtn) openTrBtn.addEventListener("click", window.openTranslateModal);
+  const closeTrBtn = document.getElementById("btn-close-tr-modal");
+  if (closeTrBtn) closeTrBtn.addEventListener("click", closeTranslateModal);
+  const cancelTrBtn = document.getElementById("btn-cancel-tr");
+  if (cancelTrBtn) cancelTrBtn.addEventListener("click", closeTranslateModal);
+  document.querySelectorAll('input[name="user-tr-mode"]').forEach((r) => {
+    r.addEventListener("change", toggleUserTranslateFields);
+  });
+  const formUserTr = document.getElementById("form-user-translate");
+  if (formUserTr) {
+    formUserTr.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const mode = document.querySelector('input[name="user-tr-mode"]:checked')?.value || "site";
+      const baseUrl = document.getElementById("utr-base-url").value.trim();
+      const model = document.getElementById("utr-model").value.trim();
+      const apiKey = document.getElementById("utr-api-key").value.trim();
+      const dlEp = document.getElementById("utr-deepl-endpoint").value;
+      const dlKey = document.getElementById("utr-deepl-key").value.trim();
+      if (mode === "custom_llm" && !apiKey) return showToast("请填写自定义大模型 API Key", true);
+      if (mode === "custom_deepl" && !dlKey) return showToast("请填写 DeepL Auth Key", true);
+      localStorage.setItem("gji_tr_mode", mode);
+      localStorage.setItem("gji_tr_url", baseUrl || "https://api.deepseek.com/v1");
+      localStorage.setItem("gji_tr_model", model || "deepseek-chat");
+      localStorage.setItem("gji_tr_key", apiKey);
+      localStorage.setItem("gji_tr_deepl_ep", dlEp);
+      localStorage.setItem("gji_tr_deepl_key", dlKey);
+      updateTranslateLabels();
+      closeTranslateModal();
+      showToast(`翻译引擎已切换为：${getCurrentTranslateShortLabel()}`);
+    });
+  }
 
   document.getElementById("btn-quick-fetch").addEventListener("click", triggerFetch);
   const rssFetchNow = document.getElementById("btn-rss-fetch-now");
@@ -1570,7 +1793,8 @@ function bindEvents() {
     document.getElementById("form-intel").reset();
     document.getElementById("in-doc-id").value = "";
   };
-  document.getElementById("btn-open-add-modal").addEventListener("click", window.openIntelModal);
+  const addIntelBtn = document.getElementById("btn-open-add-modal");
+  if (addIntelBtn) addIntelBtn.addEventListener("click", window.openIntelModal);
   document.getElementById("btn-close-intel-modal").addEventListener("click", closeIntelModal);
   document.getElementById("btn-cancel-intel").addEventListener("click", closeIntelModal);
   document.getElementById("in-publisher").addEventListener("change", (e) => populateSegmentSelect(e.target.value));
@@ -1711,6 +1935,6 @@ function bindEvents() {
 // ---------- Init ----------
 (async function init() {
   bindEvents();
-  await Promise.all([loadAuthState(), loadOverview(), loadPublishers()]);
+  await Promise.all([loadAuthState(), loadSiteTranslateStatus(), loadOverview(), loadPublishers()]);
   setJournalMode("pub");
 })();

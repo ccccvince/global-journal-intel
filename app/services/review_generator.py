@@ -63,7 +63,7 @@ def _local_structured_review(topic: str, style: str, papers: List[Dict[str, Any]
         f"# 文献综述初稿：{topic}",
         "",
         f"> 生成模式：**本地结构化文献汇编（免费兜底模式）** | 覆盖文献：**{len(papers)} 篇**（{year_span}） | 涉及期刊：{', '.join(journals[:6]) or '多元学术出版源'}",
-        "> 提示：当前未检测到可用的大模型 API Key。你可以在上方选择「使用站长默认 API」（需在 `/admin` 配置）或勾选「自定义 API」填入 DeepSeek / Gemini / OpenAI 密钥，即可生成深度学术综述正文。",
+        "> 提示：当前未检测到可用的大模型 API Key。你可以在上方选择「使用本站 API」（在管理后台配置）或选择「使用自定义 API」填入 DeepSeek / Gemini / OpenAI 密钥，即可生成深度学术综述正文。",
         "",
         "## 一、 所选文献核心脉络清单",
         "",
@@ -150,7 +150,7 @@ async def generate_literature_review(
         api_key = cfg["api_key"]
         base_url = cfg["base_url"]
         model = cfg["model"]
-        source_label = f"站长默认 API ({model})"
+        source_label = f"本站 API ({model})"
 
     papers_used = [
         {

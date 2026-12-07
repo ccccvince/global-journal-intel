@@ -28,7 +28,12 @@ from .services.auth_service import (
 )
 from .services.email_service import get_email_config, is_email_configured, send_email
 from .services.openalex_client import search_journals, search_papers
-from .services.paper_analyzer import analyze_and_translate
+from .services.paper_analyzer import (
+    analyze_and_translate,
+    get_public_translate_status,
+    get_translate_config,
+    translate_simple_text,
+)
 from .services.pdf_processor import extract_pdf_pages
 from .services.review_generator import generate_literature_review
 from .services.rss_fetcher import run_rss_fetch
@@ -222,6 +227,32 @@ class PaperAnalyzeRequest(BaseModel):
     abstract: str = ""
     journal_name: str = ""
     force: bool = False
+    translate_mode: str = "site"  # site | builtin | custom_llm | custom_deepl
+    custom_base_url: str = ""
+    custom_model: str = ""
+    custom_api_key: str = ""
+    custom_deepl_key: str = ""
+    custom_deepl_endpoint: str = ""
+
+
+class TranslateTextRequest(BaseModel):
+    text: str
+    context: str = ""
+    translate_mode: str = "site"
+    custom_base_url: str = ""
+    custom_model: str = ""
+    custom_api_key: str = ""
+    custom_deepl_key: str = ""
+    custom_deepl_endpoint: str = ""
+
+
+class TranslateSettingsUpdate(BaseModel):
+    provider: str = "builtin"  # builtin | site_llm | custom_llm | deepl
+    base_url: str = "https://api.deepseek.com/v1"
+    model: str = "deepseek-chat"
+    api_key: str = ""
+    deepl_key: str = ""
+    deepl_endpoint: str = "https://api-free.deepl.com/v2/translate"
 
 
 class CuratedJournalCreate(BaseModel):
@@ -233,6 +264,8 @@ class CuratedJournalCreate(BaseModel):
     publisher: str = ""
     note: str = ""
     columns_info: str = ""
+    impact_factor: str = ""
+    h_index: int = 0
 
 
 class SendCodeRequest(BaseModel):
@@ -535,9 +568,83 @@ def health():
     return {
         "status": "ok",
         "auto_fetch_hours": int(os.getenv("AUTO_FETCH_HOURS", "12")),
-        "llm_configured": bool(os.getenv("LLM_API_KEY", "").strip()),
+        "llm_configured": bool(get_llm_config()["api_key"]),
+        "translate": get_public_translate_status(),
         "password_protected": bool(os.getenv("APP_PASSWORD", "").strip()),
     }
+
+
+@app.get("/api/translate/status")
+def api_translate_status():
+    return get_public_translate_status()
+
+
+@app.post("/api/translate/text")
+async def api_translate_text(payload: TranslateTextRequest):
+    if not payload.text.strip():
+        raise HTTPException(status_code=400, detail="待翻译内容不能为空")
+    return await translate_simple_text(
+        text=payload.text.strip(),
+        context=payload.context.strip(),
+        translate_mode=payload.translate_mode.strip(),
+        custom_base_url=payload.custom_base_url.strip(),
+        custom_model=payload.custom_model.strip(),
+        custom_api_key=payload.custom_api_key.strip(),
+        custom_deepl_key=payload.custom_deepl_key.strip(),
+        custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
+    )
+
+
+@app.get("/api/admin/settings/translate", dependencies=[Depends(require_admin)])
+def admin_get_translate_settings():
+    cfg = get_translate_config()
+    lcfg = get_llm_config()
+    def _mask(k: str) -> str:
+        return f"{k[:4]}...{k[-4:]}" if len(k) > 10 else ("****" if k else "")
+    return {
+        "provider": cfg["provider"],
+        "base_url": cfg["base_url"],
+        "model": cfg["model"],
+        "api_key_configured": bool(cfg["api_key"]),
+        "api_key_masked": _mask(cfg["api_key"]),
+        "deepl_configured": bool(cfg["deepl_key"]),
+        "deepl_key_masked": _mask(cfg["deepl_key"]),
+        "deepl_endpoint": cfg["deepl_endpoint"],
+        "site_llm_configured": bool(lcfg["api_key"]),
+        "site_llm_model": lcfg["model"],
+        "public_status": get_public_translate_status(),
+    }
+
+
+@app.post("/api/admin/settings/translate", dependencies=[Depends(require_admin)])
+def admin_save_translate_settings(payload: TranslateSettingsUpdate):
+    prov = payload.provider.strip().lower()
+    if prov not in ("builtin", "site_llm", "custom_llm", "deepl"):
+        raise HTTPException(status_code=400, detail="不支持的翻译引擎类型")
+    pairs = [
+        ("translate_provider", prov),
+        ("translate_base_url", payload.base_url.strip() or "https://api.deepseek.com/v1"),
+        ("translate_model", payload.model.strip() or "deepseek-chat"),
+        ("translate_deepl_endpoint", payload.deepl_endpoint.strip() or "https://api-free.deepl.com/v2/translate"),
+    ]
+    if payload.api_key.strip():
+        pairs.append(("translate_api_key", payload.api_key.strip()))
+    if payload.deepl_key.strip():
+        pairs.append(("translate_deepl_key", payload.deepl_key.strip()))
+    with get_db() as conn:
+        for k, v in pairs:
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (k, v),
+            )
+    return {"status": "saved", "public_status": get_public_translate_status()}
+
+
+@app.post("/api/admin/settings/translate/test", dependencies=[Depends(require_admin)])
+async def admin_test_translate():
+    sample = "Open access monographs and responsible research evaluation in the humanities and social sciences."
+    res = await translate_simple_text(text=sample, context="学术出版期刊主题测试", translate_mode="site")
+    return {"sample": sample, **res}
 
 
 @app.get("/api/overview")
@@ -1327,6 +1434,12 @@ async def api_analyze_paper(payload: PaperAnalyzeRequest):
         abstract=payload.abstract.strip(),
         journal_name=payload.journal_name.strip(),
         force=payload.force,
+        translate_mode=payload.translate_mode.strip(),
+        custom_base_url=payload.custom_base_url.strip(),
+        custom_model=payload.custom_model.strip(),
+        custom_api_key=payload.custom_api_key.strip(),
+        custom_deepl_key=payload.custom_deepl_key.strip(),
+        custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
     )
 
 
@@ -1335,7 +1448,7 @@ async def api_generate_review(payload: ReviewGenerateRequest):
     if not payload.topic.strip():
         raise HTTPException(status_code=400, detail="请输入文献综述主题或研究问题")
     if payload.api_mode.strip() == "custom" and not payload.custom_api_key.strip():
-        raise HTTPException(status_code=400, detail="使用自定义 API 时请填写个人 API Key，或切回站长默认 API")
+        raise HTTPException(status_code=400, detail="使用自定义 API 时请填写个人 API Key，或切回本站 API")
     return await generate_literature_review(
         topic=payload.topic.strip(),
         style=payload.style.strip(),

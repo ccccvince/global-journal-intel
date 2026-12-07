@@ -1,7 +1,7 @@
 import json
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 import httpx
 
 from ..database import get_db
@@ -35,6 +35,47 @@ METHOD_PATTERNS = [
 ]
 
 
+def get_translate_config() -> Dict[str, str]:
+    """Read admin-configured site translation engine settings from SQLite."""
+    keys = (
+        "translate_provider",
+        "translate_base_url",
+        "translate_model",
+        "translate_api_key",
+        "translate_deepl_key",
+        "translate_deepl_endpoint",
+    )
+    vals: Dict[str, str] = {}
+    with get_db() as conn:
+        for k in keys:
+            row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (k,)).fetchone()
+            vals[k] = (row["value"] or "").strip() if row else ""
+    return {
+        "provider": vals["translate_provider"] or "builtin",  # builtin | site_llm | custom_llm | deepl
+        "base_url": (vals["translate_base_url"] or "https://api.deepseek.com/v1").rstrip("/"),
+        "model": vals["translate_model"] or "deepseek-chat",
+        "api_key": vals["translate_api_key"],
+        "deepl_key": vals["translate_deepl_key"],
+        "deepl_endpoint": vals["translate_deepl_endpoint"] or "https://api-free.deepl.com/v2/translate",
+    }
+
+
+def get_public_translate_status() -> Dict[str, Any]:
+    """Return non-sensitive public description of site's default translation engine."""
+    tcfg = get_translate_config()
+    provider = tcfg["provider"]
+    if provider == "deepl" and tcfg["deepl_key"]:
+        return {"provider": "deepl", "label": "本站 DeepL 专业翻译", "api_configured": True}
+    if provider == "custom_llm" and tcfg["api_key"]:
+        return {"provider": "custom_llm", "label": f"本站翻译模型 ({tcfg['model']})", "api_configured": True}
+    if provider == "site_llm":
+        lcfg = get_llm_config()
+        if lcfg["api_key"]:
+            return {"provider": "site_llm", "label": f"本站大模型翻译 ({lcfg['model']})", "api_configured": True}
+    # Legacy auto-upgrade: if provider wasn't explicitly set to builtin and site LLM exists? Keep explicit!
+    return {"provider": "builtin", "label": "本站内置免费翻译", "api_configured": False}
+
+
 async def free_translate_zh(text: str) -> str:
     """Zero-cost EN->ZH translator with fast fallback (MyMemory + Google Translate)."""
     text = (text or "").strip()
@@ -63,7 +104,7 @@ async def free_translate_zh(text: str) -> str:
     except Exception:
         pass
 
-    # 2. Fallback: Google Translate public endpoint (ideal when deployed on GCP US VM)
+    # 2. Fallback: Google Translate public endpoint
     try:
         chunks = [text[i : i + 1200] for i in range(0, min(len(text), 3600), 1200)]
         translated_parts: List[str] = []
@@ -82,6 +123,139 @@ async def free_translate_zh(text: str) -> str:
         return ""
 
 
+async def _deepl_translate_zh(text: str, auth_key: str, endpoint: str) -> str:
+    text = (text or "").strip()
+    if not text:
+        return ""
+    ep = (endpoint or "https://api-free.deepl.com/v2/translate").strip()
+    async with httpx.AsyncClient(timeout=18.0) as client:
+        resp = await client.post(
+            ep,
+            headers={
+                "Authorization": f"DeepL-Auth-Key {auth_key.strip()}",
+                "Content-Type": "application/json",
+            },
+            json={"text": [text[:3800]], "target_lang": "ZH"},
+        )
+        resp.raise_for_status()
+        items = resp.json().get("translations") or []
+        return (items[0].get("text") or "").strip() if items else ""
+
+
+async def _llm_translate_text(text: str, base_url: str, model: str, api_key: str, context: str = "") -> str:
+    text = (text or "").strip()
+    if not text:
+        return ""
+    prompt = (
+        "你是学术出版与人文社科专业翻译专家。请将下面学术期刊/文献文本准确、凝练地翻译为规范学术中文，"
+        "仅输出中文译文正文，不要添加多余解释或引号。\n"
+        + (f"上下文说明：{context}\n" if context else "")
+        + f"原文：\n{text[:3000]}"
+    )
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        resp = await client.post(
+            f"{base_url.rstrip('/')}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key.strip()}", "Content-Type": "application/json"},
+            json={
+                "model": model.strip(),
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+            },
+        )
+        resp.raise_for_status()
+        return (resp.json()["choices"][0]["message"]["content"] or "").strip()
+
+
+def _resolve_engine(
+    translate_mode: str = "site",
+    custom_base_url: str = "",
+    custom_model: str = "",
+    custom_api_key: str = "",
+    custom_deepl_key: str = "",
+    custom_deepl_endpoint: str = "",
+) -> Tuple[str, Dict[str, str], str, bool]:
+    """
+    Returns (engine_type, params, human_label, allow_shared_cache).
+    engine_type in: 'builtin' | 'llm' | 'deepl'
+    """
+    mode = (translate_mode or "site").strip().lower()
+
+    if mode == "builtin":
+        return ("builtin", {}, "内置免费翻译", True)
+
+    if mode == "custom_llm" and custom_api_key.strip():
+        burl = (custom_base_url.strip() or "https://api.deepseek.com/v1").rstrip("/")
+        mdl = custom_model.strip() or "deepseek-chat"
+        return ("llm", {"base_url": burl, "model": mdl, "api_key": custom_api_key.strip()}, f"自定义模型 ({mdl})", False)
+
+    if mode == "custom_deepl" and custom_deepl_key.strip():
+        ep = custom_deepl_endpoint.strip() or "https://api-free.deepl.com/v2/translate"
+        return ("deepl", {"deepl_key": custom_deepl_key.strip(), "deepl_endpoint": ep}, "自定义 DeepL API", False)
+
+    # Default: site admin configuration
+    tcfg = get_translate_config()
+    prov = tcfg["provider"]
+    if prov == "deepl" and tcfg["deepl_key"]:
+        return ("deepl", {"deepl_key": tcfg["deepl_key"], "deepl_endpoint": tcfg["deepl_endpoint"]}, "本站 DeepL 专业翻译", True)
+    if prov == "custom_llm" and tcfg["api_key"]:
+        return ("llm", {"base_url": tcfg["base_url"], "model": tcfg["model"], "api_key": tcfg["api_key"]}, f"本站翻译模型 ({tcfg['model']})", True)
+    if prov == "site_llm":
+        lcfg = get_llm_config()
+        if lcfg["api_key"]:
+            return ("llm", {"base_url": lcfg["base_url"], "model": lcfg["model"], "api_key": lcfg["api_key"]}, f"本站大模型翻译 ({lcfg['model']})", True)
+
+    return ("builtin", {}, "本站内置免费翻译", True)
+
+
+async def translate_simple_text(
+    text: str,
+    context: str = "",
+    translate_mode: str = "site",
+    custom_base_url: str = "",
+    custom_model: str = "",
+    custom_api_key: str = "",
+    custom_deepl_key: str = "",
+    custom_deepl_endpoint: str = "",
+) -> Dict[str, Any]:
+    """Translate journal titles, topics, or arbitrary snippets using the selected engine."""
+    text = (text or "").strip()
+    if not text:
+        return {"translated": "", "engine_label": "无需翻译", "fallback_used": False}
+
+    engine_type, params, label, _ = _resolve_engine(
+        translate_mode=translate_mode,
+        custom_base_url=custom_base_url,
+        custom_model=custom_model,
+        custom_api_key=custom_api_key,
+        custom_deepl_key=custom_deepl_key,
+        custom_deepl_endpoint=custom_deepl_endpoint,
+    )
+
+    try:
+        if engine_type == "llm":
+            out = await _llm_translate_text(text, params["base_url"], params["model"], params["api_key"], context=context)
+            if out:
+                return {"translated": out, "engine_label": label, "fallback_used": False}
+        elif engine_type == "deepl":
+            out = await _deepl_translate_zh(text, params["deepl_key"], params["deepl_endpoint"])
+            if out:
+                return {"translated": out, "engine_label": label, "fallback_used": False}
+        else:
+            out = await free_translate_zh(text)
+            return {"translated": out or text, "engine_label": label, "fallback_used": False}
+    except Exception as exc:
+        fb = await free_translate_zh(text)
+        return {
+            "translated": fb or text,
+            "engine_label": f"{label} 异常，已自动回退内置免费翻译",
+            "fallback_used": True,
+            "error": str(exc),
+        }
+
+    fb = await free_translate_zh(text)
+    return {"translated": fb or text, "engine_label": "内置免费翻译", "fallback_used": True}
+
+
 def _split_sentences(text: str) -> List[str]:
     if not text:
         return []
@@ -89,14 +263,19 @@ def _split_sentences(text: str) -> List[str]:
     return [p.strip() for p in parts if len(p.strip()) > 12]
 
 
-async def _rule_based_extract(title: str, abstract: str, title_zh: str, abstract_zh: str) -> Dict[str, str]:
+async def _rule_based_extract(
+    title: str,
+    abstract: str,
+    title_zh: str,
+    abstract_zh: str,
+    translator_fn=None,
+) -> Dict[str, str]:
     combined_en = f"{title} {abstract}".lower()
     detected_methods = []
     for kw, label in METHOD_PATTERNS:
         if kw in combined_en and label not in detected_methods:
             detected_methods.append(label)
 
-    # Extract method sentence from abstract if present
     sents_en = _split_sentences(abstract)
     method_sents = [
         s for s in sents_en
@@ -104,7 +283,11 @@ async def _rule_based_extract(title: str, abstract: str, title_zh: str, abstract
     ]
     method_detail_zh = ""
     if method_sents:
-        method_detail_zh = await free_translate_zh(method_sents[0])
+        fn = translator_fn or free_translate_zh
+        try:
+            method_detail_zh = await fn(method_sents[0])
+        except Exception:
+            method_detail_zh = await free_translate_zh(method_sents[0])
 
     if detected_methods:
         methodology = "；".join(detected_methods[:3])
@@ -115,16 +298,11 @@ async def _rule_based_extract(title: str, abstract: str, title_zh: str, abstract
     else:
         methodology = "摘要未明确披露具体实证方法（偏理论评述、政策分析或观点论述，建议点击原文链接核实）。"
 
-    # Topic
     research_topic = title_zh or title
 
-    # Main content
     if abstract_zh:
         zh_sents = _split_sentences(abstract_zh)
-        if len(zh_sents) >= 2:
-            main_content = " ".join(zh_sents[:3])
-        else:
-            main_content = abstract_zh
+        main_content = " ".join(zh_sents[:3]) if len(zh_sents) >= 2 else abstract_zh
     elif abstract:
         main_content = abstract[:360]
     else:
@@ -143,20 +321,39 @@ async def analyze_and_translate(
     abstract: str = "",
     journal_name: str = "",
     force: bool = False,
+    translate_mode: str = "site",
+    custom_base_url: str = "",
+    custom_model: str = "",
+    custom_api_key: str = "",
+    custom_deepl_key: str = "",
+    custom_deepl_endpoint: str = "",
 ) -> Dict[str, Any]:
-    if not force and item_key:
-        with get_db() as conn:
-            row = conn.execute("SELECT * FROM analysis_cache WHERE item_key = ?", (item_key,)).fetchone()
-            if row and (row["title_zh"] or row["research_topic"]):
-                return dict(row)
+    engine_type, params, engine_label, allow_shared_cache = _resolve_engine(
+        translate_mode=translate_mode,
+        custom_base_url=custom_base_url,
+        custom_model=custom_model,
+        custom_api_key=custom_api_key,
+        custom_deepl_key=custom_deepl_key,
+        custom_deepl_endpoint=custom_deepl_endpoint,
+    )
 
-    cfg = get_llm_config()
+    engine_sig = f"{engine_type}:{params.get('model', '')}" if engine_type == "llm" else engine_type
+    cache_key = f"{item_key}::{engine_sig}" if item_key else ""
+
+    if not force and allow_shared_cache and cache_key:
+        with get_db() as conn:
+            row = conn.execute("SELECT * FROM analysis_cache WHERE item_key = ?", (cache_key,)).fetchone()
+            if row and (row["title_zh"] or row["research_topic"]):
+                d = dict(row)
+                d["engine_label"] = engine_label
+                return d
+
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     result: Dict[str, str] = {}
-    engine_mode = "free_rule"
+    final_label = engine_label
 
-    # 1. Try LLM if API key is configured
-    if cfg["api_key"]:
+    # 1. LLM full academic translation + structured extraction
+    if engine_type == "llm":
         prompt = (
             "你是学术出版与科研评价领域资深学者。请阅读下面论文/资讯的标题与摘要，输出严格 JSON（不要 markdown 代码块）：\n"
             '{"title_zh":"准确流畅的学术中文标题",'
@@ -167,12 +364,12 @@ async def analyze_and_translate(
             f"来源期刊/媒体：{journal_name}\n标题：{title}\n摘要：{abstract[:2400]}"
         )
         try:
-            async with httpx.AsyncClient(timeout=25.0) as client:
+            async with httpx.AsyncClient(timeout=28.0) as client:
                 resp = await client.post(
-                    f"{cfg['base_url']}/chat/completions",
-                    headers={"Authorization": f"Bearer {cfg['api_key']}", "Content-Type": "application/json"},
+                    f"{params['base_url']}/chat/completions",
+                    headers={"Authorization": f"Bearer {params['api_key']}", "Content-Type": "application/json"},
                     json={
-                        "model": cfg["model"],
+                        "model": params["model"],
                         "messages": [{"role": "user", "content": prompt}],
                         "temperature": 0.2,
                     },
@@ -189,11 +386,31 @@ async def analyze_and_translate(
                         "main_content": str(parsed.get("main_content") or ""),
                         "methodology": str(parsed.get("methodology") or ""),
                     }
-                    engine_mode = f"llm:{cfg['model']}"
         except Exception:
             result = {}
+            final_label = f"{engine_label} 异常，已自动回退内置免费翻译"
 
-    # 2. Zero-cost fallback (free translation + academic rule extractor)
+    # 2. DeepL translation + academic rule extraction
+    if not result and engine_type == "deepl":
+        try:
+            async def _dl(t: str) -> str:
+                return await _deepl_translate_zh(t, params["deepl_key"], params["deepl_endpoint"])
+
+            title_zh = await _dl(title) or title
+            abstract_zh = await _dl(abstract) if abstract else ""
+            extracted = await _rule_based_extract(title, abstract, title_zh, abstract_zh, translator_fn=_dl)
+            result = {
+                "title_zh": title_zh,
+                "abstract_zh": abstract_zh,
+                "research_topic": extracted["research_topic"],
+                "main_content": extracted["main_content"],
+                "methodology": extracted["methodology"],
+            }
+        except Exception:
+            result = {}
+            final_label = f"{engine_label} 异常，已自动回退内置免费翻译"
+
+    # 3. Zero-cost built-in fallback (MyMemory / Google + academic rule extractor)
     if not result:
         title_zh = await free_translate_zh(title) or title
         abstract_zh = await free_translate_zh(abstract) if abstract else ""
@@ -205,16 +422,16 @@ async def analyze_and_translate(
             "main_content": extracted["main_content"],
             "methodology": extracted["methodology"],
         }
-        engine_mode = "free_translate_rule"
 
     record = {
-        "item_key": item_key or title[:64],
+        "item_key": cache_key or title[:64],
         **result,
-        "engine_mode": engine_mode,
+        "engine_mode": engine_sig,
+        "engine_label": final_label,
         "updated_at": now,
     }
 
-    if item_key:
+    if allow_shared_cache and cache_key:
         with get_db() as conn:
             conn.execute(
                 """

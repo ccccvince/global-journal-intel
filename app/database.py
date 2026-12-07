@@ -216,7 +216,9 @@ def init_db() -> None:
                 discipline TEXT NOT NULL, -- PUBLISHING, COMM, LIS, POLICY_ED, HSS
                 publisher TEXT DEFAULT '',
                 note TEXT DEFAULT '',
-                columns_info TEXT DEFAULT ''
+                columns_info TEXT DEFAULT '',
+                impact_factor TEXT DEFAULT '',
+                h_index INTEGER DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS users (
@@ -245,3 +247,7 @@ def init_db() -> None:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(curated_journals)").fetchall()]
         if "columns_info" not in cols:
             conn.execute("ALTER TABLE curated_journals ADD COLUMN columns_info TEXT DEFAULT ''")
+        if "impact_factor" not in cols:
+            conn.execute("ALTER TABLE curated_journals ADD COLUMN impact_factor TEXT DEFAULT ''")
+        if "h_index" not in cols:
+            conn.execute("ALTER TABLE curated_journals ADD COLUMN h_index INTEGER DEFAULT 0")
