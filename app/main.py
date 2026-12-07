@@ -400,6 +400,19 @@ def admin_page():
     return FileResponse(STATIC_DIR / "admin.html", headers={"Cache-Control": "no-store, must-revalidate"})
 
 
+@app.get("/{verify_file}.txt", include_in_schema=False)
+def root_txt_verification(verify_file: str):
+    if ".." in verify_file or not re.fullmatch(r"[A-Za-z0-9._-]+", verify_file):
+        raise HTTPException(status_code=404, detail="Not Found")
+    target = STATIC_DIR / f"{verify_file}.txt"
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+    return PlainTextResponse(
+        content=target.read_text(encoding="utf-8").strip(),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 # ---------- Frontend User Auth (Email Verification + Password) ----------
 
 @app.get("/api/auth/me")
