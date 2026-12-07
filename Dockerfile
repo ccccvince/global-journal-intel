@@ -1,10 +1,13 @@
 FROM python:3.12-slim
 
+ARG GIT_SHA=dev
+
 WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    GPI_DATA_DIR=/app/data
+    GPI_DATA_DIR=/app/data \
+    GPI_GIT_SHA=${GIT_SHA}
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

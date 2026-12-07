@@ -1,21 +1,20 @@
 services:
   publisher-blue:
-    image: global-journal-intel:latest
-    build: .
+    image: global-journal-intel:${BLUE_IMAGE_TAG:-latest}
     container_name: global_publisher_blue
     restart: unless-stopped
     expose:
       - "8000"
     env_file:
       - .env
+    environment:
+      - GPI_SLOT=publisher-blue
     volumes:
-      - ./app:/app/app
       - ./data:/app/data
     mem_limit: 420m
 
   publisher-green:
-    image: global-journal-intel:latest
-    build: .
+    image: global-journal-intel:${GREEN_IMAGE_TAG:-latest}
     container_name: global_publisher_green
     profiles: ["green"]
     restart: unless-stopped
@@ -23,8 +22,9 @@ services:
       - "8000"
     env_file:
       - .env
+    environment:
+      - GPI_SLOT=publisher-green
     volumes:
-      - ./app:/app/app
       - ./data:/app/data
     mem_limit: 420m
 

@@ -95,6 +95,51 @@ def get_current_user(request: Request) -> Optional[Dict[str, Any]]:
     return dict(row)
 
 
+def _is_active_slot() -> bool:
+    """In blue-green mode, only the active Nginx upstream slot should run scheduled jobs."""
+    slot = (os.getenv("GPI_SLOT") or "").strip()
+    if not slot:
+        return True
+    upstream_file = DB_PATH.parent / "router" / "active_upstream.inc"
+    if not upstream_file.is_file():
+        return True
+    try:
+        return slot in upstream_file.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return True
+
+
+async def _scheduled_rss_fetch() -> None:
+    """Single-active guarded RSS fetch: checks active slot + cross-container POSIX flock."""
+    if not _is_active_slot():
+        return
+    lock_path = DB_PATH.parent / "rss_fetch.lock"
+    lock_fh = None
+    try:
+        lock_fh = open(lock_path, "w", encoding="utf-8")
+        try:
+            import fcntl
+
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:
+            pass
+        except BlockingIOError:
+            return
+        await run_rss_fetch(trigger_type="SCHEDULED")
+    finally:
+        if lock_fh is not None:
+            try:
+                import fcntl
+
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+            try:
+                lock_fh.close()
+            except Exception:
+                pass
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     ensure_dirs()
@@ -104,12 +149,13 @@ async def lifespan(_: FastAPI):
     hours = int(os.getenv("AUTO_FETCH_HOURS", "24"))
     if hours > 0:
         scheduler.add_job(
-            run_rss_fetch,
+            _scheduled_rss_fetch,
             "interval",
             hours=hours,
-            kwargs={"trigger_type": "SCHEDULED"},
             id="auto_rss_fetch",
             replace_existing=True,
+            max_instances=1,
+            coalesce=True,
         )
         scheduler.start()
     try:
@@ -1016,6 +1062,8 @@ async def admin_test_email(payload: EmailTestRequest):
 def health():
     return {
         "status": "ok",
+        "slot": os.getenv("GPI_SLOT", "standalone"),
+        "git_sha": os.getenv("GPI_GIT_SHA", "dev"),
         "auto_fetch_hours": int(os.getenv("AUTO_FETCH_HOURS", "12")),
         "llm_configured": bool(get_llm_config()["api_key"]),
         "translate": get_public_translate_status(),
