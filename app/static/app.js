@@ -32,7 +32,7 @@ const state = {
 function showToast(msg, isError = false) {
   const el = document.getElementById("toast");
   el.textContent = msg;
-  el.className = `fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg text-white text-sm shadow-xl max-w-md ${
+  el.className = `fixed bottom-20 lg:bottom-5 left-4 right-4 lg:left-auto lg:right-5 z-50 px-4 py-3 rounded-lg text-white text-sm shadow-xl lg:max-w-md text-center lg:text-left ${
     isError ? "bg-rose-600" : "bg-slate-900"
   }`;
   setTimeout(() => el.classList.add("hidden"), 3500);
@@ -70,13 +70,32 @@ function renderSimpleMarkdown(md) {
   return html;
 }
 
-// ---------- Tabs ----------
+// ---------- Mobile Drawer & Tabs ----------
+function openMobileMenu() {
+  const sidebar = document.getElementById("app-sidebar");
+  const backdrop = document.getElementById("mobile-sidebar-backdrop");
+  if (sidebar) sidebar.classList.remove("-translate-x-full");
+  if (backdrop) backdrop.classList.remove("hidden");
+}
+
+function closeMobileMenu() {
+  const sidebar = document.getElementById("app-sidebar");
+  const backdrop = document.getElementById("mobile-sidebar-backdrop");
+  if (sidebar) sidebar.classList.add("-translate-x-full");
+  if (backdrop) backdrop.classList.add("hidden");
+}
+
 function switchTab(tabName) {
+  closeMobileMenu();
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.add("hidden"));
   document.getElementById(`tab-${tabName}`).classList.remove("hidden");
   document.querySelectorAll(".nav-btn").forEach((b) => {
     b.classList.toggle("nav-active", b.dataset.tab === tabName);
   });
+  document.querySelectorAll(".mob-nav-btn").forEach((b) => {
+    b.classList.toggle("mob-tab-active", b.dataset.mobTab === tabName);
+  });
+  window.scrollTo({ top: 0, behavior: "instant" });
 
   if (tabName === "journals") {
     setJournalMode(state.journalMode);
@@ -237,7 +256,7 @@ function renderJournalCards(journals, isSavedView = false) {
               </div>
             </div>
 
-            <div class="grid grid-cols-4 gap-2 mt-3.5 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-center">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3.5 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-center">
               <div>
                 <div class="text-[10px] text-slate-400">h-index</div>
                 <div class="text-sm font-bold text-slate-800">${j.h_index || 0}</div>
@@ -372,7 +391,7 @@ function renderPaperList(papers, isSavedView = false) {
               ${p.publisher_name ? `<span class="text-slate-400">· ${esc(p.publisher_name)}</span>` : ""}
               <span class="text-slate-400">${esc(p.publication_date || p.publication_year || "")}</span>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span class="px-2 py-0.5 rounded bg-sky-50 text-sky-700 font-semibold">被引 ${p.cited_by_count || 0}</span>
               <button onclick="analyzePaperCard('${esc(p.id)}', 'translate')" class="px-2 py-1 rounded border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-700 font-medium">🌐 中文翻译</button>
               <button onclick="analyzePaperCard('${esc(p.id)}', 'struct')" class="px-2 py-1 rounded border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium">🔬 主题/内容/方法</button>
@@ -1113,10 +1132,11 @@ async function triggerFetch() {
 }
 
 // ---------- AI Analyst Drawer ----------
-function openAiDrawer() {
+window.openAiDrawer = function openAiDrawer() {
+  closeMobileMenu();
   document.getElementById("ai-drawer-backdrop").classList.remove("hidden");
   document.getElementById("ai-drawer").classList.remove("translate-x-full");
-}
+};
 
 function closeAiDrawer() {
   document.getElementById("ai-drawer-backdrop").classList.add("hidden");
@@ -1188,13 +1208,24 @@ async function loadAuthState() {
     const res = await api("/api/auth/me");
     state.currentUser = res.user;
     const slot = document.getElementById("user-auth-slot");
+    const mobSlot = document.getElementById("mobile-auth-slot");
     if (res.user) {
+      const display = esc(res.user.nickname || res.user.email);
       slot.innerHTML = `
-        <span class="px-3 py-1.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-semibold">${esc(res.user.nickname || res.user.email)}</span>
+        <span class="px-3 py-1.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-semibold">${display}</span>
         <button onclick="logoutUser()" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600">退出</button>
       `;
+      if (mobSlot) {
+        mobSlot.innerHTML = `
+          <span class="px-2 py-1 rounded bg-white/15 text-[11px] text-white max-w-[84px] truncate">${display}</span>
+          <button onclick="logoutUser()" class="ml-1 px-2 py-1 rounded bg-rose-500/80 text-[11px] text-white">退</button>
+        `;
+      }
     } else {
       slot.innerHTML = `<button onclick="openAuthModal()" class="px-3.5 py-2 text-sm rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold transition">登录 / 注册</button>`;
+      if (mobSlot) {
+        mobSlot.innerHTML = `<button onclick="openAuthModal()" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-medium text-white">登录</button>`;
+      }
     }
     const tip = document.getElementById("auth-email-tip");
     if (tip) {
@@ -1238,6 +1269,19 @@ window.logoutUser = async () => {
 
 // ---------- Events ----------
 function bindEvents() {
+  const openMobBtn = document.getElementById("btn-open-mobile-menu");
+  const closeMobBtn = document.getElementById("btn-close-mobile-menu");
+  const mobBackdrop = document.getElementById("mobile-sidebar-backdrop");
+  const mobMoreBtn = document.getElementById("btn-mob-more");
+  if (openMobBtn) openMobBtn.addEventListener("click", openMobileMenu);
+  if (closeMobBtn) closeMobBtn.addEventListener("click", closeMobileMenu);
+  if (mobBackdrop) mobBackdrop.addEventListener("click", closeMobileMenu);
+  if (mobMoreBtn) mobMoreBtn.addEventListener("click", openMobileMenu);
+
+  document.querySelectorAll(".mob-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.mobTab));
+  });
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
