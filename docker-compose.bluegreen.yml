@@ -1,6 +1,6 @@
 services:
   publisher-blue:
-    image: global-journal-intel:${BLUE_IMAGE_TAG:-latest}
+    image: ${BLUE_IMAGE:-global-journal-intel:latest}
     container_name: global_publisher_blue
     restart: unless-stopped
     expose:
@@ -14,7 +14,7 @@ services:
     mem_limit: 420m
 
   publisher-green:
-    image: global-journal-intel:${GREEN_IMAGE_TAG:-latest}
+    image: ${GREEN_IMAGE:-global-journal-intel:latest}
     container_name: global_publisher_green
     profiles: ["green"]
     restart: unless-stopped
