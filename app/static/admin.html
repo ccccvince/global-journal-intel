@@ -3,141 +3,139 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f172a" />
+  <meta name="theme-color" content="#1e1e1e" />
   <title>管理后台 · 全球期刊情报库</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    html, body { overflow-x: hidden; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .font-editorial { font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif; }
   </style>
 </head>
-<body class="bg-slate-100 text-slate-800 min-h-screen">
+<body class="min-h-screen">
 
-  <!-- Toast -->
-  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg bg-slate-900 text-white text-sm shadow-xl max-w-md"></div>
+  <div id="toast" class="hidden fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 px-4 py-3 rounded bg-[#1e1e1e] text-white text-sm shadow-lg sm:max-w-md text-center sm:text-left"></div>
 
   <!-- Admin Login View -->
-  <div id="login-view" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
-    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-8">
-      <div class="text-xs font-semibold uppercase tracking-widest text-indigo-600">Admin Console</div>
-      <h1 class="text-2xl font-bold text-slate-900 mt-1">全球期刊情报库 · 管理后台</h1>
-      <p class="text-xs text-slate-500 mt-1.5">请输入你在服务器部署时设置的管理员密码（即 <code class="bg-slate-100 px-1 rounded">APP_PASSWORD</code>）。</p>
+  <div id="login-view" class="min-h-screen flex items-center justify-center p-4 bg-[#f8f7f4]">
+    <div class="bg-white rounded-lg border border-[#e5e2dc] shadow-sm w-full max-w-md p-8">
+      <div class="text-xs font-semibold tracking-[0.14em] text-[#bf462b] uppercase">全球期刊情报库</div>
+      <h1 class="font-editorial text-2xl font-bold text-[#1c1917] mt-1.5">后台管理系统</h1>
+      <p class="text-xs text-stone-500 mt-1.5">请输入服务器部署时设置的管理员密码（<code class="bg-stone-100 px-1 rounded">APP_PASSWORD</code>）。</p>
 
       <form id="form-admin-login" class="mt-6 space-y-4">
         <div>
-          <label class="block text-xs font-medium text-slate-600 mb-1">管理员密码</label>
-          <input id="admin-password" type="password" required placeholder="输入管理员密码" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <label class="block text-xs font-medium text-stone-600 mb-1">管理员密码</label>
+          <input id="admin-password" type="password" required placeholder="输入管理员密码" class="w-full px-3.5 py-2.5 text-sm border border-stone-300 rounded focus:outline-none focus:border-[#1c1917]" />
         </div>
-        <button type="submit" class="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition">
-          登录管理后台
+        <button type="submit" class="w-full py-2.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-semibold text-sm transition">
+          登录后台
         </button>
       </form>
 
-      <div class="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
-        <a href="/" class="text-indigo-600 hover:underline">← 返回前台首页</a>
-        <span>独立会话安全保护</span>
+      <div class="mt-5 pt-4 border-t border-stone-200 flex items-center justify-between text-xs text-stone-500">
+        <a href="/" class="text-[#bf462b] hover:underline">返回前台首页</a>
+        <span>独立会话安全验证</span>
       </div>
     </div>
   </div>
 
   <!-- Admin Dashboard View -->
   <div id="dashboard-view" class="hidden min-h-screen flex flex-col">
-    <header class="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+    <header class="bg-[#1e1e1e] text-white px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-stone-800">
       <div class="flex items-center gap-3">
-        <span class="px-2.5 py-1 rounded bg-indigo-500 text-xs font-bold">ADMIN</span>
+        <span class="px-2 py-0.5 rounded bg-[#bf462b] text-[11px] font-semibold">管理后台</span>
         <div>
-          <h1 class="text-base font-bold">全球期刊情报库 · 后台管理中心</h1>
-          <div class="text-[11px] text-slate-400">邮箱 API · 注册用户 · AI 模型 · 自动更新信源</div>
+          <h1 class="font-editorial text-base font-bold">全球期刊情报库 · 后台配置中心</h1>
+          <div class="text-[11px] text-stone-400">发信邮箱 API · 注册用户 · 模型接口 · 自动更新信源</div>
         </div>
       </div>
       <div class="flex items-center gap-3 text-xs">
-        <a href="/" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white">访问前台 ↗</a>
-        <button id="btn-admin-logout" class="px-3 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white">退出后台</button>
+        <a href="/" class="px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 text-stone-100">访问前台</a>
+        <button id="btn-admin-logout" class="px-3 py-1.5 rounded border border-stone-600 hover:bg-stone-800 text-stone-200">退出登录</button>
       </div>
     </header>
 
     <main class="max-w-6xl w-full mx-auto p-3.5 sm:p-6 space-y-5 sm:space-y-6">
 
       <!-- 1. Email API Configuration -->
-      <section class="bg-white rounded-xl border border-slate-200 p-4 sm:p-6 shadow-sm">
+      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
-            <h2 class="text-base font-bold text-slate-900">📧 前台邮箱注册 API 配置（支持 Resend / 通用 SMTP）</h2>
-            <p class="text-xs text-slate-500 mt-0.5">配置完成后，前台用户点击「登录 / 注册」即可收到 6 位邮箱验证码。推荐使用 <strong>Resend</strong>（免费 3,000 封/月，完美适配自定义域名）。</p>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">前台邮箱注册发信接口配置</h2>
+            <p class="text-xs text-stone-500 mt-0.5">支持 Resend HTTP API 与通用 SMTP（如 Brevo / QQ / 网易 / Gmail），配置完成后前台即可发送 6 位邮箱验证码。</p>
           </div>
-          <span id="email-status-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">待配置</span>
+          <span id="email-status-badge" class="px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800">待配置</span>
         </div>
 
         <form id="form-email-cfg" class="space-y-4 text-sm">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label class="block text-xs text-slate-600 mb-1">发信通道</label>
-              <select id="em-provider" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                <option value="resend">Resend API（推荐，免 SMTP 端口限制）</option>
-                <option value="smtp">通用 SMTP（QQ / 163 / Gmail / Outlook）</option>
+              <label class="block text-xs text-stone-600 mb-1">发信通道</label>
+              <select id="em-provider" class="w-full px-3 py-2 border border-stone-300 rounded bg-white">
+                <option value="resend">Resend API</option>
+                <option value="smtp">通用 SMTP（Brevo / QQ / 163 / Gmail）</option>
               </select>
             </div>
             <div>
-              <label class="block text-xs text-slate-600 mb-1">发件人邮箱（From）</label>
-              <input id="em-from" type="email" placeholder="noreply@qikanpublishing.bond" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              <label class="block text-xs text-stone-600 mb-1">发件人邮箱（From）</label>
+              <input id="em-from" type="email" placeholder="noreply@qikanpublishing.bond" class="w-full px-3 py-2 border border-stone-300 rounded" />
             </div>
             <div>
-              <label class="block text-xs text-slate-600 mb-1">发件人显示名称</label>
-              <input id="em-from-name" type="text" value="全球期刊情报库" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              <label class="block text-xs text-stone-600 mb-1">发件人显示名称</label>
+              <input id="em-from-name" type="text" value="全球期刊情报库" class="w-full px-3 py-2 border border-stone-300 rounded" />
             </div>
           </div>
 
-          <!-- Resend fields -->
-          <div id="resend-fields" class="p-4 rounded-lg bg-indigo-50/50 border border-indigo-100 space-y-2">
-            <label class="block text-xs font-medium text-indigo-900">Resend API Key（以 <code>re_</code> 开头，留空则保留现有密钥）</label>
-            <input id="em-resend-key" type="password" placeholder="re_xxxxxxxxxxxxxxxxx" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white" />
-            <div id="em-resend-mask" class="text-[11px] text-slate-500"></div>
+          <div id="resend-fields" class="p-4 rounded bg-[#f8f7f4] border border-stone-200 space-y-2">
+            <label class="block text-xs font-medium text-stone-700">Resend API Key（留空则保留现有密钥）</label>
+            <input id="em-resend-key" type="password" placeholder="re_xxxxxxxxxxxxxxxxx" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
+            <div id="em-resend-mask" class="text-[11px] text-stone-500"></div>
           </div>
 
-          <!-- SMTP fields -->
-          <div id="smtp-fields" class="hidden p-4 rounded-lg bg-slate-50 border border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div id="smtp-fields" class="hidden p-4 rounded bg-[#f8f7f4] border border-stone-200 grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
-              <label class="block text-xs text-slate-600 mb-1">SMTP 服务器</label>
-              <input id="em-smtp-host" type="text" placeholder="smtp.qq.com" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white" />
+              <label class="block text-xs text-stone-600 mb-1">SMTP 服务器</label>
+              <input id="em-smtp-host" type="text" placeholder="smtp-relay.brevo.com" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
             </div>
             <div>
-              <label class="block text-xs text-slate-600 mb-1">端口（465 SSL / 587 TLS）</label>
-              <input id="em-smtp-port" type="text" value="465" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white" />
+              <label class="block text-xs text-stone-600 mb-1">端口（587 TLS / 465 SSL）</label>
+              <input id="em-smtp-port" type="text" value="587" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
             </div>
             <div>
-              <label class="block text-xs text-slate-600 mb-1">SMTP 账号</label>
-              <input id="em-smtp-user" type="text" placeholder="your@qq.com" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white" />
+              <label class="block text-xs text-stone-600 mb-1">SMTP 登录账号</label>
+              <input id="em-smtp-user" type="text" placeholder="login@smtp-brevo.com" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
             </div>
             <div>
-              <label class="block text-xs text-slate-600 mb-1">授权码 / 密码</label>
-              <input id="em-smtp-pass" type="password" placeholder="留空则保留现有密码" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white" />
+              <label class="block text-xs text-stone-600 mb-1">授权码 / SMTP Key</label>
+              <input id="em-smtp-pass" type="password" placeholder="留空则保留现有密码" class="w-full px-3 py-2 border border-stone-300 rounded bg-white" />
             </div>
           </div>
 
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <input id="em-test-to" type="email" placeholder="输入你的接收邮箱测试发信..." class="px-3 py-2 text-xs border border-slate-300 rounded-lg w-full sm:w-60" />
-              <button type="button" id="btn-test-email" class="px-3.5 py-2 text-xs rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium">
+              <input id="em-test-to" type="email" placeholder="输入接收邮箱测试发信..." class="px-3 py-2 text-xs border border-stone-300 rounded w-full sm:w-60" />
+              <button type="button" id="btn-test-email" class="px-3.5 py-2 text-xs rounded border border-stone-300 bg-white hover:border-[#bf462b] hover:text-[#bf462b] font-medium">
                 发送测试邮件
               </button>
             </div>
-            <button type="submit" class="w-full sm:w-auto px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium text-sm">
-              保存邮箱 API 配置
+            <button type="submit" class="w-full sm:w-auto px-5 py-2 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium text-sm">
+              保存邮箱配置
             </button>
           </div>
         </form>
       </section>
 
       <!-- 2. Registered Users -->
-      <section class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
         <div class="flex items-center justify-between mb-4">
-          <h2 class="text-base font-bold text-slate-900">👥 前台注册用户管理</h2>
-          <button onclick="loadUsers()" class="text-xs text-indigo-600 hover:underline">刷新列表</button>
+          <h2 class="font-editorial text-base font-bold text-[#1c1917]">前台注册用户列表</h2>
+          <button onclick="loadUsers()" class="text-xs text-[#bf462b] hover:underline">刷新列表</button>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-sm border-collapse">
             <thead>
-              <tr class="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <tr class="bg-[#f8f7f4] border-b border-stone-200 text-xs text-stone-600">
                 <th class="text-left py-2.5 px-3">ID</th>
                 <th class="text-left py-2.5 px-3">注册邮箱</th>
                 <th class="text-left py-2.5 px-3">昵称</th>
@@ -152,41 +150,41 @@
         </div>
       </section>
 
-      <!-- 3. AI Model Config -->
-      <section class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-        <h2 class="text-base font-bold text-slate-900 mb-1">🤖 AI 大模型 API 配置（全局生效，前台不可见密钥）</h2>
-        <p class="text-xs text-slate-500 mb-3">配置后将自动赋能前台「AI 智能研判」「论文中文精译与主题/方法拆解」以及每日 RSS 抓取摘要。</p>
-        <div class="flex gap-2 mb-3">
-          <button type="button" onclick="fillPreset('deepseek')" class="px-2.5 py-1 rounded border border-slate-300 text-xs hover:bg-slate-50">预设：DeepSeek</button>
-          <button type="button" onclick="fillPreset('gemini')" class="px-2.5 py-1 rounded border border-slate-300 text-xs hover:bg-slate-50">预设：Gemini (OpenAI兼容)</button>
-          <button type="button" onclick="fillPreset('openai')" class="px-2.5 py-1 rounded border border-slate-300 text-xs hover:bg-slate-50">预设：OpenAI</button>
+      <!-- 3. Model Config -->
+      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
+        <h2 class="font-editorial text-base font-bold text-[#1c1917] mb-1">语言模型接口配置（用于文献精译与综合研判）</h2>
+        <p class="text-xs text-stone-500 mb-3">密钥仅存于后台数据库，前台用户不可见。未配置时系统自动使用免费译文与规则拆解模式。</p>
+        <div class="flex flex-wrap gap-2 mb-3">
+          <button type="button" onclick="fillPreset('deepseek')" class="px-2.5 py-1 rounded border border-stone-300 text-xs hover:border-[#1c1917]">预设：DeepSeek</button>
+          <button type="button" onclick="fillPreset('gemini')" class="px-2.5 py-1 rounded border border-stone-300 text-xs hover:border-[#1c1917]">预设：Gemini</button>
+          <button type="button" onclick="fillPreset('openai')" class="px-2.5 py-1 rounded border border-stone-300 text-xs hover:border-[#1c1917]">预设：OpenAI</button>
         </div>
         <form id="form-llm-cfg" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end text-sm">
           <div>
-            <label class="block text-xs text-slate-600 mb-1">Base URL</label>
-            <input id="llm-url" type="url" required class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+            <label class="block text-xs text-stone-600 mb-1">Base URL</label>
+            <input id="llm-url" type="url" required class="w-full px-3 py-2 border border-stone-300 rounded" />
           </div>
           <div>
-            <label class="block text-xs text-slate-600 mb-1">模型名称</label>
-            <input id="llm-model" type="text" required class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+            <label class="block text-xs text-stone-600 mb-1">模型名称</label>
+            <input id="llm-model" type="text" required class="w-full px-3 py-2 border border-stone-300 rounded" />
           </div>
           <div>
-            <label class="block text-xs text-slate-600 mb-1">API Key</label>
-            <input id="llm-key" type="password" placeholder="sk-..." class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+            <label class="block text-xs text-stone-600 mb-1">API Key</label>
+            <input id="llm-key" type="password" placeholder="sk-..." class="w-full px-3 py-2 border border-stone-300 rounded" />
           </div>
-          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium">保存 AI 配置</button>
+          <button type="submit" class="px-4 py-2 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">保存配置</button>
         </form>
-        <div id="llm-mask" class="text-[11px] text-slate-400 mt-2"></div>
+        <div id="llm-mask" class="text-[11px] text-stone-400 mt-2"></div>
       </section>
 
       <!-- 4. RSS Control -->
-      <section class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
-            <h2 class="text-base font-bold text-slate-900">🔄 自动抓取信源与日志（每 24 小时自动更新）</h2>
-            <p class="text-xs text-slate-500">管理国际出版商与科研评价 RSS 源，或手动触发一次全量更新。</p>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">每日自动抓取日志（每 24 小时同步）</h2>
+            <p class="text-xs text-stone-500">追踪国际出版商与科研评价信源的最新抓取结果。</p>
           </div>
-          <button id="btn-admin-fetch" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium">立即执行全量抓取</button>
+          <button id="btn-admin-fetch" class="px-4 py-2 rounded bg-[#1c1917] hover:bg-stone-800 text-white text-xs font-medium">立即执行全量抓取</button>
         </div>
         <div id="admin-logs" class="space-y-1.5 text-xs"></div>
       </section>
@@ -198,7 +196,7 @@
     function toast(msg, err = false) {
       const el = document.getElementById("toast");
       el.textContent = msg;
-      el.className = `fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg text-white text-sm shadow-xl max-w-md ${err ? "bg-rose-600" : "bg-slate-900"}`;
+      el.className = `fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 px-4 py-3 rounded text-white text-sm shadow-lg sm:max-w-md text-center sm:text-left ${err ? "bg-[#9c351e]" : "bg-[#1e1e1e]"}`;
       setTimeout(() => el.classList.add("hidden"), 3800);
     }
 
@@ -243,15 +241,13 @@
       document.getElementById("em-from").value = c.from_email || "noreply@qikanpublishing.bond";
       document.getElementById("em-from-name").value = c.from_name || "全球期刊情报库";
       document.getElementById("em-smtp-host").value = c.smtp_host || "";
-      document.getElementById("em-smtp-port").value = c.smtp_port || "465";
+      document.getElementById("em-smtp-port").value = c.smtp_port || "587";
       document.getElementById("em-smtp-user").value = c.smtp_user || "";
       document.getElementById("em-resend-mask").textContent = c.resend_configured ? `已配置 Resend Key：${c.resend_key_masked}` : "尚未配置 Resend Key";
       const ok = (c.provider === "resend" && c.resend_configured) || (c.provider === "smtp" && c.smtp_configured);
       const badge = document.getElementById("email-status-badge");
-      badge.textContent = ok ? "已配置可用" : "待配置";
-      badge.className = ok
-        ? "px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700"
-        : "px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800";
+      badge.textContent = ok ? "已连通可用" : "待配置";
+      badge.className = ok ? "px-2.5 py-1 rounded text-xs font-semibold bg-emerald-100 text-emerald-800" : "px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800";
       toggleProviderFields();
     }
 
@@ -259,22 +255,20 @@
       const users = await api("/api/admin/users");
       const tbody = document.getElementById("users-tbody");
       if (!users.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400 text-xs">暂无前台注册用户</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-stone-400 text-xs">暂无前台注册用户</td></tr>`;
         return;
       }
       tbody.innerHTML = users.map(u => `
-        <tr class="border-b border-slate-100 hover:bg-slate-50">
-          <td class="py-2.5 px-3 text-xs text-slate-500">${u.id}</td>
-          <td class="py-2.5 px-3 font-medium text-slate-900">${u.email}</td>
-          <td class="py-2.5 px-3 text-slate-600">${u.nickname || "-"}</td>
-          <td class="py-2.5 px-3 text-xs text-slate-500">${u.created_at}</td>
-          <td class="py-2.5 px-3 text-xs text-slate-500">${u.last_login_at || "-"}</td>
-          <td class="py-2.5 px-3 text-center">
-            <span class="px-2 py-0.5 rounded-full text-xs ${u.is_active ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}">${u.is_active ? "正常" : "已停用"}</span>
-          </td>
+        <tr class="border-b border-stone-100 hover:bg-[#f8f7f4]">
+          <td class="py-2.5 px-3 text-xs text-stone-500">${u.id}</td>
+          <td class="py-2.5 px-3 font-medium text-[#1c1917]">${u.email}</td>
+          <td class="py-2.5 px-3 text-stone-600">${u.nickname || "-"}</td>
+          <td class="py-2.5 px-3 text-xs text-stone-500 font-mono">${u.created_at}</td>
+          <td class="py-2.5 px-3 text-xs text-stone-500 font-mono">${u.last_login_at || "-"}</td>
+          <td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-xs ${u.is_active ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}">${u.is_active ? "正常" : "已停用"}</span></td>
           <td class="py-2.5 px-3 text-right space-x-2 text-xs">
-            <button onclick="toggleUser(${u.id}, ${u.is_active ? 0 : 1})" class="text-indigo-600 hover:underline">${u.is_active ? "停用" : "启用"}</button>
-            <button onclick="deleteUser(${u.id})" class="text-rose-600 hover:underline">删除</button>
+            <button onclick="toggleUser(${u.id}, ${u.is_active ? 0 : 1})" class="text-[#1b2a4a] hover:underline">${u.is_active ? "停用" : "启用"}</button>
+            <button onclick="deleteUser(${u.id})" class="text-[#9c351e] hover:underline">删除</button>
           </td>
         </tr>
       `).join("");
@@ -297,14 +291,14 @@
       const c = await api("/api/settings/llm");
       document.getElementById("llm-url").value = c.base_url || "https://api.deepseek.com/v1";
       document.getElementById("llm-model").value = c.model || "deepseek-chat";
-      document.getElementById("llm-mask").textContent = c.configured ? `当前已配置 API Key：${c.api_key_masked}` : "当前未配置（运行免费本地模式）";
+      document.getElementById("llm-mask").textContent = c.configured ? `已配置密钥：${c.api_key_masked}` : "当前未配置（运行免费本地模式）";
     }
 
     async function loadLogs() {
       const logs = await api("/api/fetch-logs");
       document.getElementById("admin-logs").innerHTML = logs.length
-        ? logs.slice(0, 8).map(l => `<div class="p-2 rounded bg-slate-50 border border-slate-200 flex justify-between"><span>${l.run_at} · <b>${l.status}</b> · ${l.message}</span><span class="text-slate-400">${l.trigger_type}</span></div>`).join("")
-        : `<div class="text-slate-400">暂无抓取日志</div>`;
+        ? logs.slice(0, 8).map(l => `<div class="p-2 rounded bg-[#f8f7f4] border border-stone-200 flex justify-between gap-2"><span><span class="font-mono text-stone-500">${l.run_at}</span> · <b>${l.status}</b> · ${l.message}</span><span class="text-stone-400">${l.trigger_type}</span></div>`).join("")
+        : `<div class="text-stone-400">暂无抓取日志</div>`;
     }
 
     document.getElementById("em-provider").addEventListener("change", toggleProviderFields);
@@ -312,16 +306,10 @@
     document.getElementById("form-admin-login").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        await api("/api/admin/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password: document.getElementById("admin-password").value }),
-        });
-        toast("管理员登录成功");
+        await api("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: document.getElementById("admin-password").value }) });
+        toast("登录成功");
         await loadDashboard();
-      } catch (err) {
-        toast(err.message, true);
-      }
+      } catch (err) { toast(err.message, true); }
     });
 
     document.getElementById("btn-admin-logout").addEventListener("click", async () => {
@@ -348,26 +336,18 @@
         });
         document.getElementById("em-resend-key").value = "";
         document.getElementById("em-smtp-pass").value = "";
-        toast("邮箱 API 配置已保存");
+        toast("邮箱配置已保存");
         loadEmailCfg();
-      } catch (err) {
-        toast(err.message, true);
-      }
+      } catch (err) { toast(err.message, true); }
     });
 
     document.getElementById("btn-test-email").addEventListener("click", async () => {
       const to = document.getElementById("em-test-to").value.trim();
       if (!to) return toast("请先输入接收测试邮件的邮箱地址", true);
       try {
-        const res = await api("/api/admin/settings/email/test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ to_email: to }),
-        });
+        const res = await api("/api/admin/settings/email/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to_email: to }) });
         toast(res.message);
-      } catch (err) {
-        toast(err.message, true);
-      }
+      } catch (err) { toast(err.message, true); }
     });
 
     document.getElementById("form-llm-cfg").addEventListener("submit", async (e) => {
@@ -376,29 +356,21 @@
         await api("/api/settings/llm", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            base_url: document.getElementById("llm-url").value,
-            model: document.getElementById("llm-model").value,
-            api_key: document.getElementById("llm-key").value,
-          }),
+          body: JSON.stringify({ base_url: document.getElementById("llm-url").value, model: document.getElementById("llm-model").value, api_key: document.getElementById("llm-key").value }),
         });
         document.getElementById("llm-key").value = "";
-        toast("AI 大模型配置已保存");
+        toast("模型接口配置已保存");
         loadLlmCfg();
-      } catch (err) {
-        toast(err.message, true);
-      }
+      } catch (err) { toast(err.message, true); }
     });
 
     document.getElementById("btn-admin-fetch").addEventListener("click", async () => {
-      toast("正在触发全量 RSS 抓取...");
+      toast("正在触发全量抓取...");
       try {
         const r = await api("/api/rss/fetch", { method: "POST" });
         toast(r.message);
         loadLogs();
-      } catch (err) {
-        toast(err.message, true);
-      }
+      } catch (err) { toast(err.message, true); }
     });
 
     (async function init() {
