@@ -134,17 +134,28 @@ echo "=== Immutable Blue-Green Switch: ${ACTIVE} (${ACTIVE_IMAGE}) -> ${NEXT} ($
 sudo env BLUE_IMAGE="$NEXT_BLUE_IMAGE" GREEN_IMAGE="$NEXT_GREEN_IMAGE" \
   docker compose -f docker-compose.bluegreen.yml $NEXT_PROFILE up -d --force-recreate --no-deps "$NEXT"
 
-# 1. Pre-switch health verification on standby container
+# 1. Pre-switch health verification on standby container (single docker exec avoids CPU thrashing on e2-micro)
 echo "=== [1/3] Pre-switch health check on ${NEXT} (${NEW_SHA}) ==="
 HEALTHY=0
-for i in $(seq 1 45); do
-  BODY=$(sudo docker exec global_journal_router wget -qO- "http://${NEXT}:8000/api/health" 2>/dev/null || true)
-  if echo "$BODY" | grep -q '"status":"ok"' && echo "$BODY" | grep -q "\"git_sha\":\"${NEW_SHA}\""; then
-    HEALTHY=1
-    break
-  fi
-  sleep 2
-done
+if sudo docker exec global_journal_router sh -c '
+  NEXT="$1"
+  NEW_SHA="$2"
+  sleep 3
+  i=1
+  while [ "$i" -le 45 ]; do
+    BODY=$(wget -qO- -T 5 "http://${NEXT}:8000/api/health" 2>/dev/null || true)
+    if printf "%s" "$BODY" | grep -q "\"status\":\"ok\"" && printf "%s" "$BODY" | grep -q "\"git_sha\":\"${NEW_SHA}\""; then
+      echo "  ✓ Pre-switch health check passed on attempt #${i} (${NEXT} @ ${NEW_SHA})"
+      exit 0
+    fi
+    sleep 3
+    i=$((i + 1))
+  done
+  echo "  Last pre-switch response: ${BODY:-(empty)}"
+  exit 1
+' _ "$NEXT" "$NEW_SHA"; then
+  HEALTHY=1
+fi
 
 if [ "$HEALTHY" -ne 1 ]; then
   echo "❌ ${NEXT} failed pre-switch health check! Keeping ${ACTIVE} online (0 downtime)."
@@ -156,15 +167,15 @@ fi
 
 # 2. Switch Nginx router traffic to standby slot
 echo "=== [2/3] Switching Nginx router upstream: ${ACTIVE} -> ${NEXT} ==="
-echo "set \$active_backend \"${NEXT}\";" > "$UPSTREAM_FILE"
-sudo docker exec global_journal_router nginx -s reload
+printf 'set $active_backend "%s";\n' "${NEXT}" > "$UPSTREAM_FILE"
+sudo docker exec global_journal_router sh -c 'cat /etc/nginx/router/active_upstream.inc && nginx -t && nginx -s reload'
 
 rollback_to_active() {
   echo "⚠️ Post-switch verification failed! Executing AUTOMATIC ROLLBACK to ${ACTIVE} (${ACTIVE_IMAGE})..."
-  echo "set \$active_backend \"${ACTIVE}\";" > "$UPSTREAM_FILE"
-  sudo docker exec global_journal_router nginx -s reload || true
-  sleep 2
-  ROLLBACK_BODY=$(curl -fsS --max-time 8 "http://127.0.0.1:8000/api/health" 2>/dev/null || true)
+  printf 'set $active_backend "%s";\n' "${ACTIVE}" > "$UPSTREAM_FILE"
+  sudo docker exec global_journal_router sh -c 'nginx -t && nginx -s reload' || true
+  sleep 3
+  ROLLBACK_BODY=$(curl -fsS --max-time 8 -H "Connection: close" "http://127.0.0.1:8000/api/health" 2>/dev/null || true)
   echo "Rollback probe response: ${ROLLBACK_BODY:-"(empty)"}"
   sudo docker logs --tail 40 "$NEXT_CONTAINER" || true
   sudo docker stop -t 10 "$NEXT_CONTAINER" >/dev/null 2>&1 || true
@@ -172,16 +183,37 @@ rollback_to_active() {
   exit 1
 }
 
-# 3. Post-switch end-to-end verification (3 consecutive probes through live Nginx router + bootstrap + external HTTPS)
+# 3. Post-switch end-to-end verification:
+#    (a) Wait for async Nginx SIGHUP worker handoff (can take 3-10s under e2-micro CPU throttling)
+#    (b) Verify 3 consecutive probes through live Nginx router + /api/bootstrap + external HTTPS
 echo "=== [3/3] Post-switch router & external verification ==="
+SWITCHED=0
+LAST_ROUTER_HEALTH=""
+for wait_try in $(seq 1 15); do
+  sleep 2
+  LAST_ROUTER_HEALTH=$(curl -fsS --max-time 8 -H "Connection: close" "http://127.0.0.1:8000/api/health" 2>/dev/null || true)
+  if printf '%s' "$LAST_ROUTER_HEALTH" | grep -q "\"slot\":\"${NEXT}\"" && printf '%s' "$LAST_ROUTER_HEALTH" | grep -q "\"git_sha\":\"${NEW_SHA}\""; then
+    SWITCHED=1
+    echo "  ✓ Nginx worker handoff converged on check #${wait_try} (${NEXT} @ ${NEW_SHA})"
+    break
+  fi
+  echo "  ... waiting for Nginx reload (${wait_try}/15): ${LAST_ROUTER_HEALTH:-"(empty)"}"
+done
+
+if [ "$SWITCHED" -ne 1 ]; then
+  echo "❌ Router did not converge to ${NEXT} @ ${NEW_SHA} within 30s (last: ${LAST_ROUTER_HEALTH:-"(empty)"})"
+  sudo docker logs --tail 25 global_journal_router || true
+  rollback_to_active
+fi
+
 for attempt in 1 2 3; do
   sleep 2
-  ROUTER_HEALTH=$(curl -fsS --max-time 8 "http://127.0.0.1:8000/api/health" 2>/dev/null || true)
-  if ! echo "$ROUTER_HEALTH" | grep -q "\"slot\":\"${NEXT}\"" || ! echo "$ROUTER_HEALTH" | grep -q "\"git_sha\":\"${NEW_SHA}\""; then
+  ROUTER_HEALTH=$(curl -fsS --max-time 8 -H "Connection: close" "http://127.0.0.1:8000/api/health" 2>/dev/null || true)
+  if ! printf '%s' "$ROUTER_HEALTH" | grep -q "\"slot\":\"${NEXT}\"" || ! printf '%s' "$ROUTER_HEALTH" | grep -q "\"git_sha\":\"${NEW_SHA}\""; then
     echo "❌ Router probe #${attempt} mismatch: ${ROUTER_HEALTH:-"(empty)"}"
     rollback_to_active
   fi
-  if ! curl -fsS --max-time 10 "http://127.0.0.1:8000/api/bootstrap" >/dev/null 2>&1; then
+  if ! curl -fsS --max-time 10 -H "Connection: close" "http://127.0.0.1:8000/api/bootstrap" >/dev/null 2>&1; then
     echo "❌ Router /api/bootstrap probe #${attempt} failed"
     rollback_to_active
   fi
