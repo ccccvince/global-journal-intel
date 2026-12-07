@@ -30,6 +30,7 @@ from .services.email_service import get_email_config, is_email_configured, send_
 from .services.openalex_client import search_journals, search_papers
 from .services.paper_analyzer import analyze_and_translate
 from .services.pdf_processor import extract_pdf_pages
+from .services.review_generator import generate_literature_review
 from .services.rss_fetcher import run_rss_fetch
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -269,6 +270,17 @@ class EmailSettingsUpdate(BaseModel):
 
 class EmailTestRequest(BaseModel):
     to_email: str
+
+
+class ReviewGenerateRequest(BaseModel):
+    topic: str
+    style: str = "thematic"
+    paper_ids: List[str] = []
+    auto_fetch_query: str = ""
+    api_mode: str = "default"  # default | custom
+    custom_base_url: str = ""
+    custom_model: str = ""
+    custom_api_key: str = ""
 
 
 # ---------- Routes ----------
@@ -1315,6 +1327,24 @@ async def api_analyze_paper(payload: PaperAnalyzeRequest):
         abstract=payload.abstract.strip(),
         journal_name=payload.journal_name.strip(),
         force=payload.force,
+    )
+
+
+@app.post("/api/review/generate")
+async def api_generate_review(payload: ReviewGenerateRequest):
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail="请输入文献综述主题或研究问题")
+    if payload.api_mode.strip() == "custom" and not payload.custom_api_key.strip():
+        raise HTTPException(status_code=400, detail="使用自定义 API 时请填写个人 API Key，或切回站长默认 API")
+    return await generate_literature_review(
+        topic=payload.topic.strip(),
+        style=payload.style.strip(),
+        paper_ids=payload.paper_ids,
+        auto_fetch_query=payload.auto_fetch_query.strip(),
+        api_mode=payload.api_mode.strip(),
+        custom_base_url=payload.custom_base_url.strip(),
+        custom_model=payload.custom_model.strip(),
+        custom_api_key=payload.custom_api_key.strip(),
     )
 
 

@@ -29,6 +29,7 @@ const state = {
   paperSourceFilter: null, // { id, issn, name }
   authMode: "code",
   currentUser: null,
+  lastReviewMarkdown: "",
 };
 
 function showToast(msg, isError = false) {
@@ -115,12 +116,19 @@ function switchSavedTab(kind) {
   state.savedTab = kind;
   const active = "sub-tab-active px-3.5 py-1.5 rounded text-xs border";
   const idle = "px-3.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700";
+  const revActive = "px-3.5 py-1.5 rounded text-xs border border-[#bf462b] bg-[#bf462b] text-white font-semibold transition";
+  const revIdle = "px-3.5 py-1.5 rounded text-xs border border-[#bf462b] bg-[#faf0ec] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-semibold transition";
+  document.getElementById("btn-saved-tab-r").className = kind === "review" ? revActive : revIdle;
   document.getElementById("btn-saved-tab-j").className = kind === "journals" ? active : idle;
   document.getElementById("btn-saved-tab-p").className = kind === "papers" ? active : idle;
+
   document.getElementById("saved-journals-grid").classList.toggle("hidden", kind !== "journals");
   document.getElementById("saved-papers-list").classList.toggle("hidden", kind !== "papers");
+  document.getElementById("saved-review-panel").classList.toggle("hidden", kind !== "review");
+
   if (kind === "journals") loadSavedJournals();
-  else loadSavedPapers();
+  else if (kind === "papers") loadSavedPapers();
+  else initReviewWorkbench();
 }
 
 // ---------- Overview & Publishers ----------
@@ -608,6 +616,169 @@ async function loadSavedJournals() {
 async function loadSavedPapers() {
   const rows = await api("/api/papers/saved");
   renderPaperList(rows, "saved-papers-list", true);
+}
+
+// ---------- AI Literature Review Workbench ----------
+async function initReviewWorkbench() {
+  // Restore user's custom BYOK settings from localStorage (never stored on server)
+  document.getElementById("rv-custom-url").value = localStorage.getItem("gji_rv_url") || "https://api.deepseek.com/v1";
+  document.getElementById("rv-custom-model").value = localStorage.getItem("gji_rv_model") || "deepseek-chat";
+  document.getElementById("rv-custom-key").value = localStorage.getItem("gji_rv_key") || "";
+
+  const [rows, health] = await Promise.all([
+    api("/api/papers/saved"),
+    api("/api/health").catch(() => ({ llm_configured: false })),
+  ]);
+
+  const statusEl = document.getElementById("rv-default-api-status");
+  if (statusEl) {
+    statusEl.textContent = health.llm_configured
+      ? "站长默认 API 已就绪"
+      : "站长未配 Key（将用免费汇编或下方自定义 API）";
+  }
+
+  const box = document.getElementById("rv-saved-checklist");
+  if (!rows.length) {
+    box.innerHTML = `<div class="text-stone-400 py-2">暂无收藏论文。可直接将上方「文献来源」切为 <b>按关键词实时检索 OpenAlex</b>，或先去「前沿论文检索」收藏论文。</div>`;
+    return;
+  }
+  box.innerHTML = rows
+    .map(
+      (p) => `
+      <label class="flex items-start gap-2 p-1.5 rounded hover:bg-white cursor-pointer">
+        <input type="checkbox" class="rv-paper-cb mt-0.5 accent-[#bf462b]" value="${esc(p.id)}" checked />
+        <span class="leading-snug"><b class="text-[#1c1917]">${esc(p.title)}</b> <span class="text-stone-400">(${esc(p.publication_year || "-")} · ${esc(p.journal_name || "-")})</span></span>
+      </label>`
+    )
+    .join("");
+}
+
+window.fillReviewPreset = (type) => {
+  if (type === "deepseek") {
+    document.getElementById("rv-custom-url").value = "https://api.deepseek.com/v1";
+    document.getElementById("rv-custom-model").value = "deepseek-chat";
+  } else if (type === "gemini") {
+    document.getElementById("rv-custom-url").value = "https://generativelanguage.googleapis.com/v1beta/openai";
+    document.getElementById("rv-custom-model").value = "gemini-2.5-flash";
+  } else {
+    document.getElementById("rv-custom-url").value = "https://api.openai.com/v1";
+    document.getElementById("rv-custom-model").value = "gpt-4o-mini";
+  }
+};
+
+function renderInlineMd(raw) {
+  let s = esc(raw);
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-[#1c1917]">$1</strong>');
+  s = s.replace(/\*([^*]+)\*/g, '<em class="italic">$1</em>');
+  s = s.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-stone-100 text-[#9c351e] text-xs font-mono">$1</code>');
+  s = s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" class="text-[#bf462b] hover:underline break-all">$1</a>');
+  return s;
+}
+
+function renderReviewMarkdown(md) {
+  const lines = (md || "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    // Markdown table
+    if (trimmed.startsWith("|") && i + 1 < lines.length && /^\|?[\s:-]+\|/.test(lines[i + 1].trim())) {
+      const parseRow = (row) =>
+        row
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+      const headers = parseRow(line);
+      i += 2; // skip header and separator
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        bodyRows.push(parseRow(lines[i]));
+        i += 1;
+      }
+      out.push(`
+        <div class="overflow-x-auto my-3 border border-stone-200 rounded">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-[#f8f7f4] border-b border-stone-200 text-[#1c1917]">
+                ${headers.map((h) => `<th class="text-left py-2 px-2.5 font-semibold whitespace-nowrap">${renderInlineMd(h)}</th>`).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${bodyRows
+                .map(
+                  (r) =>
+                    `<tr class="border-b border-stone-100 hover:bg-[#faf9f6]">${r
+                      .map((c) => `<td class="py-2 px-2.5 align-top text-stone-700">${renderInlineMd(c)}</td>`)
+                      .join("")}</tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      `);
+      continue;
+    }
+
+    // Headings
+    if (trimmed.startsWith("#### ")) {
+      out.push(`<h4 class="text-sm font-bold text-[#1c1917] mt-4 mb-1.5">${renderInlineMd(trimmed.slice(5))}</h4>`);
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith("### ")) {
+      out.push(`<h3 class="font-editorial text-base font-bold text-[#1c1917] mt-5 mb-2">${renderInlineMd(trimmed.slice(4))}</h3>`);
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith("## ")) {
+      out.push(`<h2 class="font-editorial text-lg font-bold text-[#bf462b] mt-6 mb-2.5 pb-1 border-b border-stone-200">${renderInlineMd(trimmed.slice(3))}</h2>`);
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith("# ")) {
+      out.push(`<h1 class="font-editorial text-xl font-bold text-[#1c1917] mb-3">${renderInlineMd(trimmed.slice(2))}</h1>`);
+      i += 1;
+      continue;
+    }
+
+    // Blockquote
+    if (trimmed.startsWith("> ")) {
+      const qLines = [];
+      while (i < lines.length && lines[i].trim().startsWith("> ")) {
+        qLines.push(renderInlineMd(lines[i].trim().slice(2)));
+        i += 1;
+      }
+      out.push(`<blockquote class="border-l-2 border-[#bf462b] bg-[#faf6f2] px-3 py-2 text-xs text-stone-700 my-2.5 space-y-1">${qLines.join("<br/>")}</blockquote>`);
+      continue;
+    }
+
+    // Bullet list
+    if (/^[-*] /.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^[-*] /.test(lines[i].trim())) {
+        items.push(`<li class="leading-relaxed">${renderInlineMd(lines[i].trim().slice(2))}</li>`);
+        i += 1;
+      }
+      out.push(`<ul class="list-disc pl-5 my-2 space-y-1 text-stone-700">${items.join("")}</ul>`);
+      continue;
+    }
+
+    // Normal paragraph
+    out.push(`<p class="my-2 leading-relaxed text-stone-700">${renderInlineMd(trimmed)}</p>`);
+    i += 1;
+  }
+
+  return out.join("");
 }
 
 // ---------- TAB 3: Publisher Hub Sub-Views ----------
@@ -1180,8 +1351,106 @@ function bindEvents() {
     searchGlobalPapers();
   });
 
+  document.getElementById("btn-saved-tab-r").addEventListener("click", () => switchSavedTab("review"));
   document.getElementById("btn-saved-tab-j").addEventListener("click", () => switchSavedTab("journals"));
   document.getElementById("btn-saved-tab-p").addEventListener("click", () => switchSavedTab("papers"));
+
+  // Review workbench events
+  document.getElementById("rv-source").addEventListener("change", (e) => {
+    const isOpenAlex = e.target.value === "openalex";
+    document.getElementById("rv-saved-selector").classList.toggle("hidden", isOpenAlex);
+    document.getElementById("rv-query-box").classList.toggle("hidden", !isOpenAlex);
+  });
+
+  document.querySelectorAll('input[name="rv-api-mode"]').forEach((r) => {
+    r.addEventListener("change", () => {
+      const mode = document.querySelector('input[name="rv-api-mode"]:checked')?.value || "default";
+      document.getElementById("rv-custom-api-fields").classList.toggle("hidden", mode !== "custom");
+    });
+  });
+
+  document.getElementById("btn-rv-toggle-all").addEventListener("click", () => {
+    const cbs = Array.from(document.querySelectorAll(".rv-paper-cb"));
+    const allChecked = cbs.every((c) => c.checked);
+    cbs.forEach((c) => (c.checked = !allChecked));
+  });
+
+  document.getElementById("form-review-gen").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const topic = document.getElementById("rv-topic").value.trim();
+    const style = document.getElementById("rv-style").value;
+    const source = document.getElementById("rv-source").value;
+    const apiMode = document.querySelector('input[name="rv-api-mode"]:checked')?.value || "default";
+    const customUrl = document.getElementById("rv-custom-url").value.trim();
+    const customModel = document.getElementById("rv-custom-model").value.trim();
+    const customKey = document.getElementById("rv-custom-key").value.trim();
+
+    if (apiMode === "custom") {
+      if (!customKey) return showToast("请填入自定义 API Key，或切回「使用站长默认 API」", true);
+      localStorage.setItem("gji_rv_url", customUrl);
+      localStorage.setItem("gji_rv_model", customModel);
+      localStorage.setItem("gji_rv_key", customKey);
+    }
+
+    const paperIds =
+      source === "saved"
+        ? Array.from(document.querySelectorAll(".rv-paper-cb:checked")).map((c) => c.value)
+        : [];
+    const autoQuery = source === "openalex" ? document.getElementById("rv-auto-query").value.trim() || topic : "";
+
+    const btn = document.getElementById("btn-rv-generate");
+    const outBody = document.getElementById("rv-output-body");
+    const outMeta = document.getElementById("rv-output-meta");
+    btn.disabled = true;
+    btn.textContent = "正在研读文献并撰写综述...";
+    outMeta.textContent = "正在汇总文献并生成结构化综述，请稍候（约 10–30 秒）...";
+    outBody.innerHTML = `<div class="py-16 text-center text-stone-500 text-sm">正在严格依据所选真实文献生成综述，请勿关闭页面...</div>`;
+
+    try {
+      const res = await api("/api/review/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic,
+          style,
+          paper_ids: paperIds,
+          auto_fetch_query: autoQuery,
+          api_mode: apiMode,
+          custom_base_url: customUrl,
+          custom_model: customModel,
+          custom_api_key: customKey,
+        }),
+      });
+      state.lastReviewMarkdown = res.review_markdown || "";
+      outMeta.textContent = `引擎：${res.model} · 依据 ${res.paper_count} 篇真实文献生成`;
+      outBody.innerHTML = `<div class="prose max-w-none">${renderReviewMarkdown(state.lastReviewMarkdown)}</div>`;
+      document.getElementById("btn-rv-copy").classList.remove("hidden");
+      document.getElementById("btn-rv-download").classList.remove("hidden");
+      showToast("文献综述生成完成");
+    } catch (err) {
+      outMeta.textContent = "生成失败";
+      outBody.innerHTML = `<div class="p-4 rounded bg-red-50 border border-red-200 text-red-800 text-sm">${esc(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "开始生成文献综述";
+    }
+  });
+
+  document.getElementById("btn-rv-copy").addEventListener("click", async () => {
+    if (!state.lastReviewMarkdown) return;
+    await navigator.clipboard.writeText(state.lastReviewMarkdown);
+    showToast("已复制综述 Markdown 到剪贴板");
+  });
+
+  document.getElementById("btn-rv-download").addEventListener("click", () => {
+    if (!state.lastReviewMarkdown) return;
+    const blob = new Blob([state.lastReviewMarkdown], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `literature_review_${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
 
   ["filter-sector", "filter-publisher", "filter-category", "filter-starred"].forEach((id) => {
     document.getElementById(id).addEventListener("change", loadIntelligence);

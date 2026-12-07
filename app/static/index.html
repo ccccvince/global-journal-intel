@@ -501,10 +501,11 @@
             <div class="text-xs font-semibold tracking-[0.14em] text-[#bf462b] uppercase">个人研究资料夹</div>
             <h2 class="font-editorial text-2xl font-bold text-[#1c1917] mt-1">我的收藏期刊与论文</h2>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-saved-tab-r" class="px-3.5 py-1.5 rounded text-xs border border-[#bf462b] bg-[#faf0ec] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-semibold transition">文献综述生成</button>
             <button id="btn-saved-tab-j" class="sub-tab-active px-3.5 py-1.5 rounded text-xs border">收藏期刊 (<span id="saved-j-count">0</span>)</button>
             <button id="btn-saved-tab-p" class="px-3.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700">收藏论文 (<span id="saved-p-count">0</span>)</button>
-            <a href="/api/journals/export/excel" class="px-3.5 py-1.5 rounded text-xs border border-[#bf462b] text-[#bf462b] hover:bg-[#bf462b] hover:text-white transition">导出期刊 Excel</a>
+            <a href="/api/journals/export/excel" class="px-3.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700 hover:border-[#1c1917] transition">导出期刊 Excel</a>
           </div>
         </div>
       </div>
@@ -512,6 +513,122 @@
       <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         <div id="saved-journals-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
         <div id="saved-papers-list" class="hidden space-y-3.5"></div>
+
+        <!-- AI Literature Review Workbench -->
+        <div id="saved-review-panel" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Left Config Column -->
+          <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-5 space-y-4">
+            <div>
+              <div class="text-xs font-semibold text-[#bf462b]">基于真实元数据 · 零编造引用</div>
+              <h3 class="font-editorial text-lg font-bold text-[#1c1917] mt-0.5">学术文献综述生成器</h3>
+              <p class="text-xs text-stone-500 mt-1">支持基于你收藏的论文或 OpenAlex 实时高引文献撰写结构化中文综述，文末自动生成标准参考文献表。</p>
+            </div>
+
+            <form id="form-review-gen" class="space-y-3.5 text-sm">
+              <div>
+                <label class="block text-xs font-medium text-stone-700 mb-1">综述主题 / 核心研究问题 *</label>
+                <input id="rv-topic" type="text" required placeholder="如：人文社科开放获取专著的 BPC 困境与评价治理" class="w-full px-3 py-2 border border-stone-300 rounded focus:outline-none focus:border-[#1c1917]" />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-stone-700 mb-1">综述写作模式</label>
+                  <select id="rv-style" class="w-full px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded bg-white">
+                    <option value="thematic">主题式深度综述</option>
+                    <option value="methodology">方法论与实证对照表</option>
+                    <option value="gaps">研究空白与选题提炼</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-stone-700 mb-1">文献来源</label>
+                  <select id="rv-source" class="w-full px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded bg-white">
+                    <option value="saved">优先使用我的收藏论文</option>
+                    <option value="openalex">按关键词实时检索 OpenAlex</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="rv-saved-selector" class="p-3 rounded bg-[#f8f7f4] border border-stone-200 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium text-stone-700">勾选参与综述的收藏论文</span>
+                  <button type="button" id="btn-rv-toggle-all" class="text-[#bf462b] hover:underline">全选 / 取消</button>
+                </div>
+                <div id="rv-saved-checklist" class="max-h-40 overflow-y-auto space-y-1.5 text-xs text-stone-600"></div>
+              </div>
+
+              <div id="rv-query-box" class="hidden">
+                <label class="block text-xs font-medium text-stone-700 mb-1">OpenAlex 英文检索词（留空则自动用综述主题检索）</label>
+                <input id="rv-auto-query" type="text" placeholder="如：open access monographs book processing charge humanities" class="w-full px-3 py-2 text-xs border border-stone-300 rounded" />
+              </div>
+
+              <!-- API Mode Selector: Site Default vs Custom BYOK -->
+              <div class="p-3.5 rounded bg-[#faf9f6] border border-stone-200 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs font-semibold text-[#1c1917]">模型 API 通道配置</div>
+                  <span id="rv-default-api-status" class="text-[11px] text-stone-400"></span>
+                </div>
+                <div class="flex flex-wrap gap-4 text-xs">
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="rv-api-mode" value="default" checked class="accent-[#bf462b]" />
+                    <span>使用站长默认 API</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="rv-api-mode" value="custom" class="accent-[#bf462b]" />
+                    <span>使用自定义 API（仅存本地浏览器）</span>
+                  </label>
+                </div>
+
+                <div id="rv-custom-api-fields" class="hidden pt-2 border-t border-stone-200 space-y-2.5 text-xs">
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" onclick="fillReviewPreset('deepseek')" class="px-2 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917]">DeepSeek</button>
+                    <button type="button" onclick="fillReviewPreset('gemini')" class="px-2 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917]">Gemini</button>
+                    <button type="button" onclick="fillReviewPreset('openai')" class="px-2 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917]">OpenAI</button>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-stone-500 mb-0.5">API Base URL（OpenAI 兼容接口）</label>
+                    <input id="rv-custom-url" type="url" placeholder="https://api.deepseek.com/v1" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-[11px] text-stone-500 mb-0.5">模型名称</label>
+                      <input id="rv-custom-model" type="text" placeholder="deepseek-chat" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-stone-500 mb-0.5">个人 API Key</label>
+                      <input id="rv-custom-key" type="password" placeholder="sk-..." class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+                    </div>
+                  </div>
+                  <div class="text-[11px] text-stone-400">安全说明：自定义密钥仅保存在您当前浏览器的 localStorage，不会存入服务器数据库。</div>
+                </div>
+              </div>
+
+              <button type="submit" id="btn-rv-generate" class="w-full py-2.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-semibold text-sm transition">
+                开始生成文献综述
+              </button>
+            </form>
+          </div>
+
+          <!-- Right Output Column -->
+          <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-5 flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200">
+              <div>
+                <h4 class="font-editorial text-base font-bold text-[#1c1917]">综述文稿输出区</h4>
+                <div id="rv-output-meta" class="text-xs text-stone-500 mt-0.5">在左侧设定主题与文献来源后点击生成</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btn-rv-copy" class="hidden px-3 py-1.5 rounded border border-stone-300 hover:border-[#1c1917] text-xs font-medium text-stone-700">复制 Markdown</button>
+                <button type="button" id="btn-rv-download" class="hidden px-3 py-1.5 rounded bg-[#bf462b] hover:bg-[#9c351e] text-xs font-medium text-white">下载 .md 文稿</button>
+              </div>
+            </div>
+
+            <div id="rv-output-body" class="mt-4 flex-1 text-sm text-stone-700 leading-relaxed overflow-y-auto max-h-[680px]">
+              <div class="py-16 text-center text-stone-400 text-xs space-y-1.5">
+                <div class="text-sm font-medium text-stone-600">尚未生成文献综述</div>
+                <div>支持从「前沿论文检索」先收藏目标论文，或直接按主题词自动检索 OpenAlex 真实文献生成。</div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -776,6 +893,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261207_5"></script>
+  <script src="/static/app.js?v=20261207_6"></script>
 </body>
 </html>
