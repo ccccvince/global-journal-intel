@@ -7,6 +7,13 @@ import httpx
 from ..database import get_db
 from .ai_analyst import get_llm_config
 
+INDEX_TRANSLATE_BASE = "https://index-translate.bilibili.com/v1"
+INDEX_TRANSLATE_DEFAULT_MODEL = "Index-Translate-35B-A3B"
+INDEX_TRANSLATE_HEADERS = {
+    "Content-Type": "application/json",
+    "User-Agent": "Index-Translate-Client/1.0",
+}
+
 METHOD_PATTERNS = [
     ("mixed methods", "混合研究方法（Mixed Methods）"),
     ("content analysis", "内容分析法（Content Analysis）"),
@@ -39,6 +46,7 @@ def get_translate_config() -> Dict[str, str]:
     """Read admin-configured site translation engine settings from SQLite."""
     keys = (
         "translate_provider",
+        "translate_index_model",
         "translate_base_url",
         "translate_model",
         "translate_api_key",
@@ -51,7 +59,8 @@ def get_translate_config() -> Dict[str, str]:
             row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (k,)).fetchone()
             vals[k] = (row["value"] or "").strip() if row else ""
     return {
-        "provider": vals["translate_provider"] or "builtin",  # builtin | site_llm | custom_llm | deepl
+        "provider": vals["translate_provider"] or "builtin",  # builtin | index_translate | site_llm | custom_llm | deepl
+        "index_model": vals["translate_index_model"] or INDEX_TRANSLATE_DEFAULT_MODEL,
         "base_url": (vals["translate_base_url"] or "https://api.deepseek.com/v1").rstrip("/"),
         "model": vals["translate_model"] or "deepseek-chat",
         "api_key": vals["translate_api_key"],
@@ -64,6 +73,9 @@ def get_public_translate_status() -> Dict[str, Any]:
     """Return non-sensitive public description of site's default translation engine."""
     tcfg = get_translate_config()
     provider = tcfg["provider"]
+    if provider == "index_translate":
+        mdl = tcfg["index_model"] or INDEX_TRANSLATE_DEFAULT_MODEL
+        return {"provider": "index_translate", "label": f"本站 Index-Translate ({mdl})", "api_configured": True}
     if provider == "deepl" and tcfg["deepl_key"]:
         return {"provider": "deepl", "label": "本站 DeepL 专业翻译", "api_configured": True}
     if provider == "custom_llm" and tcfg["api_key"]:
@@ -72,7 +84,6 @@ def get_public_translate_status() -> Dict[str, Any]:
         lcfg = get_llm_config()
         if lcfg["api_key"]:
             return {"provider": "site_llm", "label": f"本站大模型翻译 ({lcfg['model']})", "api_configured": True}
-    # Legacy auto-upgrade: if provider wasn't explicitly set to builtin and site LLM exists? Keep explicit!
     return {"provider": "builtin", "label": "本站内置免费翻译", "api_configured": False}
 
 
@@ -166,6 +177,79 @@ async def _llm_translate_text(text: str, base_url: str, model: str, api_key: str
         return (resp.json()["choices"][0]["message"]["content"] or "").strip()
 
 
+def _strip_think(text: str) -> str:
+    text = (text or "").strip()
+    if "</think>" in text:
+        text = text.split("</think>", 1)[1]
+    return text.strip().removeprefix("<think>").strip()
+
+
+async def _index_translate_zh(text: str, model: str = INDEX_TRANSLATE_DEFAULT_MODEL, context: str = "") -> str:
+    """Call Bilibili's official free Index-Translate OpenAI-compatible API."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    zh_chars = len(re.findall(r"[\u4e00-\u9fff]", text))
+    if zh_chars > len(text) * 0.45:
+        return text
+
+    prompt = (
+        "请将以下学术出版与科研文献文本翻译成规范、流畅的简体中文，直接输出翻译结果，不要进行任何解释。\n"
+        + (f"语境：{context}\n" if context else "")
+        + f"\n{text[:3200]}"
+    )
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        resp = await client.post(
+            f"{INDEX_TRANSLATE_BASE}/chat/completions",
+            headers=INDEX_TRANSLATE_HEADERS,
+            json={
+                "model": model or INDEX_TRANSLATE_DEFAULT_MODEL,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        )
+        resp.raise_for_status()
+        content = resp.json()["choices"][0]["message"]["content"]
+        return _strip_think(content)
+
+
+async def _index_translate_pair(title: str, abstract: str, model: str = INDEX_TRANSLATE_DEFAULT_MODEL) -> Tuple[str, str]:
+    """Translate paper title + abstract in one fast JSON-preserving call via Index-Translate."""
+    if not abstract.strip():
+        t_zh = await _index_translate_zh(title, model=model, context="学术论文标题")
+        return (t_zh or title, "")
+
+    payload_obj = {"title": title[:600], "abstract": abstract[:2600]}
+    prompt = (
+        "请将以下 JSON 中的学术论文标题与摘要翻译成规范、凝练的简体中文，"
+        "严格保持相同的 JSON 格式输出，key（title 和 abstract）保持不变，value 为对应中文译文。只输出 JSON，不要有任何额外说明。\n\n"
+        + json.dumps(payload_obj, ensure_ascii=False)
+    )
+    async with httpx.AsyncClient(timeout=28.0) as client:
+        resp = await client.post(
+            f"{INDEX_TRANSLATE_BASE}/chat/completions",
+            headers=INDEX_TRANSLATE_HEADERS,
+            json={
+                "model": model or INDEX_TRANSLATE_DEFAULT_MODEL,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        )
+        resp.raise_for_status()
+        raw = _strip_think(resp.json()["choices"][0]["message"]["content"])
+        m = re.search(r"\{.*\}", raw, re.S)
+        if m:
+            parsed = json.loads(m.group(0))
+            return (str(parsed.get("title") or "").strip() or title, str(parsed.get("abstract") or "").strip())
+
+    # Fallback to individual calls if model didn't wrap JSON cleanly
+    t_zh = await _index_translate_zh(title, model=model, context="学术论文标题")
+    a_zh = await _index_translate_zh(abstract, model=model, context="学术论文摘要")
+    return (t_zh or title, a_zh)
+
+
 def _resolve_engine(
     translate_mode: str = "site",
     custom_base_url: str = "",
@@ -176,12 +260,17 @@ def _resolve_engine(
 ) -> Tuple[str, Dict[str, str], str, bool]:
     """
     Returns (engine_type, params, human_label, allow_shared_cache).
-    engine_type in: 'builtin' | 'llm' | 'deepl'
+    engine_type in: 'builtin' | 'index_translate' | 'llm' | 'deepl'
     """
     mode = (translate_mode or "site").strip().lower()
 
     if mode == "builtin":
         return ("builtin", {}, "内置免费翻译", True)
+
+    if mode == "index_translate":
+        tcfg = get_translate_config()
+        mdl = tcfg["index_model"] or INDEX_TRANSLATE_DEFAULT_MODEL
+        return ("index_translate", {"model": mdl}, f"Index-Translate ({mdl})", True)
 
     if mode == "custom_llm" and custom_api_key.strip():
         burl = (custom_base_url.strip() or "https://api.deepseek.com/v1").rstrip("/")
@@ -195,6 +284,9 @@ def _resolve_engine(
     # Default: site admin configuration
     tcfg = get_translate_config()
     prov = tcfg["provider"]
+    if prov == "index_translate":
+        mdl = tcfg["index_model"] or INDEX_TRANSLATE_DEFAULT_MODEL
+        return ("index_translate", {"model": mdl}, f"本站 Index-Translate ({mdl})", True)
     if prov == "deepl" and tcfg["deepl_key"]:
         return ("deepl", {"deepl_key": tcfg["deepl_key"], "deepl_endpoint": tcfg["deepl_endpoint"]}, "本站 DeepL 专业翻译", True)
     if prov == "custom_llm" and tcfg["api_key"]:
@@ -232,7 +324,11 @@ async def translate_simple_text(
     )
 
     try:
-        if engine_type == "llm":
+        if engine_type == "index_translate":
+            out = await _index_translate_zh(text, model=params["model"], context=context)
+            if out:
+                return {"translated": out, "engine_label": label, "fallback_used": False}
+        elif engine_type == "llm":
             out = await _llm_translate_text(text, params["base_url"], params["model"], params["api_key"], context=context)
             if out:
                 return {"translated": out, "engine_label": label, "fallback_used": False}
@@ -337,7 +433,7 @@ async def analyze_and_translate(
         custom_deepl_endpoint=custom_deepl_endpoint,
     )
 
-    engine_sig = f"{engine_type}:{params.get('model', '')}" if engine_type == "llm" else engine_type
+    engine_sig = f"{engine_type}:{params.get('model', '')}" if engine_type in ("llm", "index_translate") else engine_type
     cache_key = f"{item_key}::{engine_sig}" if item_key else ""
 
     if not force and allow_shared_cache and cache_key:
@@ -351,6 +447,27 @@ async def analyze_and_translate(
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     result: Dict[str, str] = {}
     final_label = engine_label
+
+    # 0. Bilibili Index-Translate (free official 35B/9B/2B translation model) + academic rule extraction
+    if engine_type == "index_translate":
+        try:
+            mdl = params["model"]
+            title_zh, abstract_zh = await _index_translate_pair(title, abstract, model=mdl)
+
+            async def _it(t: str) -> str:
+                return await _index_translate_zh(t, model=mdl, context="研究方法句")
+
+            extracted = await _rule_based_extract(title, abstract, title_zh, abstract_zh, translator_fn=_it)
+            result = {
+                "title_zh": title_zh,
+                "abstract_zh": abstract_zh,
+                "research_topic": extracted["research_topic"],
+                "main_content": extracted["main_content"],
+                "methodology": extracted["methodology"],
+            }
+        except Exception:
+            result = {}
+            final_label = f"{engine_label} 异常，已自动回退内置免费翻译"
 
     # 1. LLM full academic translation + structured extraction
     if engine_type == "llm":

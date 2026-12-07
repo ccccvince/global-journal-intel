@@ -623,6 +623,7 @@ function getTranslatePayload() {
 
 function getCurrentTranslateShortLabel() {
   const cfg = getUserTranslateConfig();
+  if (cfg.mode === "index_translate") return "Index-Translate 35B";
   if (cfg.mode === "builtin") return "内置免费翻译";
   if (cfg.mode === "custom_llm") return `自定义 (${cfg.model || "LLM"})`;
   if (cfg.mode === "custom_deepl") return "自定义 DeepL";

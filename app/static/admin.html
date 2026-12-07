@@ -261,6 +261,7 @@
             <div>
               <label class="block text-xs text-stone-600 mb-1">本站默认翻译方式</label>
               <select id="tr-provider" class="w-full px-3 py-2 border border-stone-300 rounded bg-white">
+                <option value="index_translate">Index-Translate 35B（B 站官方免费学术大模型，推荐 · 免 Key）</option>
                 <option value="builtin">内置免费翻译（MyMemory / Google，零费用）</option>
                 <option value="site_llm">复用上方「语言模型接口」（学术级大模型翻译）</option>
                 <option value="custom_llm">独立翻译大模型 API（可专配高性价比翻译模型）</option>
@@ -270,6 +271,15 @@
             <div class="flex items-end">
               <div id="tr-provider-hint" class="text-xs text-stone-500 pb-2"></div>
             </div>
+          </div>
+
+          <div id="tr-index-fields" class="hidden p-4 rounded bg-[#f8f7f4] border border-stone-200 space-y-2">
+            <label class="block text-xs text-stone-600">Index-Translate 模型规格（均由 B 站官方免费托管，免 GPU、免 API Key，异常自动回退内置免费翻译）</label>
+            <select id="tr-index-model" class="w-full md:w-80 px-3 py-2 border border-stone-300 rounded bg-white">
+              <option value="Index-Translate-35B-A3B">Index-Translate-35B-A3B（35B 旗舰版，学术翻译质量最高）</option>
+              <option value="Index-Translate-9B">Index-Translate-9B（9B 均衡版，响应较快）</option>
+              <option value="Index-Translate-2B">Index-Translate-2B（2B 极速版）</option>
+            </select>
           </div>
 
           <div id="tr-custom-llm-fields" class="hidden p-4 rounded bg-[#f8f7f4] border border-stone-200 space-y-3">
@@ -435,10 +445,12 @@
 
     function toggleTranslateFields() {
       const p = document.getElementById("tr-provider").value;
+      document.getElementById("tr-index-fields").classList.toggle("hidden", p !== "index_translate");
       document.getElementById("tr-custom-llm-fields").classList.toggle("hidden", p !== "custom_llm");
       document.getElementById("tr-deepl-fields").classList.toggle("hidden", p !== "deepl");
       const hint = document.getElementById("tr-provider-hint");
-      if (p === "builtin") hint.textContent = "无需密钥，开箱即用。";
+      if (p === "index_translate") hint.textContent = "零费用、免密钥，直连 B 站官方开源 35B 翻译大模型，异常自动兜底。";
+      else if (p === "builtin") hint.textContent = "无需密钥，开箱即用。";
       else if (p === "site_llm") hint.textContent = "自动复用上方已保存的语言模型 API Key。";
       else if (p === "custom_llm") hint.textContent = "可使用专用于翻译的高速模型（如 DeepSeek / Gemini Flash）。";
       else hint.textContent = "支持 DeepL 免费版（以 :fx 结尾的密钥）与 Pro 商业版。";
@@ -460,6 +472,7 @@
     async function loadTranslateCfg() {
       const c = await api("/api/admin/settings/translate");
       document.getElementById("tr-provider").value = c.provider || "builtin";
+      document.getElementById("tr-index-model").value = c.index_model || "Index-Translate-35B-A3B";
       document.getElementById("tr-base-url").value = c.base_url || "https://api.deepseek.com/v1";
       document.getElementById("tr-model").value = c.model || "deepseek-chat";
       document.getElementById("tr-deepl-endpoint").value = c.deepl_endpoint || "https://api-free.deepl.com/v2/translate";
@@ -565,6 +578,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             provider: document.getElementById("tr-provider").value,
+            index_model: document.getElementById("tr-index-model").value,
             base_url: document.getElementById("tr-base-url").value,
             model: document.getElementById("tr-model").value,
             api_key: document.getElementById("tr-api-key").value,

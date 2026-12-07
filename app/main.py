@@ -248,7 +248,8 @@ class TranslateTextRequest(BaseModel):
 
 
 class TranslateSettingsUpdate(BaseModel):
-    provider: str = "builtin"  # builtin | site_llm | custom_llm | deepl
+    provider: str = "builtin"  # builtin | index_translate | site_llm | custom_llm | deepl
+    index_model: str = "Index-Translate-35B-A3B"
     base_url: str = "https://api.deepseek.com/v1"
     model: str = "deepseek-chat"
     api_key: str = ""
@@ -807,6 +808,7 @@ def admin_get_translate_settings():
         return f"{k[:4]}...{k[-4:]}" if len(k) > 10 else ("****" if k else "")
     return {
         "provider": cfg["provider"],
+        "index_model": cfg["index_model"],
         "base_url": cfg["base_url"],
         "model": cfg["model"],
         "api_key_configured": bool(cfg["api_key"]),
@@ -823,10 +825,11 @@ def admin_get_translate_settings():
 @app.post("/api/admin/settings/translate", dependencies=[Depends(require_admin)])
 def admin_save_translate_settings(payload: TranslateSettingsUpdate):
     prov = payload.provider.strip().lower()
-    if prov not in ("builtin", "site_llm", "custom_llm", "deepl"):
+    if prov not in ("builtin", "index_translate", "site_llm", "custom_llm", "deepl"):
         raise HTTPException(status_code=400, detail="不支持的翻译引擎类型")
     pairs = [
         ("translate_provider", prov),
+        ("translate_index_model", payload.index_model.strip() or "Index-Translate-35B-A3B"),
         ("translate_base_url", payload.base_url.strip() or "https://api.deepseek.com/v1"),
         ("translate_model", payload.model.strip() or "deepseek-chat"),
         ("translate_deepl_endpoint", payload.deepl_endpoint.strip() or "https://api-free.deepl.com/v2/translate"),

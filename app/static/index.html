@@ -932,10 +932,17 @@
             </div>
           </label>
           <label class="flex items-start gap-2.5 p-3 rounded border border-stone-200 hover:bg-[#faf9f6] cursor-pointer">
+            <input type="radio" name="user-tr-mode" value="index_translate" class="mt-0.5 accent-[#bf462b]" />
+            <div>
+              <div class="font-semibold text-[#1c1917]">Index-Translate 35B 免费学术大模型（B 站官方 · 推荐）</div>
+              <div class="text-stone-500 mt-0.5">免填 API Key，直连 B 站开源 35B 专业翻译模型，学术长句质量高，异常自动回退内置翻译</div>
+            </div>
+          </label>
+          <label class="flex items-start gap-2.5 p-3 rounded border border-stone-200 hover:bg-[#faf9f6] cursor-pointer">
             <input type="radio" name="user-tr-mode" value="builtin" class="mt-0.5 accent-[#bf462b]" />
             <div>
-              <div class="font-semibold text-[#1c1917]">仅使用内置免费翻译</div>
-              <div class="text-stone-500 mt-0.5">强制使用自带免费通道（MyMemory / Google），不消耗任何 API 额度</div>
+              <div class="font-semibold text-[#1c1917]">仅使用内置轻量免费翻译</div>
+              <div class="text-stone-500 mt-0.5">使用自带免费机翻通道（MyMemory / Google），不消耗任何 API 额度</div>
             </div>
           </label>
           <label class="flex items-start gap-2.5 p-3 rounded border border-stone-200 hover:bg-[#faf9f6] cursor-pointer">
@@ -998,6 +1005,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261207_9"></script>
+  <script src="/static/app.js?v=20261207_10"></script>
 </body>
 </html>
