@@ -258,6 +258,13 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_user_events_created_at ON user_events(created_at);
             CREATE INDEX IF NOT EXISTS idx_user_events_type ON user_events(event_type);
+
+            CREATE TABLE IF NOT EXISTS paper_folders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                color TEXT DEFAULT '#bf462b',
+                created_at TEXT NOT NULL
+            );
             """
         )
         # Safe migration for existing production SQLite databases
@@ -276,3 +283,15 @@ def init_db() -> None:
         for col_name, col_def in migrations:
             if col_name not in cols:
                 conn.execute(f"ALTER TABLE curated_journals ADD COLUMN {col_name} {col_def}")
+
+        sp_cols = [r[1] for r in conn.execute("PRAGMA table_info(saved_papers)").fetchall()]
+        sp_migrations = [
+            ("folder_id", "INTEGER DEFAULT NULL"),
+            ("user_tags", "TEXT DEFAULT ''"),
+            ("user_note", "TEXT DEFAULT ''"),
+            ("referenced_works", "TEXT DEFAULT ''"),
+            ("refs_synced", "INTEGER DEFAULT 0"),
+        ]
+        for col_name, col_def in sp_migrations:
+            if col_name not in sp_cols:
+                conn.execute(f"ALTER TABLE saved_papers ADD COLUMN {col_name} {col_def}")

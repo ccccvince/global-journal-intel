@@ -19,7 +19,14 @@ const state = {
   currentMainTab: "journals",
   currentPubSub: "radar",
   journalMode: "pub", // pub | comm | live
-  savedTab: "journals", // journals | papers
+  savedTab: "papers", // review | papers | network | journals
+  zoteroFolders: [],
+  zoteroTags: [],
+  zoteroFolderFilter: "", // "" = all, "0" = unfiled, or folder id
+  zoteroTagFilter: "",
+  zoteroQuery: "",
+  zoteroNewColor: "#bf462b",
+  reviewPreselectIds: null,
   currentDocId: null,
   currentDocMeta: null,
   pubSectorFilter: "",
@@ -172,19 +179,22 @@ function switchPubSub(subName) {
 function switchSavedTab(kind) {
   state.savedTab = kind;
   const active = "sub-tab-active px-3.5 py-1.5 rounded text-xs border";
-  const idle = "px-3.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700";
+  const idle = "px-3.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition";
   const revActive = "px-3.5 py-1.5 rounded text-xs border border-[#bf462b] bg-[#bf462b] text-white font-semibold transition";
   const revIdle = "px-3.5 py-1.5 rounded text-xs border border-[#bf462b] bg-[#faf0ec] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-semibold transition";
   document.getElementById("btn-saved-tab-r").className = kind === "review" ? revActive : revIdle;
-  document.getElementById("btn-saved-tab-j").className = kind === "journals" ? active : idle;
   document.getElementById("btn-saved-tab-p").className = kind === "papers" ? active : idle;
+  document.getElementById("btn-saved-tab-n").className = kind === "network" ? active : idle;
+  document.getElementById("btn-saved-tab-j").className = kind === "journals" ? active : idle;
 
   document.getElementById("saved-journals-grid").classList.toggle("hidden", kind !== "journals");
-  document.getElementById("saved-papers-list").classList.toggle("hidden", kind !== "papers");
+  document.getElementById("saved-papers-workspace").classList.toggle("hidden", kind !== "papers");
+  document.getElementById("saved-network-panel").classList.toggle("hidden", kind !== "network");
   document.getElementById("saved-review-panel").classList.toggle("hidden", kind !== "review");
 
   if (kind === "journals") loadSavedJournals();
-  else if (kind === "papers") loadSavedPapers();
+  else if (kind === "papers") loadZoteroLibrary();
+  else if (kind === "network") loadCitationNetwork(false);
   else initReviewWorkbench();
 }
 
@@ -738,6 +748,7 @@ function renderPaperList(papers, targetId, isSavedView = false) {
           <div id="paper-zh-${esc(p.id)}" class="hidden mt-2.5 p-3.5 rounded bg-[#f4f7fb] border border-slate-200 text-xs space-y-1.5"></div>
           <div id="paper-struct-${esc(p.id)}" class="hidden mt-2.5 p-3.5 rounded bg-[#faf6f2] border border-[#ebd7cc] text-xs space-y-2"></div>
           ${linkBits.length ? `<div class="flex flex-wrap items-center gap-3 text-[11px] mt-2">${linkBits.join('<span class="text-stone-300">|</span>')}</div>` : ""}
+          ${isSavedView ? renderZoteroPaperBar(p) : ""}
         </article>
       `;
     })
@@ -841,7 +852,7 @@ window.removeSavedPaper = async (id) => {
   await api(`/api/papers/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
   state.savedPaperIds.delete(id);
   showToast("已移出收藏");
-  await Promise.all([loadSavedPapers(), loadOverview()]);
+  await Promise.all([loadZoteroLibrary(), loadOverview()]);
 };
 
 window.paperToIntel = (id) => {
@@ -1077,15 +1088,919 @@ window.translateIntelCard = async (id, title, summary) => {
   }
 };
 
-// ---------- TAB 4: Saved Library ----------
+// ---------- TAB 4: Saved Library (Zotero Lightweight Workspace + Citation Network) ----------
 async function loadSavedJournals() {
   const rows = await api("/api/journals/saved");
   renderOpenAlexJournalCards(rows, "saved-journals-grid", true);
 }
 
-async function loadSavedPapers() {
-  const rows = await api("/api/papers/saved");
+function renderZoteroPaperBar(p) {
+  const folderOpts = [
+    `<option value="0" ${!p.folder_id ? "selected" : ""}>未分类</option>`,
+    ...state.zoteroFolders.map(
+      (f) => `<option value="${f.id}" ${Number(p.folder_id) === Number(f.id) ? "selected" : ""}>${esc(f.name)}</option>`
+    ),
+  ].join("");
+  const tags = Array.isArray(p.tags_list)
+    ? p.tags_list
+    : (p.user_tags || "")
+        .split(/[,，、;；]+/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+  const tagChips = tags
+    .map(
+      (t) => `
+      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#faf6f2] border border-[#e6c8ba] text-[#9c351e] text-[11px]">
+        <button type="button" onclick="selectZoteroTag('${esc(t)}')" class="hover:underline">${esc(t)}</button>
+        <button type="button" onclick="removePaperTag('${esc(p.id)}', '${esc(t)}')" class="text-stone-400 hover:text-[#9c351e] leading-none" title="移除标签">×</button>
+      </span>`
+    )
+    .join("");
+  const hasNote = !!(p.user_note && p.user_note.trim());
+  const folderDot = p.folder_color
+    ? `<span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(p.folder_color)}"></span>`
+    : `<span class="w-2 h-2 rounded-full shrink-0 bg-stone-300"></span>`;
+
+  return `
+    <div class="mt-3 pt-3 border-t border-dashed border-stone-200 space-y-2 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+          <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-[#f8f7f4] border border-stone-200">
+            ${folderDot}
+            <select aria-label="归类文件夹" onchange="updatePaperFolder('${esc(p.id)}', this.value)" class="bg-transparent text-[11px] text-stone-700 focus:outline-none cursor-pointer">
+              ${folderOpts}
+            </select>
+          </div>
+          ${tagChips}
+          <input type="text" placeholder="+ 标签（回车）" onkeydown="handleAddTagKey(event, '${esc(p.id)}', this)" class="w-24 sm:w-28 px-2 py-0.5 text-[11px] border border-stone-200 rounded bg-white focus:outline-none focus:border-[#bf462b]" />
+        </div>
+        <div class="flex items-center gap-2 shrink-0 text-[11px]">
+          ${p.ref_count ? `<span class="text-stone-400 font-mono">${p.ref_count} 引文</span>` : ""}
+          <button type="button" onclick="togglePaperNoteEditor('${esc(p.id)}')" class="text-stone-500 hover:text-[#1c1917] underline">${hasNote ? "编辑笔记" : "+ 批注"}</button>
+        </div>
+      </div>
+      ${
+        hasNote
+          ? `<div id="note-view-${esc(p.id)}" class="px-3 py-2 rounded bg-[#faf9f6] border-l-2 border-[#eab308] text-xs text-stone-700 leading-relaxed whitespace-pre-wrap"><span class="font-semibold text-[#92400e] mr-1">研读批注：</span>${esc(p.user_note)}</div>`
+          : `<div id="note-view-${esc(p.id)}" class="hidden"></div>`
+      }
+      <div id="note-edit-${esc(p.id)}" class="hidden space-y-1.5">
+        <textarea id="note-input-${esc(p.id)}" rows="2" placeholder="记录核心论点、方法启发或待引用章节..." class="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded focus:outline-none focus:border-[#1c1917]">${esc(p.user_note || "")}</textarea>
+        <div class="flex justify-end gap-1.5">
+          <button type="button" onclick="togglePaperNoteEditor('${esc(p.id)}')" class="px-2.5 py-1 rounded border border-stone-300 text-stone-600 text-[11px]">取消</button>
+          <button type="button" onclick="savePaperNote('${esc(p.id)}')" class="px-2.5 py-1 rounded bg-[#1c1917] text-white text-[11px]">保存批注</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderZoteroSidebar(meta) {
+  state.zoteroFolders = meta.folders || [];
+  state.zoteroTags = meta.tags || [];
+
+  const folderList = document.getElementById("zotero-folder-list");
+  if (folderList) {
+    const isAll = state.zoteroFolderFilter === "";
+    const isUnfiled = state.zoteroFolderFilter === "0";
+    const rowCls = (active) =>
+      active
+        ? "bg-[#1c1917] text-white font-medium"
+        : "text-stone-700 hover:bg-[#f8f7f4]";
+    const customRows = state.zoteroFolders
+      .map((f) => {
+        const active = state.zoteroFolderFilter === String(f.id);
+        return `
+          <div class="group flex items-center justify-between gap-1 px-2.5 py-1.5 rounded ${rowCls(active)} transition">
+            <button type="button" onclick="selectZoteroFolder('${f.id}')" class="flex items-center gap-2 min-w-0 flex-1 text-left">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${esc(f.color)}"></span>
+              <span class="truncate">${esc(f.name)}</span>
+            </button>
+            <div class="flex items-center gap-1 shrink-0">
+              <span class="text-[10px] font-mono ${active ? "text-stone-300" : "text-stone-400"}">${f.paper_count || 0}</span>
+              <button type="button" onclick="renameZoteroFolder(${f.id}, '${esc(f.name)}')" class="opacity-60 hover:opacity-100 text-[10px] px-1" title="重命名">改</button>
+              <button type="button" onclick="deleteZoteroFolder(${f.id}, '${esc(f.name)}')" class="opacity-60 hover:opacity-100 text-[10px] px-1 ${active ? "text-red-300" : "text-[#9c351e]"}" title="删除文件夹（不删论文）">×</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    folderList.innerHTML = `
+      <button type="button" onclick="selectZoteroFolder('')" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded ${rowCls(isAll)} transition">
+        <span>全部收藏论文</span>
+        <span class="text-[10px] font-mono ${isAll ? "text-stone-300" : "text-stone-400"}">${meta.total_count || 0}</span>
+      </button>
+      <button type="button" onclick="selectZoteroFolder('0')" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded ${rowCls(isUnfiled)} transition">
+        <span class="inline-flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-stone-300 inline-block"></span>未分类</span>
+        <span class="text-[10px] font-mono ${isUnfiled ? "text-stone-300" : "text-stone-400"}">${meta.unfiled_count || 0}</span>
+      </button>
+      ${customRows}
+    `;
+  }
+
+  const tagCloud = document.getElementById("zotero-tag-cloud");
+  const clearTagBtn = document.getElementById("btn-clear-tag-filter");
+  if (clearTagBtn) clearTagBtn.classList.toggle("hidden", !state.zoteroTagFilter);
+  if (tagCloud) {
+    tagCloud.innerHTML = state.zoteroTags.length
+      ? state.zoteroTags
+          .map((t) => {
+            const active = state.zoteroTagFilter.toLowerCase() === t.name.toLowerCase();
+            return `<button type="button" onclick="selectZoteroTag('${esc(t.name)}')" class="px-2 py-0.5 rounded border transition ${
+              active
+                ? "bg-[#1c1917] text-white border-[#1c1917] font-medium"
+                : "bg-[#f8f7f4] text-stone-700 border-stone-200 hover:border-[#bf462b] hover:text-[#bf462b]"
+            }">${esc(t.name)} <span class="opacity-60 font-mono">${t.count}</span></button>`;
+          })
+          .join("")
+      : `<span class="text-stone-400 text-[11px]">在右侧论文卡片底部的「+ 标签」输入回车即可建立标签体系</span>`;
+  }
+
+  // Sync network dropdown options too
+  const netFolder = document.getElementById("net-folder-select");
+  if (netFolder) {
+    const prev = netFolder.value;
+    netFolder.innerHTML =
+      `<option value="">全部文件夹</option><option value="0">仅未分类</option>` +
+      state.zoteroFolders.map((f) => `<option value="${f.id}">${esc(f.name)} (${f.paper_count || 0})</option>`).join("");
+    netFolder.value = prev;
+  }
+  const netTag = document.getElementById("net-tag-select");
+  if (netTag) {
+    const prev = netTag.value;
+    netTag.innerHTML =
+      `<option value="">全部标签</option>` +
+      state.zoteroTags.map((t) => `<option value="${esc(t.name)}">${esc(t.name)} (${t.count})</option>`).join("");
+    netTag.value = prev;
+  }
+
+  // Update BibTeX & RIS download links to match active filter
+  const qsp = new URLSearchParams();
+  if (state.zoteroFolderFilter) qsp.set("folder_id", state.zoteroFolderFilter);
+  if (state.zoteroTagFilter) qsp.set("tag", state.zoteroTagFilter);
+  const suffix = qsp.toString() ? `?${qsp.toString()}` : "";
+  const bibBtn = document.getElementById("btn-export-bib");
+  const risBtn = document.getElementById("btn-export-ris");
+  if (bibBtn) bibBtn.href = `/api/papers/export/bibtex${suffix}`;
+  if (risBtn) risBtn.href = `/api/papers/export/ris${suffix}`;
+}
+
+let lastZoteroPapers = [];
+async function loadZoteroLibrary() {
+  const params = new URLSearchParams();
+  if (state.zoteroFolderFilter) params.set("folder_id", state.zoteroFolderFilter);
+  if (state.zoteroTagFilter) params.set("tag", state.zoteroTagFilter);
+  if (state.zoteroQuery) params.set("q", state.zoteroQuery);
+  const qs = params.toString();
+
+  const [meta, rows] = await Promise.all([
+    api("/api/papers/folders"),
+    api(`/api/papers/saved${qs ? `?${qs}` : ""}`),
+  ]);
+  lastZoteroPapers = rows;
+  renderZoteroSidebar(meta);
   renderPaperList(rows, "saved-papers-list", true);
+
+  const activeFolderObj = state.zoteroFolders.find((f) => String(f.id) === state.zoteroFolderFilter);
+  const folderName =
+    state.zoteroFolderFilter === "0"
+      ? "未分类"
+      : activeFolderObj
+        ? activeFolderObj.name
+        : "全部收藏论文";
+  const parts = [`${folderName} · 共 ${rows.length} 篇`];
+  if (state.zoteroTagFilter) parts.push(`标签：${state.zoteroTagFilter}`);
+  if (state.zoteroQuery) parts.push(`检索：${state.zoteroQuery}`);
+  const metaEl = document.getElementById("zotero-active-meta");
+  if (metaEl) metaEl.textContent = parts.join(" ｜ ");
+  const resetBtn = document.getElementById("btn-zotero-reset");
+  if (resetBtn) {
+    resetBtn.classList.toggle("hidden", !state.zoteroFolderFilter && !state.zoteroTagFilter && !state.zoteroQuery);
+  }
+}
+
+async function loadSavedPapers() {
+  await loadZoteroLibrary();
+}
+
+window.selectZoteroFolder = (fid) => {
+  state.zoteroFolderFilter = String(fid || "");
+  loadZoteroLibrary();
+};
+
+window.selectZoteroTag = (tag) => {
+  state.zoteroTagFilter = state.zoteroTagFilter.toLowerCase() === tag.toLowerCase() ? "" : tag;
+  loadZoteroLibrary();
+};
+
+window.renameZoteroFolder = async (fid, currentName) => {
+  const next = prompt("请输入新的文件夹名称：", currentName);
+  if (!next || next.trim() === currentName) return;
+  try {
+    await api(`/api/papers/folders/${fid}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: next.trim() }),
+    });
+    showToast("文件夹已重命名");
+    loadZoteroLibrary();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+};
+
+window.deleteZoteroFolder = async (fid, name) => {
+  if (!confirm(`确定删除文件夹「${name}」吗？其中的论文不会被删除，将自动移入「未分类」。`)) return;
+  await api(`/api/papers/folders/${fid}`, { method: "DELETE" });
+  if (state.zoteroFolderFilter === String(fid)) state.zoteroFolderFilter = "";
+  showToast("文件夹已删除");
+  loadZoteroLibrary();
+};
+
+window.updatePaperFolder = async (paperId, folderId) => {
+  await api(`/api/papers/saved/${encodeURIComponent(paperId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folder_id: Number(folderId) || 0 }),
+  });
+  showToast("已更新文献归属文件夹");
+  loadZoteroLibrary();
+};
+
+window.handleAddTagKey = async (e, paperId, inputEl) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const raw = (inputEl.value || "").trim();
+  if (!raw) return;
+  const p = state.paperCache[paperId];
+  const existing = (p && p.user_tags) || "";
+  const combined = existing ? `${existing}, ${raw}` : raw;
+  inputEl.value = "";
+  await api(`/api/papers/saved/${encodeURIComponent(paperId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_tags: combined }),
+  });
+  showToast(`已添加标签：${raw}`);
+  loadZoteroLibrary();
+};
+
+window.removePaperTag = async (paperId, tagToRemove) => {
+  const p = state.paperCache[paperId];
+  const existing = (p && (p.tags_list || (p.user_tags || "").split(/[,，、;；]+/))) || [];
+  const next = existing.map((t) => t.trim()).filter((t) => t && t.toLowerCase() !== tagToRemove.toLowerCase());
+  await api(`/api/papers/saved/${encodeURIComponent(paperId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_tags: next.join(", ") }),
+  });
+  loadZoteroLibrary();
+};
+
+window.togglePaperNoteEditor = (paperId) => {
+  const box = document.getElementById(`note-edit-${paperId}`);
+  if (!box) return;
+  box.classList.toggle("hidden");
+  if (!box.classList.contains("hidden")) {
+    const ta = document.getElementById(`note-input-${paperId}`);
+    if (ta) ta.focus();
+  }
+};
+
+window.savePaperNote = async (paperId) => {
+  const ta = document.getElementById(`note-input-${paperId}`);
+  if (!ta) return;
+  await api(`/api/papers/saved/${encodeURIComponent(paperId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_note: ta.value }),
+  });
+  showToast("研读批注已保存");
+  loadZoteroLibrary();
+};
+
+// ---------- Interactive Citation & Reference Network Engine (Zero-Dep HiDPI Canvas) ----------
+const netState = {
+  nodes: [],
+  edges: [],
+  nodeMap: {},
+  stats: null,
+  selectedId: null,
+  hoveredId: null,
+  dragNode: null,
+  isPanning: false,
+  panStartX: 0,
+  panStartY: 0,
+  tx: 0,
+  ty: 0,
+  scale: 1,
+  rafId: null,
+  ticksLeft: 0,
+  bound: false,
+  width: 640,
+  height: 480,
+};
+
+function stopNetworkLoop() {
+  if (netState.rafId) {
+    cancelAnimationFrame(netState.rafId);
+    netState.rafId = null;
+  }
+}
+
+function getVisibleNetworkEdges() {
+  const showCoupling = document.getElementById("net-show-coupling")?.checked !== false;
+  return netState.edges.filter((e) => showCoupling || e.kind !== "coupling");
+}
+
+function getNeighborSet(nodeId) {
+  const set = new Set([nodeId]);
+  getVisibleNetworkEdges().forEach((e) => {
+    if (e.source === nodeId) set.add(e.target);
+    if (e.target === nodeId) set.add(e.source);
+  });
+  return set;
+}
+
+function drawCitationNetwork() {
+  const canvas = document.getElementById("citation-network-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = netState.width;
+  const h = netState.height;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  // Subtle archival dot paper background
+  ctx.fillStyle = "#faf9f6";
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "#e5e2dc";
+  const step = 28;
+  for (let gx = ((netState.tx % step) + step) % step; gx < w; gx += step) {
+    for (let gy = ((netState.ty % step) + step) % step; gy < h; gy += step) {
+      ctx.fillRect(gx, gy, 1, 1);
+    }
+  }
+
+  ctx.translate(w / 2 + netState.tx, h / 2 + netState.ty);
+  ctx.scale(netState.scale, netState.scale);
+
+  const focusId = netState.hoveredId || netState.selectedId;
+  const activeSet = focusId ? getNeighborSet(focusId) : null;
+  const visEdges = getVisibleNetworkEdges();
+
+  // Draw edges
+  visEdges.forEach((e) => {
+    const a = netState.nodeMap[e.source];
+    const b = netState.nodeMap[e.target];
+    if (!a || !b) return;
+    const isHit = !activeSet || e.source === focusId || e.target === focusId;
+    ctx.save();
+    ctx.globalAlpha = isHit ? (e.kind === "direct" ? 0.85 : e.kind === "cocited" ? 0.65 : 0.45) : 0.1;
+
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const sx = a.x + ux * (a.r + 2);
+    const sy = a.y + uy * (a.r + 2);
+    const ex = b.x - ux * (b.r + 5);
+    const ey = b.y - uy * (b.r + 5);
+
+    ctx.beginPath();
+    if (e.kind === "direct") {
+      ctx.strokeStyle = "#bf462b";
+      ctx.lineWidth = isHit && focusId ? 2 : 1.5;
+    } else if (e.kind === "cocited") {
+      ctx.strokeStyle = "#ca8a04";
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.25;
+    } else {
+      ctx.strokeStyle = "#a8a29e";
+      ctx.setLineDash([2, 4]);
+      ctx.lineWidth = 1.1;
+    }
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    // Arrowhead for directed citations (direct + cocited)
+    if (e.kind === "direct" || e.kind === "cocited") {
+      ctx.setLineDash([]);
+      const angle = Math.atan2(dy, dx);
+      const headLen = e.kind === "direct" ? 7.5 : 5.5;
+      ctx.fillStyle = e.kind === "direct" ? "#bf462b" : "#ca8a04";
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - headLen * Math.cos(angle - Math.PI / 6), ey - headLen * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(ex - headLen * Math.cos(angle + Math.PI / 6), ey - headLen * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+
+  // Draw nodes
+  netState.nodes.forEach((n) => {
+    const isSelected = n.id === netState.selectedId;
+    const isHovered = n.id === netState.hoveredId;
+    const isHit = !activeSet || activeSet.has(n.id);
+    ctx.save();
+    ctx.globalAlpha = isHit ? 1 : 0.2;
+
+    if (isSelected || isHovered) {
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r + 5, 0, Math.PI * 2);
+      ctx.fillStyle = n.kind === "cocited" ? "rgba(234,179,8,0.22)" : "rgba(191,70,43,0.18)";
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+    if (n.kind === "cocited") {
+      ctx.fillStyle = "#fffbeb";
+      ctx.fill();
+      ctx.setLineDash([3, 2.5]);
+      ctx.strokeStyle = "#ca8a04";
+      ctx.lineWidth = isSelected ? 2.5 : 1.8;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.fillStyle = n.folder_color || "#1b2a4a";
+      ctx.fill();
+      ctx.strokeStyle = isSelected ? "#bf462b" : "#ffffff";
+      ctx.lineWidth = isSelected ? 2.8 : 2;
+      ctx.stroke();
+    }
+
+    // Crisp short label for key / hovered / selected nodes or zoomed in
+    const showLabel =
+      isSelected ||
+      isHovered ||
+      netState.nodes.length <= 18 ||
+      netState.scale >= 1.15 ||
+      (n.in_deg + n.out_deg) >= 2;
+    if (showLabel) {
+      const shortTitle = n.title.length > 26 ? `${n.title.slice(0, 25)}…` : n.title;
+      const label = n.year ? `${shortTitle} (${n.year})` : shortTitle;
+      ctx.font = `${isSelected || isHovered ? "600 " : ""}11px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+      const tw = ctx.measureText(label).width;
+      const lx = n.x + n.r + 5;
+      const ly = n.y + 4;
+      ctx.fillStyle = "rgba(250, 249, 246, 0.88)";
+      ctx.fillRect(lx - 3, ly - 11, tw + 6, 15);
+      ctx.fillStyle = n.kind === "cocited" ? "#92400e" : "#1c1917";
+      ctx.fillText(label, lx, ly);
+    }
+    ctx.restore();
+  });
+
+  ctx.restore();
+}
+
+function stepNetworkSimulation() {
+  const nodes = netState.nodes;
+  const edges = getVisibleNetworkEdges();
+  const N = nodes.length;
+  if (!N) return;
+
+  let energy = 0;
+  // Repulsion
+  for (let i = 0; i < N; i++) {
+    for (let j = i + 1; j < N; j++) {
+      const a = nodes[i];
+      const b = nodes[j];
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
+      let d2 = dx * dx + dy * dy + 0.01;
+      const minD = a.r + b.r + 36;
+      const dist = Math.sqrt(d2);
+      const rep = (2400 / d2) + (dist < minD ? (minD - dist) * 0.25 : 0);
+      const fx = (dx / dist) * rep;
+      const fy = (dy / dist) * rep;
+      a.vx -= fx;
+      a.vy -= fy;
+      b.vx += fx;
+      b.vy += fy;
+    }
+  }
+  // Edge attraction
+  edges.forEach((e) => {
+    const a = netState.nodeMap[e.source];
+    const b = netState.nodeMap[e.target];
+    if (!a || !b) return;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const targetLen = e.kind === "direct" ? 105 : e.kind === "cocited" ? 125 : 145;
+    const k = e.kind === "direct" ? 0.025 : 0.015;
+    const force = (dist - targetLen) * k;
+    const fx = (dx / dist) * force;
+    const fy = (dy / dist) * force;
+    a.vx += fx;
+    a.vy += fy;
+    b.vx -= fx;
+    b.vy -= fy;
+  });
+  // Gentle center gravity + integrate
+  nodes.forEach((n) => {
+    if (n === netState.dragNode) {
+      n.vx = 0;
+      n.vy = 0;
+      return;
+    }
+    n.vx -= n.x * 0.008;
+    n.vy -= n.y * 0.008;
+    n.vx *= 0.82;
+    n.vy *= 0.82;
+    n.x += Math.max(-14, Math.min(14, n.vx));
+    n.y += Math.max(-14, Math.min(14, n.vy));
+    energy += Math.abs(n.vx) + Math.abs(n.vy);
+  });
+
+  drawCitationNetwork();
+  netState.ticksLeft -= 1;
+  if (netState.ticksLeft > 0 && (energy > 0.25 || netState.dragNode)) {
+    netState.rafId = requestAnimationFrame(stepNetworkSimulation);
+  } else {
+    netState.rafId = null;
+  }
+}
+
+function wakeNetworkSim(ticks = 90) {
+  netState.ticksLeft = Math.max(netState.ticksLeft, ticks);
+  if (!netState.rafId) {
+    netState.rafId = requestAnimationFrame(stepNetworkSimulation);
+  }
+}
+
+function screenToWorld(canvas, clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const sx = clientX - rect.left;
+  const sy = clientY - rect.top;
+  return {
+    x: (sx - netState.width / 2 - netState.tx) / netState.scale,
+    y: (sy - netState.height / 2 - netState.ty) / netState.scale,
+  };
+}
+
+function findNodeAt(wx, wy) {
+  for (let i = netState.nodes.length - 1; i >= 0; i--) {
+    const n = netState.nodes[i];
+    if (Math.hypot(wx - n.x, wy - n.y) <= n.r + 6) return n;
+  }
+  return null;
+}
+
+function bindNetworkCanvasEvents() {
+  if (netState.bound) return;
+  const canvas = document.getElementById("citation-network-canvas");
+  if (!canvas) return;
+  netState.bound = true;
+
+  let moved = false;
+  canvas.addEventListener("pointerdown", (ev) => {
+    canvas.setPointerCapture(ev.pointerId);
+    moved = false;
+    const pt = screenToWorld(canvas, ev.clientX, ev.clientY);
+    const hit = findNodeAt(pt.x, pt.y);
+    if (hit) {
+      netState.dragNode = hit;
+      wakeNetworkSim(60);
+    } else {
+      netState.isPanning = true;
+      netState.panStartX = ev.clientX - netState.tx;
+      netState.panStartY = ev.clientY - netState.ty;
+    }
+  });
+
+  canvas.addEventListener("pointermove", (ev) => {
+    const pt = screenToWorld(canvas, ev.clientX, ev.clientY);
+    if (netState.dragNode) {
+      moved = true;
+      netState.dragNode.x = pt.x;
+      netState.dragNode.y = pt.y;
+      wakeNetworkSim(40);
+      drawCitationNetwork();
+      return;
+    }
+    if (netState.isPanning) {
+      moved = true;
+      netState.tx = ev.clientX - netState.panStartX;
+      netState.ty = ev.clientY - netState.panStartY;
+      drawCitationNetwork();
+      return;
+    }
+    const hit = findNodeAt(pt.x, pt.y);
+    const nextHover = hit ? hit.id : null;
+    if (nextHover !== netState.hoveredId) {
+      netState.hoveredId = nextHover;
+      canvas.style.cursor = hit ? "pointer" : "grab";
+      drawCitationNetwork();
+    }
+  });
+
+  const endPointer = (ev) => {
+    const wasDrag = netState.dragNode;
+    netState.dragNode = null;
+    netState.isPanning = false;
+    if (!moved) {
+      const pt = screenToWorld(canvas, ev.clientX, ev.clientY);
+      const hit = findNodeAt(pt.x, pt.y);
+      netState.selectedId = hit ? hit.id : null;
+      drawCitationNetwork();
+      renderNetworkInspector();
+    } else if (wasDrag) {
+      netState.selectedId = wasDrag.id;
+      renderNetworkInspector();
+    }
+  };
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+
+  canvas.addEventListener(
+    "wheel",
+    (ev) => {
+      ev.preventDefault();
+      const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+      netState.scale = Math.max(0.45, Math.min(2.6, netState.scale * factor));
+      drawCitationNetwork();
+    },
+    { passive: false }
+  );
+
+  window.addEventListener("resize", () => {
+    if (state.savedTab !== "network") return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 0) {
+      netState.width = rect.width;
+      netState.height = rect.height;
+      drawCitationNetwork();
+    }
+  });
+}
+
+window.clearNetworkSelection = () => {
+  netState.selectedId = null;
+  drawCitationNetwork();
+  renderNetworkInspector();
+};
+
+window.focusNetworkNode = (id) => {
+  const n = netState.nodeMap[id];
+  if (!n) return;
+  netState.selectedId = id;
+  netState.tx = -n.x * netState.scale;
+  netState.ty = -n.y * netState.scale;
+  drawCitationNetwork();
+  renderNetworkInspector();
+};
+
+window.saveCocitedNode = async (id, btn) => {
+  const n = netState.nodeMap[id];
+  if (!n) return;
+  if (btn) {
+    btn.classList.add("is-saved");
+    playStarBurst(btn);
+  }
+  bumpSavedNavBadge();
+  await api("/api/papers/save", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: n.id,
+      doi: n.doi || "",
+      title: n.title,
+      publication_year: n.year || null,
+      journal_name: n.journal_name || "",
+      publisher_name: n.publisher_name || "",
+      authors: n.authors || "",
+      cited_by_count: n.cited_by_count || 0,
+      is_oa: !!n.is_oa,
+      oa_status: n.oa_status || "",
+      oa_url: n.oa_url || "",
+      abstract: n.abstract || "",
+      referenced_works: n.referenced_works || [],
+    }),
+  });
+  state.savedPaperIds.add(n.id);
+  showToast(`已收录奠基文献：${n.title.slice(0, 28)}…`);
+  await Promise.all([loadOverview(), loadCitationNetwork(false)]);
+};
+
+function renderNetworkInspector() {
+  const box = document.getElementById("net-inspector");
+  if (!box) return;
+  const n = netState.selectedId ? netState.nodeMap[netState.selectedId] : null;
+  if (!n) {
+    if (!netState.nodes.length) {
+      box.innerHTML = `<div class="text-xs text-stone-400 text-center py-10">暂无可展示的文献节点</div>`;
+      return;
+    }
+    const ranked = [...netState.nodes]
+      .sort((a, b) => (b.in_deg + b.out_deg) - (a.in_deg + a.out_deg) || (b.cited_by_count || 0) - (a.cited_by_count || 0))
+      .slice(0, 10);
+    box.innerHTML = `
+      <div class="pb-2 border-b border-stone-200">
+        <div class="text-xs font-bold text-[#1c1917]">核心枢纽与高引节点</div>
+        <div class="text-[11px] text-stone-500 mt-0.5">点击任意文献定位并高亮其引文脉络</div>
+      </div>
+      <div class="space-y-2">
+        ${ranked
+          .map(
+            (it) => `
+          <button type="button" onclick="focusNetworkNode('${esc(it.id)}')" class="w-full text-left p-2.5 rounded border border-stone-200 hover:border-[#bf462b] bg-[#faf9f6] transition space-y-1">
+            <div class="flex items-center justify-between gap-2 text-[10px]">
+              <span class="inline-flex items-center gap-1.5 font-medium ${it.kind === "cocited" ? "text-[#92400e]" : "text-stone-600"}">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(it.folder_color || "#1b2a4a")}"></span>
+                ${it.kind === "cocited" ? `共引奠基 · ${it.shared_by}篇共引` : esc(it.folder_name || "未分类")}
+              </span>
+              <span class="font-mono text-stone-400">${it.year || "-"} · 被引 ${it.cited_by_count || 0}</span>
+            </div>
+            <div class="text-xs font-semibold text-[#1c1917] leading-snug">${esc(it.title)}</div>
+          </button>`
+          )
+          .join("")}
+      </div>
+    `;
+    return;
+  }
+
+  const visEdges = getVisibleNetworkEdges();
+  const citesList = visEdges
+    .filter((e) => (e.kind === "direct" || e.kind === "cocited") && e.source === n.id)
+    .map((e) => netState.nodeMap[e.target])
+    .filter(Boolean);
+  const citedByList = visEdges
+    .filter((e) => (e.kind === "direct" || e.kind === "cocited") && e.target === n.id)
+    .map((e) => netState.nodeMap[e.source])
+    .filter(Boolean);
+  const coupledList = visEdges
+    .filter((e) => e.kind === "coupling" && (e.source === n.id || e.target === n.id))
+    .map((e) => ({ node: netState.nodeMap[e.source === n.id ? e.target : e.source], weight: e.weight }))
+    .filter((x) => x.node);
+
+  const linkHref = n.oa_url || (n.doi ? (n.doi.startsWith("http") ? n.doi : `https://doi.org/${n.doi}`) : "");
+  const renderMiniList = (items, emptyText) =>
+    items.length
+      ? items
+          .map(
+            (m) => `
+          <button type="button" onclick="focusNetworkNode('${esc(m.id)}')" class="w-full text-left px-2.5 py-1.5 rounded bg-[#f8f7f4] hover:bg-[#faf0ec] border border-stone-200 text-[11px] leading-snug transition">
+            <div class="font-medium text-[#1c1917]">${esc(m.title)}</div>
+            <div class="text-[10px] text-stone-400 mt-0.5">${m.year || "-"} · ${esc(m.journal_name || "-")}</div>
+          </button>`
+          )
+          .join("")
+      : `<div class="text-[11px] text-stone-400">${emptyText}</div>`;
+
+  box.innerHTML = `
+    <div class="flex items-center justify-between gap-2 pb-2 border-b border-stone-200">
+      <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold ${n.kind === "cocited" ? "text-[#92400e]" : "text-[#1b2a4a]"}">
+        <span class="w-2.5 h-2.5 rounded-full" style="background:${esc(n.folder_color || "#1b2a4a")}"></span>
+        ${n.kind === "cocited" ? `高频共引文献（被 ${n.shared_by} 篇收藏共同引用）` : `已收藏 · ${esc(n.folder_name || "未分类")}`}
+      </span>
+      <button type="button" onclick="clearNetworkSelection()" class="text-[11px] text-stone-400 hover:text-[#1c1917]">返回总览</button>
+    </div>
+
+    <div class="space-y-1.5">
+      <h4 class="font-editorial text-sm font-bold text-[#1c1917] leading-snug">
+        ${linkHref ? `<a href="${esc(linkHref)}" target="_blank" rel="noopener" class="hover:text-[#bf462b] hover:underline">${esc(n.title)}</a>` : esc(n.title)}
+      </h4>
+      <div class="text-[11px] text-stone-500">${n.year || "-"} · ${esc(n.journal_name || "学术文献")} · 被引 ${n.cited_by_count || 0}</div>
+      ${n.authors ? `<div class="text-[11px] text-stone-500">作者：${esc(n.authors)}</div>` : ""}
+      ${
+        n.tags && n.tags.length
+          ? `<div class="flex flex-wrap gap-1 pt-1">${n.tags.map((t) => `<span class="px-1.5 py-0.5 rounded bg-[#faf6f2] border border-[#e6c8ba] text-[#9c351e] text-[10px]">${esc(t)}</span>`).join("")}</div>`
+          : ""
+      }
+      ${n.user_note ? `<div class="p-2 rounded bg-[#faf9f6] border-l-2 border-[#eab308] text-[11px] text-stone-700">${esc(n.user_note)}</div>` : ""}
+      ${
+        n.kind === "cocited"
+          ? `<div class="pt-1.5">
+               <button type="button" onclick="saveCocitedNode('${esc(n.id)}', this)" class="btn-save-star w-full justify-center px-3 py-1.5 rounded border border-[#eab308] bg-[#fffbeb] text-[#92400e] hover:bg-[#fef3c7] text-xs font-medium">
+                 ${STAR_ICON_SVG}<span class="save-label">一键补收至我的文献库</span>
+               </button>
+             </div>`
+          : ""
+      }
+    </div>
+
+    <div class="space-y-2 pt-2 border-t border-stone-100">
+      <div class="text-[11px] font-semibold text-[#bf462b]">指向引用（引用了 ${citesList.length} 篇）</div>
+      <div class="space-y-1.5">${renderMiniList(citesList, "当前筛选集合内暂无出边引用")}</div>
+    </div>
+
+    <div class="space-y-2 pt-2 border-t border-stone-100">
+      <div class="text-[11px] font-semibold text-[#1b2a4a]">被本库引用（被 ${citedByList.length} 篇引用）</div>
+      <div class="space-y-1.5">${renderMiniList(citedByList, "当前筛选集合内暂无入边被引")}</div>
+    </div>
+
+    ${
+      coupledList.length
+        ? `<div class="space-y-2 pt-2 border-t border-stone-100">
+             <div class="text-[11px] font-semibold text-stone-600">参考文献耦合（共享 ≥2 篇引文 · ${coupledList.length} 篇）</div>
+             <div class="space-y-1.5">
+               ${coupledList
+                 .map(
+                   (c) => `
+                 <button type="button" onclick="focusNetworkNode('${esc(c.node.id)}')" class="w-full text-left px-2.5 py-1.5 rounded bg-[#f8f7f4] hover:bg-stone-100 border border-stone-200 text-[11px]">
+                   <div class="font-medium text-[#1c1917]">${esc(c.node.title)}</div>
+                   <div class="text-[10px] text-stone-500 mt-0.5">共享 ${c.weight} 篇参考文献 · ${c.node.year || "-"}</div>
+                 </button>`
+                 )
+                 .join("")}
+             </div>
+           </div>`
+        : ""
+    }
+  `;
+}
+
+async function loadCitationNetwork(forceSync = false) {
+  stopNetworkLoop();
+  bindNetworkCanvasEvents();
+  const metaEl = document.getElementById("net-stats-meta");
+  const emptyOverlay = document.getElementById("net-empty-overlay");
+  if (metaEl) metaEl.textContent = forceSync ? "正在从 OpenAlex 同步参考文献脉络..." : "正在构建引文与共引网络...";
+
+  // Ensure folder/tag selectors are populated even if user jumps straight to network tab
+  if (!state.zoteroFolders.length && !state.zoteroTags.length) {
+    try {
+      const fMeta = await api("/api/papers/folders");
+      renderZoteroSidebar(fMeta);
+    } catch {}
+  }
+
+  const folderId = document.getElementById("net-folder-select")?.value || "";
+  const tag = document.getElementById("net-tag-select")?.value || "";
+  const showCocited = document.getElementById("net-show-cocited")?.checked !== false;
+  const params = new URLSearchParams({
+    include_cocited: String(showCocited),
+    force_sync: String(forceSync),
+  });
+  if (folderId) params.set("folder_id", folderId);
+  if (tag) params.set("tag", tag);
+
+  try {
+    const data = await api(`/api/papers/network?${params.toString()}`);
+    const canvas = document.getElementById("citation-network-canvas");
+    if (canvas) {
+      const rect = canvas.getBoundingClientRect();
+      netState.width = Math.max(300, rect.width || 640);
+      netState.height = Math.max(360, rect.height || 480);
+    }
+
+    const s = data.stats || {};
+    if (metaEl) {
+      metaEl.textContent = `已收藏 ${s.saved_count || 0} 篇 · 直接互引 ${s.direct_edges || 0} 条 · 共引奠基 ${s.cocited_hubs || 0} 篇 · 文献耦合 ${s.coupling_edges || 0} 组`;
+    }
+
+    const rawNodes = data.nodes || [];
+    if (!rawNodes.length) {
+      netState.nodes = [];
+      netState.edges = [];
+      netState.nodeMap = {};
+      netState.selectedId = null;
+      if (emptyOverlay) emptyOverlay.classList.remove("hidden");
+      drawCitationNetwork();
+      renderNetworkInspector();
+      return;
+    }
+    if (emptyOverlay) emptyOverlay.classList.add("hidden");
+
+    // Golden-angle spiral initial layout so graph converges gracefully
+    netState.nodes = rawNodes.map((n, idx) => {
+      const angle = idx * 2.39996;
+      const rad = 36 + Math.sqrt(idx + 1) * 34;
+      const r =
+        n.kind === "cocited"
+          ? Math.min(18, 9 + (n.shared_by || 2) * 1.6)
+          : Math.min(20, 8 + Math.sqrt(n.cited_by_count || 0) * 0.55 + ((n.in_deg || 0) + (n.out_deg || 0)) * 1.5);
+      return { ...n, x: Math.cos(angle) * rad, y: Math.sin(angle) * rad, vx: 0, vy: 0, r };
+    });
+    netState.nodeMap = {};
+    netState.nodes.forEach((n) => {
+      netState.nodeMap[n.id] = n;
+    });
+    netState.edges = data.edges || [];
+    netState.stats = s;
+    if (netState.selectedId && !netState.nodeMap[netState.selectedId]) netState.selectedId = null;
+    netState.tx = 0;
+    netState.ty = 0;
+    netState.scale = netState.width < 480 ? 0.82 : 1;
+
+    renderNetworkInspector();
+    wakeNetworkSim(180);
+  } catch (err) {
+    if (metaEl) metaEl.textContent = `加载失败：${err.message}`;
+  }
 }
 
 // ---------- AI Literature Review Workbench ----------
@@ -1112,11 +2027,13 @@ async function initReviewWorkbench() {
     box.innerHTML = `<div class="text-stone-400 py-2">暂无收藏论文。可将上方「文献来源」切为 <b>由本站自动检索文献</b>，或先去「前沿论文检索」收藏论文。</div>`;
     return;
   }
+  const preSet = Array.isArray(state.reviewPreselectIds) ? new Set(state.reviewPreselectIds) : null;
+  state.reviewPreselectIds = null;
   box.innerHTML = rows
     .map(
       (p) => `
       <label class="flex items-start gap-2 p-1.5 rounded hover:bg-white cursor-pointer">
-        <input type="checkbox" class="rv-paper-cb mt-0.5 accent-[#bf462b]" value="${esc(p.id)}" checked />
+        <input type="checkbox" class="rv-paper-cb mt-0.5 accent-[#bf462b]" value="${esc(p.id)}" ${!preSet || preSet.has(p.id) ? "checked" : ""} />
         <span class="leading-snug"><b class="text-[#1c1917]">${esc(p.title)}</b> <span class="text-stone-400">(${esc(p.publication_year || "-")} · ${esc(p.journal_name || "-")})</span></span>
       </label>`
     )
@@ -1933,8 +2850,100 @@ function bindEvents() {
   });
 
   document.getElementById("btn-saved-tab-r").addEventListener("click", () => switchSavedTab("review"));
-  document.getElementById("btn-saved-tab-j").addEventListener("click", () => switchSavedTab("journals"));
   document.getElementById("btn-saved-tab-p").addEventListener("click", () => switchSavedTab("papers"));
+  document.getElementById("btn-saved-tab-n").addEventListener("click", () => switchSavedTab("network"));
+  document.getElementById("btn-saved-tab-j").addEventListener("click", () => switchSavedTab("journals"));
+
+  // Zotero folders, search, and network bindings
+  document.getElementById("btn-toggle-new-folder")?.addEventListener("click", () => {
+    const f = document.getElementById("form-new-folder");
+    if (!f) return;
+    f.classList.toggle("hidden");
+    if (!f.classList.contains("hidden")) document.getElementById("new-folder-name")?.focus();
+  });
+  document.querySelectorAll(".folder-color-opt").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.zoteroNewColor = b.dataset.color || "#bf462b";
+      document.querySelectorAll(".folder-color-opt").forEach((x) => {
+        x.classList.toggle("ring-2", x === b);
+        x.classList.toggle("ring-offset-1", x === b);
+        x.classList.toggle("ring-[#1c1917]", x === b);
+      });
+    });
+  });
+  document.getElementById("form-new-folder")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("new-folder-name");
+    const name = (input?.value || "").trim();
+    if (!name) return;
+    try {
+      await api("/api/papers/folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, color: state.zoteroNewColor }),
+      });
+      input.value = "";
+      document.getElementById("form-new-folder").classList.add("hidden");
+      showToast(`已创建文件夹：${name}`);
+      loadZoteroLibrary();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+  document.getElementById("btn-clear-tag-filter")?.addEventListener("click", () => {
+    state.zoteroTagFilter = "";
+    loadZoteroLibrary();
+  });
+  document.getElementById("btn-zotero-reset")?.addEventListener("click", () => {
+    state.zoteroFolderFilter = "";
+    state.zoteroTagFilter = "";
+    state.zoteroQuery = "";
+    const inp = document.getElementById("zotero-paper-q");
+    if (inp) inp.value = "";
+    loadZoteroLibrary();
+  });
+  let zotTimer;
+  document.getElementById("zotero-paper-q")?.addEventListener("input", (e) => {
+    clearTimeout(zotTimer);
+    zotTimer = setTimeout(() => {
+      state.zoteroQuery = e.target.value.trim();
+      loadZoteroLibrary();
+    }, 220);
+  });
+  document.getElementById("btn-open-current-network")?.addEventListener("click", () => {
+    const nf = document.getElementById("net-folder-select");
+    const nt = document.getElementById("net-tag-select");
+    if (nf) nf.value = state.zoteroFolderFilter || "";
+    if (nt) nt.value = state.zoteroTagFilter || "";
+    switchSavedTab("network");
+  });
+  document.getElementById("btn-review-from-folder")?.addEventListener("click", () => {
+    state.reviewPreselectIds = lastZoteroPapers.map((p) => p.id);
+    switchSavedTab("review");
+  });
+
+  ["net-folder-select", "net-tag-select", "net-show-cocited"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", () => loadCitationNetwork(false));
+  });
+  document.getElementById("net-show-coupling")?.addEventListener("change", () => {
+    drawCitationNetwork();
+    renderNetworkInspector();
+  });
+  document.getElementById("btn-net-sync")?.addEventListener("click", () => loadCitationNetwork(true));
+  document.getElementById("btn-net-reset-view")?.addEventListener("click", () => {
+    netState.tx = 0;
+    netState.ty = 0;
+    netState.scale = netState.width < 480 ? 0.82 : 1;
+    drawCitationNetwork();
+  });
+  document.getElementById("btn-net-zoom-in")?.addEventListener("click", () => {
+    netState.scale = Math.min(2.6, netState.scale * 1.2);
+    drawCitationNetwork();
+  });
+  document.getElementById("btn-net-zoom-out")?.addEventListener("click", () => {
+    netState.scale = Math.max(0.45, netState.scale * 0.82);
+    drawCitationNetwork();
+  });
 
   // Review workbench events
   document.getElementById("rv-source").addEventListener("change", (e) => {

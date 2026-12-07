@@ -446,6 +446,11 @@ async def search_papers(
         s_type = src.get("type") or ""
         source_name = src.get("display_name") or ""
 
+        ref_ids = [
+            (rw.split("/")[-1])
+            for rw in (w.get("referenced_works") or [])[:120]
+            if isinstance(rw, str) and rw.strip()
+        ]
         results.append(
             {
                 "id": (w.get("id") or "").split("/")[-1],
@@ -470,6 +475,7 @@ async def search_papers(
                 "is_oa": bool(oa.get("is_oa")),
                 "oa_status": oa.get("oa_status") or "",
                 "abstract": abstract,
+                "referenced_works": ref_ids,
             }
         )
 
@@ -482,3 +488,117 @@ async def search_papers(
     }
     _cache_set(cache_key, payload)
     return payload
+
+
+_WORK_BRIEF_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_WORK_BRIEF_TTL = 1800
+
+
+async def fetch_works_references_batch(work_ids: List[str]) -> Dict[str, List[str]]:
+    """Batch-fetch OpenAlex referenced_works IDs (up to 50 works per single HTTP call)."""
+    clean_ids = [w.strip().split("/")[-1] for w in work_ids if w and re.match(r"^W\d+$", w.strip().split("/")[-1])]
+    if not clean_ids:
+        return {}
+    out: Dict[str, List[str]] = {}
+    async with httpx.AsyncClient(timeout=15.0, headers=HEADERS) as client:
+        for i in range(0, len(clean_ids), 45):
+            chunk = clean_ids[i : i + 45]
+            try:
+                resp = await client.get(
+                    f"{OPENALEX_BASE}/works",
+                    params={
+                        "filter": f"openalex:{'|'.join(chunk)}",
+                        "select": "id,referenced_works",
+                        "per-page": len(chunk),
+                    },
+                )
+                if resp.status_code != 200:
+                    continue
+                for w in resp.json().get("results") or []:
+                    wid = (w.get("id") or "").split("/")[-1]
+                    refs = [
+                        rw.split("/")[-1]
+                        for rw in (w.get("referenced_works") or [])[:150]
+                        if isinstance(rw, str) and rw.strip()
+                    ]
+                    if wid:
+                        out[wid] = refs
+            except Exception:
+                continue
+    return out
+
+
+async def fetch_works_brief_batch(work_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Batch-fetch lightweight metadata for co-cited hub works (cached 30 min)."""
+    now = time.time()
+    clean_ids = [w.strip().split("/")[-1] for w in work_ids if w and re.match(r"^W\d+$", w.strip().split("/")[-1])]
+    result: Dict[str, Dict[str, Any]] = {}
+    missing: List[str] = []
+    for wid in clean_ids:
+        cached = _WORK_BRIEF_CACHE.get(wid)
+        if cached and (now - cached[0]) < _WORK_BRIEF_TTL:
+            result[wid] = cached[1]
+        else:
+            missing.append(wid)
+    if not missing:
+        return result
+
+    async with httpx.AsyncClient(timeout=15.0, headers=HEADERS) as client:
+        for i in range(0, len(missing), 25):
+            chunk = missing[i : i + 25]
+            try:
+                resp = await client.get(
+                    f"{OPENALEX_BASE}/works",
+                    params={
+                        "filter": f"openalex:{'|'.join(chunk)}",
+                        "select": "id,display_name,publication_year,publication_date,cited_by_count,doi,primary_location,authorships,open_access,abstract_inverted_index,referenced_works",
+                        "per-page": len(chunk),
+                    },
+                )
+                if resp.status_code != 200:
+                    continue
+                for w in resp.json().get("results") or []:
+                    wid = (w.get("id") or "").split("/")[-1]
+                    if not wid:
+                        continue
+                    loc = w.get("primary_location") or {}
+                    src = loc.get("source") or {}
+                    oa = w.get("open_access") or {}
+                    auths = [
+                        (a.get("author") or {}).get("display_name", "")
+                        for a in (w.get("authorships") or [])[:5]
+                    ]
+                    authors_str = ", ".join(a for a in auths if a)
+                    if len(w.get("authorships") or []) > 5:
+                        authors_str += " et al."
+                    doi_raw = w.get("doi") or ""
+                    brief = {
+                        "id": wid,
+                        "title": (w.get("display_name") or wid).strip(),
+                        "publication_year": w.get("publication_year"),
+                        "publication_date": w.get("publication_date") or "",
+                        "journal_name": src.get("display_name") or "",
+                        "publisher_name": src.get("host_organization_name") or "",
+                        "authors": authors_str,
+                        "cited_by_count": w.get("cited_by_count") or 0,
+                        "doi": doi_raw,
+                        "doi_url": doi_raw if doi_raw.startswith("http") else (f"https://doi.org/{doi_raw}" if doi_raw else ""),
+                        "is_oa": bool(oa.get("is_oa")),
+                        "oa_status": oa.get("oa_status") or "",
+                        "oa_url": oa.get("oa_url") or "",
+                        "abstract": _reconstruct_abstract(w.get("abstract_inverted_index")),
+                        "referenced_works": [
+                            rw.split("/")[-1]
+                            for rw in (w.get("referenced_works") or [])[:120]
+                            if isinstance(rw, str) and rw.strip()
+                        ],
+                    }
+                    if len(_WORK_BRIEF_CACHE) > 200:
+                        oldest = sorted(_WORK_BRIEF_CACHE.items(), key=lambda kv: kv[1][0])[:60]
+                        for k, _ in oldest:
+                            _WORK_BRIEF_CACHE.pop(k, None)
+                    _WORK_BRIEF_CACHE[wid] = (now, brief)
+                    result[wid] = brief
+            except Exception:
+                continue
+    return result

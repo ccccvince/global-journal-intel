@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_14" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_16" />
   <script defer src="/static/chart.umd.min.js?v=4.4.3"></script>
   <style>
     html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
@@ -61,6 +61,66 @@
     </header>
 
     <main class="max-w-6xl w-full mx-auto p-3.5 sm:p-6 space-y-5 sm:space-y-6">
+
+      <!-- 0A. Server Health & Memory Monitor (Zero-overhead /proc inspection) -->
+      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">服务器内存与运行健康监控</h2>
+            <p class="text-xs text-stone-500 mt-0.5">按需直读系统 `/proc` 与 SQLite 文件状态（零常驻监控开销），实时掌握 GCP 节点内存、Swap、CPU 负载与数据库体积。</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="sys-status-pill" class="px-2.5 py-1 rounded text-xs font-semibold bg-emerald-100 text-emerald-800">运行正常</span>
+            <button type="button" onclick="loadSystemHealth()" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs font-medium text-stone-700">
+              刷新状态
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <!-- RAM -->
+          <div class="p-3.5 rounded bg-[#f8f7f4] border border-stone-200 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-stone-500">系统内存（RAM）</span>
+              <span id="sys-ram-pct" class="font-mono font-bold text-[#1c1917]">-</span>
+            </div>
+            <div class="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+              <div id="sys-ram-bar" class="h-full bg-[#1b2a4a] transition-all" style="width: 0%"></div>
+            </div>
+            <div id="sys-ram-detail" class="text-[11px] text-stone-500 font-mono">已用 - / 总计 - MB</div>
+            <div id="sys-rss-detail" class="text-[11px] text-stone-500">应用进程 RSS：- MB · Swap：-</div>
+          </div>
+
+          <!-- CPU & Uptime -->
+          <div class="p-3.5 rounded bg-[#f8f7f4] border border-stone-200 space-y-1.5">
+            <div class="text-xs text-stone-500">CPU 负载与运行时长</div>
+            <div id="sys-load-val" class="font-editorial text-xl font-bold text-[#1c1917]">- / - / -</div>
+            <div id="sys-cpu-meta" class="text-[11px] text-stone-500">1m / 5m / 15m 均值 · - 核</div>
+            <div id="sys-uptime" class="text-[11px] text-stone-500 font-mono">持续运行：-</div>
+          </div>
+
+          <!-- Disk -->
+          <div class="p-3.5 rounded bg-[#f8f7f4] border border-stone-200 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-stone-500">磁盘存储空间</span>
+              <span id="sys-disk-pct" class="font-mono font-bold text-[#1c1917]">-</span>
+            </div>
+            <div class="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+              <div id="sys-disk-bar" class="h-full bg-[#2f6f4e] transition-all" style="width: 0%"></div>
+            </div>
+            <div id="sys-disk-detail" class="text-[11px] text-stone-500 font-mono">已用 - / 总计 - GB</div>
+            <div id="sys-disk-free" class="text-[11px] text-stone-500">可用空间：- GB</div>
+          </div>
+
+          <!-- SQLite DB -->
+          <div class="p-3.5 rounded bg-[#f8f7f4] border border-stone-200 space-y-1.5">
+            <div class="text-xs text-stone-500">SQLite 数据库体积</div>
+            <div id="sys-db-size" class="font-editorial text-2xl font-bold text-[#bf462b]">- MB</div>
+            <div id="sys-db-counts" class="text-[11px] text-stone-500 leading-snug">收藏论文 - · 文件夹 - · 译文缓存 -</div>
+            <div id="sys-checked-at" class="text-[10px] text-stone-400 font-mono">Python -</div>
+          </div>
+        </div>
+      </section>
 
       <!-- 0. User Analytics & Traffic Statistics -->
       <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
@@ -491,10 +551,68 @@
       toggleTranslateFields();
     }
 
+    function formatUptime(sec) {
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return `${d} 天 ${h} 小时 ${m} 分`;
+      if (h > 0) return `${h} 小时 ${m} 分`;
+      return `${Math.max(1, m)} 分钟`;
+    }
+
+    window.loadSystemHealth = async () => {
+      try {
+        const s = await api("/api/admin/system/health");
+        const m = s.memory || {};
+        const ramPct = Number(m.used_pct || 0);
+        document.getElementById("sys-ram-pct").textContent = `${ramPct}%`;
+        const ramBar = document.getElementById("sys-ram-bar");
+        ramBar.style.width = `${Math.min(100, Math.max(2, ramPct))}%`;
+        ramBar.className = `h-full transition-all ${ramPct >= 85 ? "bg-[#bf462b]" : ramPct >= 70 ? "bg-[#eab308]" : "bg-[#1b2a4a]"}`;
+        document.getElementById("sys-ram-detail").textContent = `已用 ${m.used_mb} / ${m.total_mb} MB（可用 ${m.available_mb} MB）`;
+        const swapText = m.swap_total_mb > 0 ? `${m.swap_used_mb}/${m.swap_total_mb} MB` : "未启用";
+        document.getElementById("sys-rss-detail").textContent = `应用进程 RSS：${m.process_rss_mb || "-"} MB · Swap：${swapText}`;
+
+        const pill = document.getElementById("sys-status-pill");
+        if (ramPct >= 85) {
+          pill.textContent = "内存偏高";
+          pill.className = "px-2.5 py-1 rounded text-xs font-semibold bg-red-100 text-red-800";
+        } else if (ramPct >= 70) {
+          pill.textContent = "负载中等";
+          pill.className = "px-2.5 py-1 rounded text-xs font-semibold bg-amber-100 text-amber-800";
+        } else {
+          pill.textContent = "运行健康";
+          pill.className = "px-2.5 py-1 rounded text-xs font-semibold bg-emerald-100 text-emerald-800";
+        }
+
+        const c = s.cpu || {};
+        document.getElementById("sys-load-val").textContent = `${c.load_1m} / ${c.load_5m} / ${c.load_15m}`;
+        document.getElementById("sys-cpu-meta").textContent = `1m / 5m / 15m 负载均值 · ${c.cores} vCPU`;
+        document.getElementById("sys-uptime").textContent = `服务持续运行：${formatUptime((s.runtime && s.runtime.uptime_seconds) || 0)}`;
+
+        const dk = s.disk || {};
+        const dkPct = Number(dk.used_pct || 0);
+        document.getElementById("sys-disk-pct").textContent = `${dkPct}%`;
+        const dkBar = document.getElementById("sys-disk-bar");
+        dkBar.style.width = `${Math.min(100, Math.max(2, dkPct))}%`;
+        dkBar.className = `h-full transition-all ${dkPct >= 85 ? "bg-[#bf462b]" : "bg-[#2f6f4e]"}`;
+        document.getElementById("sys-disk-detail").textContent = `已用 ${dk.used_gb} / ${dk.total_gb} GB`;
+        document.getElementById("sys-disk-free").textContent = `剩余可用：${dk.free_gb} GB`;
+
+        const db = s.database || {};
+        const t = db.tables || {};
+        document.getElementById("sys-db-size").textContent = `${db.size_mb} MB`;
+        document.getElementById("sys-db-counts").textContent = `收藏论文 ${t.saved_papers || 0} · 文件夹 ${t.paper_folders || 0} · 译文缓存 ${t.analysis_cache || 0} · 日志 ${t.user_events || 0}`;
+        document.getElementById("sys-checked-at").textContent = `Python ${(s.runtime && s.runtime.python) || "-"} · ${(s.runtime && s.runtime.checked_at) || ""}`;
+      } catch (err) {
+        toast("获取服务器状态失败：" + err.message, true);
+      }
+    };
+
     async function loadDashboard() {
       document.getElementById("login-view").classList.add("hidden");
       document.getElementById("dashboard-view").classList.remove("hidden");
-      await Promise.all([loadUserStats(), loadEmailCfg(), loadUsers(), loadLlmCfg(), loadTranslateCfg(), loadLogs()]);
+      await Promise.all([loadSystemHealth(), loadUserStats(), loadEmailCfg(), loadUsers(), loadLlmCfg(), loadTranslateCfg(), loadLogs()]);
     }
 
     async function loadEmailCfg() {

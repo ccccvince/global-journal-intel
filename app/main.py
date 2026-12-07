@@ -1,8 +1,12 @@
+from collections import Counter
 import hashlib
 import io
+import json
 import os
+import platform
 import re
 import secrets
+import shutil
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -17,7 +21,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from pydantic import BaseModel
 
-from .database import PDF_DIR, ensure_dirs, get_db, init_db
+from .database import DB_PATH, PDF_DIR, ensure_dirs, get_db, init_db
 from .seed_data import seed_database
 from .services.ai_analyst import analyze_with_ai, get_llm_config
 from .services.auth_service import (
@@ -28,7 +32,12 @@ from .services.auth_service import (
     verify_signed_token,
 )
 from .services.email_service import get_email_config, is_email_configured, send_email
-from .services.openalex_client import search_journals, search_papers
+from .services.openalex_client import (
+    fetch_works_brief_batch,
+    fetch_works_references_batch,
+    search_journals,
+    search_papers,
+)
 from .services.paper_analyzer import (
     analyze_and_translate,
     get_public_translate_status,
@@ -40,6 +49,7 @@ from .services.review_generator import generate_literature_review
 from .services.rss_fetcher import run_rss_fetch
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+APP_STARTED_AT = time.time()
 scheduler = AsyncIOScheduler()
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
@@ -228,6 +238,26 @@ class SavePaperRequest(BaseModel):
     oa_status: str = ""
     oa_url: str = ""
     abstract: str = ""
+    folder_id: Optional[int] = None
+    user_tags: str = ""
+    user_note: str = ""
+    referenced_works: List[str] = []
+
+
+class PaperFolderCreate(BaseModel):
+    name: str
+    color: str = "#bf462b"
+
+
+class PaperFolderUpdate(BaseModel):
+    name: Optional[str] = None
+    color: Optional[str] = None
+
+
+class SavedPaperUpdate(BaseModel):
+    folder_id: Optional[int] = None  # 0 or None clears folder
+    user_tags: Optional[str] = None
+    user_note: Optional[str] = None
 
 
 class PaperAnalyzeRequest(BaseModel):
@@ -760,6 +790,155 @@ def admin_user_stats():
         "library": {"saved_journals": saved_j, "saved_papers": saved_p},
         "daily_trend": daily_trend,
         "top_queries_7d": top_queries,
+    }
+
+
+def _read_linux_memory_stats() -> Dict[str, Any]:
+    """Zero-dependency host/container RAM, Swap, and process RSS inspection."""
+    mem_total_mb = 0.0
+    mem_avail_mb = 0.0
+    swap_total_mb = 0.0
+    swap_free_mb = 0.0
+    proc_rss_mb = 0.0
+
+    proc_mem = Path("/proc/meminfo")
+    if proc_mem.is_file():
+        info: Dict[str, int] = {}
+        try:
+            for line in proc_mem.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ":" not in line:
+                    continue
+                k, v = line.split(":", 1)
+                parts = v.strip().split()
+                if parts and parts[0].isdigit():
+                    info[k.strip()] = int(parts[0])
+            mem_total_mb = info.get("MemTotal", 0) / 1024.0
+            mem_avail_mb = info.get("MemAvailable", info.get("MemFree", 0)) / 1024.0
+            swap_total_mb = info.get("SwapTotal", 0) / 1024.0
+            swap_free_mb = info.get("SwapFree", 0) / 1024.0
+        except Exception:
+            pass
+    elif os.name == "nt":
+        try:
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                mem_total_mb = stat.ullTotalPhys / (1024.0 * 1024.0)
+                mem_avail_mb = stat.ullAvailPhys / (1024.0 * 1024.0)
+        except Exception:
+            pass
+
+    proc_status = Path("/proc/self/status")
+    if proc_status.is_file():
+        try:
+            for line in proc_status.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("VmRSS:"):
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].isdigit():
+                        proc_rss_mb = int(parts[1]) / 1024.0
+                    break
+        except Exception:
+            pass
+
+    mem_used_mb = max(0.0, mem_total_mb - mem_avail_mb)
+    mem_pct = round((mem_used_mb / mem_total_mb) * 100.0, 1) if mem_total_mb > 0 else 0.0
+    swap_used_mb = max(0.0, swap_total_mb - swap_free_mb)
+    swap_pct = round((swap_used_mb / swap_total_mb) * 100.0, 1) if swap_total_mb > 0 else 0.0
+    return {
+        "total_mb": round(mem_total_mb, 1),
+        "used_mb": round(mem_used_mb, 1),
+        "available_mb": round(mem_avail_mb, 1),
+        "used_pct": mem_pct,
+        "swap_total_mb": round(swap_total_mb, 1),
+        "swap_used_mb": round(swap_used_mb, 1),
+        "swap_pct": swap_pct,
+        "process_rss_mb": round(proc_rss_mb, 1),
+    }
+
+
+@app.get("/api/admin/system/health", dependencies=[Depends(require_admin)])
+def admin_system_health():
+    mem = _read_linux_memory_stats()
+
+    load_avg = [0.0, 0.0, 0.0]
+    try:
+        if hasattr(os, "getloadavg"):
+            load_avg = [round(x, 2) for x in os.getloadavg()]
+        elif Path("/proc/loadavg").is_file():
+            parts = Path("/proc/loadavg").read_text(encoding="utf-8").split()
+            load_avg = [round(float(x), 2) for x in parts[:3]]
+    except Exception:
+        pass
+
+    disk_total_gb = disk_used_gb = disk_free_gb = disk_pct = 0.0
+    try:
+        du = shutil.disk_usage(DB_PATH.parent)
+        disk_total_gb = round(du.total / (1024 ** 3), 2)
+        disk_used_gb = round(du.used / (1024 ** 3), 2)
+        disk_free_gb = round(du.free / (1024 ** 3), 2)
+        disk_pct = round((du.used / du.total) * 100.0, 1) if du.total > 0 else 0.0
+    except Exception:
+        pass
+
+    db_bytes = 0
+    for suffix in ("", "-wal", "-shm"):
+        p = Path(str(DB_PATH) + suffix)
+        if p.is_file():
+            try:
+                db_bytes += p.stat().st_size
+            except Exception:
+                pass
+
+    with get_db() as conn:
+        tbl_counts = {
+            "saved_papers": conn.execute("SELECT COUNT(*) FROM saved_papers").fetchone()[0],
+            "paper_folders": conn.execute("SELECT COUNT(*) FROM paper_folders").fetchone()[0],
+            "saved_journals": conn.execute("SELECT COUNT(*) FROM saved_journals").fetchone()[0],
+            "analysis_cache": conn.execute("SELECT COUNT(*) FROM analysis_cache").fetchone()[0],
+            "user_events": conn.execute("SELECT COUNT(*) FROM user_events").fetchone()[0],
+            "intelligence_items": conn.execute("SELECT COUNT(*) FROM intelligence_items").fetchone()[0],
+        }
+
+    uptime_sec = int(max(0, time.time() - APP_STARTED_AT))
+    return {
+        "memory": mem,
+        "cpu": {
+            "cores": os.cpu_count() or 1,
+            "load_1m": load_avg[0],
+            "load_5m": load_avg[1],
+            "load_15m": load_avg[2],
+        },
+        "disk": {
+            "total_gb": disk_total_gb,
+            "used_gb": disk_used_gb,
+            "free_gb": disk_free_gb,
+            "used_pct": disk_pct,
+        },
+        "database": {
+            "size_mb": round(db_bytes / (1024.0 * 1024.0), 2),
+            "tables": tbl_counts,
+        },
+        "runtime": {
+            "platform": f"{platform.system()} {platform.release()}",
+            "python": platform.python_version(),
+            "uptime_seconds": uptime_sec,
+            "checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        },
     }
 
 
@@ -1713,29 +1892,232 @@ async def api_search_papers(
         raise HTTPException(status_code=400, detail=f"OpenAlex 论文检索暂时不可用: {exc}")
 
 
-@app.get("/api/papers/saved")
-def api_saved_papers():
+def _normalize_tags(raw: str) -> str:
+    if not raw:
+        return ""
+    parts = re.split(r"[,，、;；]+", raw)
+    seen = set()
+    cleaned: List[str] = []
+    for p in parts:
+        t = p.strip()
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            cleaned.append(t[:32])
+    return ", ".join(cleaned[:12])
+
+
+def _split_tags(raw: str) -> List[str]:
+    if not raw:
+        return []
+    return [p.strip() for p in re.split(r"[,，、;；]+", raw) if p.strip()]
+
+
+def _parse_ref_list(raw: str) -> List[str]:
+    if not raw:
+        return []
+    try:
+        arr = json.loads(raw)
+        if isinstance(arr, list):
+            return [str(x).strip().split("/")[-1] for x in arr if x]
+    except Exception:
+        pass
+    return []
+
+
+def _query_saved_papers(folder_id: str = "", tag: str = "", q: str = "") -> List[Dict[str, Any]]:
+    clauses: List[str] = []
+    params: List[Any] = []
+    fid_str = (folder_id or "").strip()
+    if fid_str == "0" or fid_str.lower() == "unfiled":
+        clauses.append("sp.folder_id IS NULL")
+    elif fid_str.isdigit():
+        clauses.append("sp.folder_id = ?")
+        params.append(int(fid_str))
+    q_clean = (q or "").strip().lower()
+    if q_clean:
+        like = f"%{q_clean}%"
+        clauses.append("(LOWER(sp.title) LIKE ? OR LOWER(sp.authors) LIKE ? OR LOWER(sp.journal_name) LIKE ? OR LOWER(sp.user_tags) LIKE ? OR LOWER(sp.user_note) LIKE ?)")
+        params.extend([like, like, like, like, like])
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     with get_db() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM saved_papers ORDER BY saved_at DESC").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                f"""
+                SELECT sp.*, pf.name AS folder_name, pf.color AS folder_color
+                FROM saved_papers sp
+                LEFT JOIN paper_folders pf ON pf.id = sp.folder_id
+                {where}
+                ORDER BY sp.saved_at DESC
+                """,
+                params,
+            ).fetchall()
+        ]
+    tag_clean = (tag or "").strip().lower()
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        tags_list = _split_tags(r.get("user_tags") or "")
+        if tag_clean and all(t.lower() != tag_clean for t in tags_list):
+            continue
+        refs = _parse_ref_list(r.get("referenced_works") or "")
+        r["tags_list"] = tags_list
+        r["ref_count"] = len(refs)
+        r["folder_name"] = r.get("folder_name") or ""
+        r["folder_color"] = r.get("folder_color") or ""
+        out.append(r)
+    return out
+
+
+@app.get("/api/papers/folders")
+def api_list_paper_folders():
+    with get_db() as conn:
+        folders = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT pf.id, pf.name, pf.color, pf.created_at, COUNT(sp.id) AS paper_count
+                FROM paper_folders pf
+                LEFT JOIN saved_papers sp ON sp.folder_id = pf.id
+                GROUP BY pf.id
+                ORDER BY pf.id ASC
+                """
+            ).fetchall()
+        ]
+        total_count = conn.execute("SELECT COUNT(*) FROM saved_papers").fetchone()[0]
+        unfiled_count = conn.execute("SELECT COUNT(*) FROM saved_papers WHERE folder_id IS NULL").fetchone()[0]
+        tag_rows = conn.execute("SELECT user_tags FROM saved_papers WHERE user_tags != ''").fetchall()
+    tag_counter: Counter = Counter()
+    tag_display: Dict[str, str] = {}
+    for r in tag_rows:
+        for t in _split_tags(r[0] or ""):
+            k = t.lower()
+            tag_counter[k] += 1
+            if k not in tag_display:
+                tag_display[k] = t
+    tags = [
+        {"name": tag_display[k], "count": c}
+        for k, c in tag_counter.most_common(40)
+    ]
+    return {
+        "folders": folders,
+        "total_count": total_count,
+        "unfiled_count": unfiled_count,
+        "tags": tags,
+    }
+
+
+@app.post("/api/papers/folders")
+def api_create_paper_folder(payload: PaperFolderCreate):
+    name = (payload.name or "").strip()[:40]
+    if not name:
+        raise HTTPException(status_code=400, detail="文件夹名称不能为空")
+    allowed_colors = {"#bf462b", "#1b2a4a", "#eab308", "#2f6f4e", "#78716c"}
+    color = payload.color if payload.color in allowed_colors else "#bf462b"
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        try:
+            cur = conn.execute(
+                "INSERT INTO paper_folders (name, color, created_at) VALUES (?, ?, ?)",
+                (name, color, now),
+            )
+        except Exception:
+            raise HTTPException(status_code=400, detail="同名文件夹已存在")
+    return {"id": cur.lastrowid, "name": name, "color": color}
+
+
+@app.patch("/api/papers/folders/{fid}")
+def api_update_paper_folder(fid: int, payload: PaperFolderUpdate):
+    updates: List[str] = []
+    params: List[Any] = []
+    if payload.name is not None:
+        name = payload.name.strip()[:40]
+        if not name:
+            raise HTTPException(status_code=400, detail="文件夹名称不能为空")
+        updates.append("name = ?")
+        params.append(name)
+    if payload.color is not None:
+        allowed_colors = {"#bf462b", "#1b2a4a", "#eab308", "#2f6f4e", "#78716c"}
+        if payload.color in allowed_colors:
+            updates.append("color = ?")
+            params.append(payload.color)
+    if not updates:
+        return {"status": "unchanged"}
+    params.append(fid)
+    with get_db() as conn:
+        try:
+            conn.execute(f"UPDATE paper_folders SET {', '.join(updates)} WHERE id = ?", params)
+        except Exception:
+            raise HTTPException(status_code=400, detail="文件夹名称冲突")
+    return {"status": "updated"}
+
+
+@app.delete("/api/papers/folders/{fid}")
+def api_delete_paper_folder(fid: int):
+    with get_db() as conn:
+        conn.execute("UPDATE saved_papers SET folder_id = NULL WHERE folder_id = ?", (fid,))
+        conn.execute("DELETE FROM paper_folders WHERE id = ?", (fid,))
+    return {"status": "deleted"}
+
+
+@app.get("/api/papers/saved")
+def api_saved_papers(folder_id: str = "", tag: str = "", q: str = ""):
+    rows = _query_saved_papers(folder_id=folder_id, tag=tag, q=q)
+    # Strip raw referenced_works JSON from list payload to keep response tiny & fast
+    for r in rows:
+        r.pop("referenced_works", None)
+    return rows
 
 
 @app.post("/api/papers/save")
 def api_save_paper(p: SavePaperRequest):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    clean_refs = [rw.strip().split("/")[-1] for rw in (p.referenced_works or [])[:150] if rw and rw.strip()]
+    refs_json = json.dumps(clean_refs) if clean_refs else ""
+    refs_synced = 1 if clean_refs else 0
+    tags_clean = _normalize_tags(p.user_tags)
+    fid = p.folder_id if (p.folder_id and p.folder_id > 0) else None
     with get_db() as conn:
         conn.execute(
             """
             INSERT INTO saved_papers
-            (id, doi, title, publication_year, publication_date, journal_name, publisher_name, authors, cited_by_count, is_oa, oa_status, oa_url, abstract, saved_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET cited_by_count = excluded.cited_by_count, saved_at = excluded.saved_at
+            (id, doi, title, publication_year, publication_date, journal_name, publisher_name, authors, cited_by_count, is_oa, oa_status, oa_url, abstract, saved_at, folder_id, user_tags, user_note, referenced_works, refs_synced)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              cited_by_count = excluded.cited_by_count,
+              saved_at = excluded.saved_at,
+              referenced_works = CASE WHEN excluded.referenced_works != '' THEN excluded.referenced_works ELSE saved_papers.referenced_works END,
+              refs_synced = CASE WHEN excluded.refs_synced = 1 THEN 1 ELSE saved_papers.refs_synced END
             """,
             (
                 p.id, p.doi, p.title, p.publication_year, p.publication_date, p.journal_name,
                 p.publisher_name, p.authors, p.cited_by_count, 1 if p.is_oa else 0, p.oa_status, p.oa_url, p.abstract, now,
+                fid, tags_clean, (p.user_note or "").strip()[:1000], refs_json, refs_synced,
             ),
         )
     return {"id": p.id, "status": "saved"}
+
+
+@app.patch("/api/papers/saved/{paper_id}")
+def api_update_saved_paper(paper_id: str, payload: SavedPaperUpdate):
+    updates: List[str] = []
+    params: List[Any] = []
+    fields_set = getattr(payload, "model_fields_set", None) or getattr(payload, "__fields_set__", set())
+    if "folder_id" in fields_set:
+        fid = payload.folder_id if (payload.folder_id and payload.folder_id > 0) else None
+        updates.append("folder_id = ?")
+        params.append(fid)
+    if payload.user_tags is not None:
+        updates.append("user_tags = ?")
+        params.append(_normalize_tags(payload.user_tags))
+    if payload.user_note is not None:
+        updates.append("user_note = ?")
+        params.append(payload.user_note.strip()[:1000])
+    if not updates:
+        return {"status": "unchanged"}
+    params.append(paper_id)
+    with get_db() as conn:
+        conn.execute(f"UPDATE saved_papers SET {', '.join(updates)} WHERE id = ?", params)
+    return {"status": "updated"}
 
 
 @app.delete("/api/papers/saved/{paper_id}")
@@ -1743,6 +2125,226 @@ def api_delete_saved_paper(paper_id: str):
     with get_db() as conn:
         conn.execute("DELETE FROM saved_papers WHERE id = ?", (paper_id,))
     return {"status": "deleted"}
+
+
+@app.get("/api/papers/export/bibtex")
+def api_export_papers_bibtex(folder_id: str = "", tag: str = ""):
+    rows = _query_saved_papers(folder_id=folder_id, tag=tag)
+    entries: List[str] = []
+    for idx, r in enumerate(rows, start=1):
+        first_author = (r.get("authors") or "Anon").split(",")[0].strip().split()[-1] if (r.get("authors") or "").strip() else "Anon"
+        key_base = re.sub(r"[^A-Za-z0-9]+", "", first_author) or f"Paper{idx}"
+        cite_key = f"{key_base}{r.get('publication_year') or 'nd'}_{r['id'][-5:]}"
+        authors_bib = " and ".join(a.strip() for a in (r.get("authors") or "").replace(" et al.", "").split(",") if a.strip())
+        doi_clean = (r.get("doi") or "").replace("https://doi.org/", "").replace("http://doi.org/", "").strip()
+        lines = [f"@article{{{cite_key},"]
+        lines.append(f"  title = {{{r.get('title') or ''}}},")
+        if authors_bib:
+            lines.append(f"  author = {{{authors_bib}}},")
+        if r.get("journal_name"):
+            lines.append(f"  journal = {{{r['journal_name']}}},")
+        if r.get("publication_year"):
+            lines.append(f"  year = {{{r['publication_year']}}},")
+        if doi_clean:
+            lines.append(f"  doi = {{{doi_clean}}},")
+        if r.get("oa_url"):
+            lines.append(f"  url = {{{r['oa_url']}}},")
+        if r.get("user_tags"):
+            lines.append(f"  keywords = {{{r['user_tags']}}},")
+        if r.get("user_note"):
+            lines.append(f"  note = {{{r['user_note']}}},")
+        lines.append("}")
+        entries.append("\n".join(lines))
+    content = "\n\n".join(entries) if entries else "% No saved papers matched."
+    return PlainTextResponse(
+        content=content,
+        media_type="application/x-bibtex; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="zotero_papers_{datetime.now().strftime("%Y%m%d")}.bib"'},
+    )
+
+
+@app.get("/api/papers/export/ris")
+def api_export_papers_ris(folder_id: str = "", tag: str = ""):
+    rows = _query_saved_papers(folder_id=folder_id, tag=tag)
+    blocks: List[str] = []
+    for r in rows:
+        lines = ["TY  - JOUR", f"TI  - {r.get('title') or ''}"]
+        for a in (r.get("authors") or "").replace(" et al.", "").split(","):
+            if a.strip():
+                lines.append(f"AU  - {a.strip()}")
+        if r.get("journal_name"):
+            lines.append(f"JO  - {r['journal_name']}")
+        if r.get("publication_year"):
+            lines.append(f"PY  - {r['publication_year']}")
+        doi_clean = (r.get("doi") or "").replace("https://doi.org/", "").replace("http://doi.org/", "").strip()
+        if doi_clean:
+            lines.append(f"DO  - {doi_clean}")
+        if r.get("oa_url"):
+            lines.append(f"UR  - {r['oa_url']}")
+        for kw in _split_tags(r.get("user_tags") or ""):
+            lines.append(f"KW  - {kw}")
+        if r.get("folder_name"):
+            lines.append(f"KW  - {r['folder_name']}")
+        if r.get("user_note"):
+            lines.append(f"N1  - {r['user_note']}")
+        lines.append("ER  - ")
+        blocks.append("\n".join(lines))
+    content = "\n\n".join(blocks)
+    return PlainTextResponse(
+        content=content,
+        media_type="application/x-research-info-systems; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="zotero_papers_{datetime.now().strftime("%Y%m%d")}.ris"'},
+    )
+
+
+@app.get("/api/papers/network")
+async def api_papers_citation_network(
+    folder_id: str = "",
+    tag: str = "",
+    include_cocited: bool = True,
+    max_cocited: int = Query(default=8, ge=0, le=15),
+    force_sync: bool = False,
+):
+    rows = _query_saved_papers(folder_id=folder_id, tag=tag)
+    if not rows:
+        return {
+            "nodes": [],
+            "edges": [],
+            "stats": {"saved_count": 0, "direct_edges": 0, "cocited_hubs": 0, "coupling_edges": 0, "synced_count": 0},
+        }
+
+    # Backfill referenced_works in one fast batched OpenAlex call for papers not yet synced
+    need_sync = [
+        r["id"]
+        for r in rows
+        if (force_sync or not r.get("refs_synced")) and re.match(r"^W\d+$", str(r["id"]))
+    ]
+    if need_sync:
+        fetched = await fetch_works_references_batch(need_sync)
+        with get_db() as conn:
+            for wid in need_sync:
+                refs = fetched.get(wid, [])
+                conn.execute(
+                    "UPDATE saved_papers SET referenced_works = ?, refs_synced = 1 WHERE id = ?",
+                    (json.dumps(refs), wid),
+                )
+        for r in rows:
+            if r["id"] in need_sync:
+                r["referenced_works"] = json.dumps(fetched.get(r["id"], []))
+                r["refs_synced"] = 1
+
+    saved_ids = {r["id"] for r in rows}
+    refs_by_id: Dict[str, List[str]] = {}
+    in_deg: Counter = Counter()
+    out_deg: Counter = Counter()
+    direct_edges: List[Dict[str, Any]] = []
+    ext_ref_counter: Counter = Counter()
+    ext_ref_sources: Dict[str, List[str]] = {}
+
+    for r in rows:
+        wid = r["id"]
+        refs = _parse_ref_list(r.get("referenced_works") or "")
+        refs_by_id[wid] = refs
+        seen_targets = set()
+        for ref in refs:
+            if ref == wid or ref in seen_targets:
+                continue
+            seen_targets.add(ref)
+            if ref in saved_ids:
+                direct_edges.append({"source": wid, "target": ref, "kind": "direct"})
+                out_deg[wid] += 1
+                in_deg[ref] += 1
+            elif re.match(r"^W\d+$", ref):
+                ext_ref_counter[ref] += 1
+                ext_ref_sources.setdefault(ref, []).append(wid)
+
+    nodes: List[Dict[str, Any]] = []
+    for r in rows:
+        wid = r["id"]
+        nodes.append(
+            {
+                "id": wid,
+                "kind": "saved",
+                "title": r["title"],
+                "year": r.get("publication_year") or 0,
+                "journal_name": r.get("journal_name") or "",
+                "authors": r.get("authors") or "",
+                "cited_by_count": r.get("cited_by_count") or 0,
+                "doi": r.get("doi") or "",
+                "oa_url": r.get("oa_url") or "",
+                "folder_id": r.get("folder_id"),
+                "folder_name": r.get("folder_name") or "未分类",
+                "folder_color": r.get("folder_color") or "#1b2a4a",
+                "tags": r.get("tags_list") or [],
+                "user_note": r.get("user_note") or "",
+                "in_deg": in_deg[wid],
+                "out_deg": out_deg[wid],
+                "ref_count": len(refs_by_id.get(wid) or []),
+            }
+        )
+
+    cocited_edges: List[Dict[str, Any]] = []
+    cocited_hub_count = 0
+    if include_cocited and max_cocited > 0:
+        shared_candidates = [(ref, cnt) for ref, cnt in ext_ref_counter.most_common(max_cocited * 2) if cnt >= 2][:max_cocited]
+        if shared_candidates:
+            briefs = await fetch_works_brief_batch([ref for ref, _ in shared_candidates])
+            for ref, cnt in shared_candidates:
+                b = briefs.get(ref)
+                if not b:
+                    continue
+                cocited_hub_count += 1
+                nodes.append(
+                    {
+                        "id": ref,
+                        "kind": "cocited",
+                        "title": b["title"],
+                        "year": b.get("publication_year") or 0,
+                        "journal_name": b.get("journal_name") or "",
+                        "publisher_name": b.get("publisher_name") or "",
+                        "authors": b.get("authors") or "",
+                        "cited_by_count": b.get("cited_by_count") or 0,
+                        "doi": b.get("doi") or "",
+                        "oa_url": b.get("oa_url") or "",
+                        "is_oa": b.get("is_oa", False),
+                        "oa_status": b.get("oa_status") or "",
+                        "abstract": b.get("abstract") or "",
+                        "referenced_works": b.get("referenced_works") or [],
+                        "shared_by": cnt,
+                        "folder_name": "高频共引文献",
+                        "folder_color": "#eab308",
+                        "tags": [],
+                        "in_deg": cnt,
+                        "out_deg": 0,
+                    }
+                )
+                for src_id in ext_ref_sources.get(ref, []):
+                    cocited_edges.append({"source": src_id, "target": ref, "kind": "cocited"})
+
+    # Also compute bibliographic coupling edges between saved papers sharing >= 2 references
+    coupling_edges: List[Dict[str, Any]] = []
+    saved_list = [r["id"] for r in rows]
+    ref_sets = {wid: set(refs_by_id.get(wid) or []) for wid in saved_list}
+    for i in range(len(saved_list)):
+        for j in range(i + 1, len(saved_list)):
+            a, b = saved_list[i], saved_list[j]
+            shared = len(ref_sets[a] & ref_sets[b])
+            if shared >= 2:
+                coupling_edges.append({"source": a, "target": b, "kind": "coupling", "weight": shared})
+    coupling_edges.sort(key=lambda e: e["weight"], reverse=True)
+    coupling_edges = coupling_edges[:30]
+
+    return {
+        "nodes": nodes,
+        "edges": direct_edges + cocited_edges + coupling_edges,
+        "stats": {
+            "saved_count": len(rows),
+            "direct_edges": len(direct_edges),
+            "cocited_hubs": cocited_hub_count,
+            "coupling_edges": len(coupling_edges),
+            "synced_count": sum(1 for r in rows if r.get("refs_synced")),
+        },
+    }
 
 
 @app.post("/api/papers/analyze")
