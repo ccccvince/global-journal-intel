@@ -12,8 +12,29 @@ HEADERS = {
 }
 
 ISSN_RE = re.compile(r"^\s*(\d{4})-?(\d{3}[\dXx])\s*$")
+PLACEHOLDER_TITLE_RE = re.compile(
+    r"^(title\s+pending\b|\(untitled\)|untitled|front\s+matter|back\s+matter|issue\s+information|table\s+of\s+contents|editorial\s+board|cover\s+image|masthead|erratum|corrigendum)\b",
+    re.IGNORECASE,
+)
 _DOAJ_CACHE: Dict[str, Tuple[float, Optional[Dict[str, Any]]]] = {}
 _DOAJ_TTL_SECONDS = 12 * 3600
+_SEARCH_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_SEARCH_TTL_SECONDS = 300
+
+
+def _cache_get(key: str) -> Optional[Dict[str, Any]]:
+    entry = _SEARCH_CACHE.get(key)
+    if entry and (time.time() - entry[0]) < _SEARCH_TTL_SECONDS:
+        return entry[1]
+    return None
+
+
+def _cache_set(key: str, value: Dict[str, Any]) -> None:
+    if len(_SEARCH_CACHE) > 120:
+        oldest = sorted(_SEARCH_CACHE.items(), key=lambda kv: kv[1][0])[:40]
+        for k, _ in oldest:
+            _SEARCH_CACHE.pop(k, None)
+    _SEARCH_CACHE[key] = (time.time(), value)
 
 WORK_TYPE_LABELS = {
     "article": "期刊论文",
@@ -199,6 +220,10 @@ async def search_journals(
     per_page: int = 20,
 ) -> Dict[str, Any]:
     q_clean = (q or "").strip()
+    cache_key = f"j|{q_clean.lower()}|{oa_only}|{doaj_only}|{sort}|{per_page}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
     issn_match = ISSN_RE.match(q_clean)
     is_exact_issn = bool(issn_match)
 
@@ -301,10 +326,12 @@ async def search_journals(
             }
         )
 
-    return {
+    payload = {
         "total": (data.get("meta") or {}).get("count", len(results)),
         "results": results,
     }
+    _cache_set(cache_key, payload)
+    return payload
 
 
 async def search_papers(
@@ -317,8 +344,15 @@ async def search_papers(
     sort: str = "publication_date:desc",
     per_page: int = 20,
 ) -> Dict[str, Any]:
+    cache_key = f"p|{q.strip().lower()}|{source_id.strip()}|{issn.strip()}|{year_from}|{oa_only}|{work_type.strip()}|{sort}|{per_page}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    target_count = min(max(per_page, 1), 50)
+    fetch_count = min(target_count + 12, 50)
     params: Dict[str, Any] = {
-        "per-page": min(max(per_page, 1), 50),
+        "per-page": fetch_count,
         "sort": sort,
     }
     filters = []
@@ -345,6 +379,9 @@ async def search_papers(
 
     results = []
     for w in data.get("results", []):
+        title_clean = (w.get("display_name") or w.get("title") or "").strip()
+        if not title_clean or PLACEHOLDER_TITLE_RE.match(title_clean):
+            continue
         loc = w.get("primary_location") or {}
         src = loc.get("source") or {}
         oa = w.get("open_access") or {}
@@ -378,7 +415,7 @@ async def search_papers(
                 "landing_page_url": landing_page_url,
                 "pdf_url": pdf_url,
                 "oa_url": strict_oa_url,
-                "title": w.get("display_name") or w.get("title") or "(Untitled)",
+                "title": title_clean,
                 "publication_year": w.get("publication_year"),
                 "publication_date": w.get("publication_date") or "",
                 "type": w_type,
@@ -397,7 +434,12 @@ async def search_papers(
             }
         )
 
-    return {
+        if len(results) >= target_count:
+            break
+
+    payload = {
         "total": (data.get("meta") or {}).get("count", len(results)),
         "results": results,
     }
+    _cache_set(cache_key, payload)
+    return payload

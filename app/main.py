@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
@@ -116,6 +116,14 @@ app = FastAPI(
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.middleware("http")
+async def static_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/") and "v=" in str(request.url.query):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
 
 
 # ---------- Pydantic Models ----------
@@ -355,9 +363,36 @@ def _log_event(request: Optional[Request], event_type: str, detail: str = "", us
 # ---------- Routes ----------
 
 @app.get("/", include_in_schema=False)
-def root(request: Request):
-    _log_event(request, "page_view", "/")
+def root(request: Request, background_tasks: BackgroundTasks):
+    vhash = _visitor_hash(request)
+    u = get_current_user(request)
+    uid = u["id"] if u else None
+    background_tasks.add_task(_log_event_raw, "page_view", "/", uid, vhash)
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store, must-revalidate"})
+
+
+def _log_event_raw(event_type: str, detail: str, user_id: Optional[int], visitor_hash: str) -> None:
+    try:
+        now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO user_events (event_type, user_id, visitor_hash, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+                (event_type, user_id, visitor_hash, (detail or "")[:120], now_str),
+            )
+    except Exception:
+        pass
+
+
+@app.get("/api/bootstrap")
+def api_bootstrap(request: Request):
+    """Single-roundtrip initial payload (replaces 5 separate startup requests)."""
+    return {
+        "auth": auth_me(request),
+        "translate": get_public_translate_status(),
+        "overview": get_overview(),
+        "publishers": list_publishers(),
+        "curated_publishing": api_curated_journals(discipline="PUBLISHING"),
+    }
 
 
 @app.get("/admin", include_in_schema=False)

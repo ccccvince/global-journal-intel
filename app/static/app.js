@@ -139,8 +139,7 @@ function switchSavedTab(kind) {
 }
 
 // ---------- Overview & Publishers ----------
-async function loadOverview() {
-  const data = await api("/api/overview");
+function applyOverviewData(data) {
   state.overview = data;
   document.getElementById("kpi-publishers").textContent = data.counts.publishers;
   document.getElementById("kpi-segments").textContent = data.counts.segments;
@@ -154,8 +153,12 @@ async function loadOverview() {
   document.getElementById("nav-saved-total").textContent = sj + sp;
 }
 
-async function loadPublishers() {
-  state.publishers = await api("/api/publishers");
+async function loadOverview() {
+  applyOverviewData(await api("/api/overview"));
+}
+
+function applyPublishersData(pubs) {
+  state.publishers = pubs;
   const total = state.publishers.length;
   const tabCnt = document.getElementById("pub-tab-count");
   const allCnt = document.getElementById("pub-all-count");
@@ -170,6 +173,10 @@ async function loadPublishers() {
   document.getElementById("seg-publisher").innerHTML = optionsHtml;
   document.getElementById("fin-publisher").innerHTML = optionsHtml;
   populateSegmentSelect(document.getElementById("in-publisher").value);
+}
+
+async function loadPublishers() {
+  applyPublishersData(await api("/api/publishers"));
 }
 
 function populateSegmentSelect(publisherId) {
@@ -207,6 +214,10 @@ function setJournalMode(mode) {
 
 async function loadCuratedJournals(discipline, label) {
   const rows = await api(`/api/journals/curated?discipline=${encodeURIComponent(discipline)}`);
+  renderCuratedJournalRows(rows, label);
+}
+
+function renderCuratedJournalRows(rows, label) {
   document.getElementById("journal-results-meta").textContent = `${label} · 共 ${rows.length} 种`;
 
   document.getElementById("journal-results-grid").innerHTML = rows
@@ -1215,12 +1226,28 @@ async function loadEcosystemAndGovernance() {
     .join("");
 }
 
+let chartJsPromise = null;
+function ensureChartJs() {
+  if (window.Chart) return Promise.resolve();
+  if (!chartJsPromise) {
+    chartJsPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js";
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("Chart.js 加载失败"));
+      document.head.appendChild(s);
+    });
+  }
+  return chartJsPromise;
+}
+
 async function loadMatrixAndFinancials() {
   const sector = document.getElementById("matrix-sector").value;
   const [matrixData, items, financials] = await Promise.all([
     api(`/api/matrix?sector=${encodeURIComponent(sector)}`),
     api(`/api/intelligence?sector=${encodeURIComponent(sector)}&limit=30`),
     api("/api/financials"),
+    ensureChartJs().catch(() => {}),
   ]);
 
   const pubGroups = {};
@@ -1496,26 +1523,29 @@ async function runAiAnalysis(question) {
 window.quickAiPrompt = (q) => runAiAnalysis(q);
 
 // ---------- Frontend User Auth ----------
+function applyAuthData(res) {
+  state.currentUser = res.user;
+  const slot = document.getElementById("user-auth-slot");
+  if (res.user) {
+    const display = esc(res.user.nickname || res.user.email);
+    slot.innerHTML = `
+      <span class="px-2.5 py-1 rounded bg-stone-800 border border-stone-600 text-stone-100 text-xs max-w-[110px] truncate">${display}</span>
+      <button onclick="logoutUser()" class="text-stone-400 hover:text-white text-xs">退出</button>
+    `;
+  } else {
+    slot.innerHTML = `<button onclick="openAuthModal()" class="px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-100 font-medium transition whitespace-nowrap">登录 / 注册</button>`;
+  }
+  const tip = document.getElementById("auth-email-tip");
+  if (tip) {
+    tip.textContent = res.email_configured
+      ? "未注册邮箱通过验证码登录后将自动创建账号"
+      : "管理员尚未在管理后台配置发信邮箱 API";
+  }
+}
+
 async function loadAuthState() {
   try {
-    const res = await api("/api/auth/me");
-    state.currentUser = res.user;
-    const slot = document.getElementById("user-auth-slot");
-    if (res.user) {
-      const display = esc(res.user.nickname || res.user.email);
-      slot.innerHTML = `
-        <span class="px-2.5 py-1 rounded bg-stone-800 border border-stone-600 text-stone-100 text-xs max-w-[110px] truncate">${display}</span>
-        <button onclick="logoutUser()" class="text-stone-400 hover:text-white text-xs">退出</button>
-      `;
-    } else {
-      slot.innerHTML = `<button onclick="openAuthModal()" class="px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-100 font-medium transition whitespace-nowrap">登录 / 注册</button>`;
-    }
-    const tip = document.getElementById("auth-email-tip");
-    if (tip) {
-      tip.textContent = res.email_configured
-        ? "未注册邮箱通过验证码登录后将自动创建账号"
-        : "管理员尚未在管理后台配置发信邮箱 API";
-    }
+    applyAuthData(await api("/api/auth/me"));
   } catch {}
 }
 
@@ -1987,9 +2017,26 @@ function bindEvents() {
   });
 }
 
-// ---------- Init ----------
+// ---------- Init (Single-Roundtrip Bootstrap!) ----------
 (async function init() {
   bindEvents();
-  await Promise.all([loadAuthState(), loadSiteTranslateStatus(), loadOverview(), loadPublishers()]);
-  setJournalMode("pub");
+  try {
+    const boot = await api("/api/bootstrap");
+    if (boot.auth) applyAuthData(boot.auth);
+    if (boot.translate) {
+      state.siteTranslateLabel = boot.translate.label || "本站内置免费翻译";
+      updateTranslateLabels();
+    }
+    if (boot.overview) applyOverviewData(boot.overview);
+    if (boot.publishers) applyPublishersData(boot.publishers);
+    if (boot.curated_publishing) {
+      state.journalMode = "pub";
+      renderCuratedJournalRows(boot.curated_publishing, DISCIPLINE_MAP.pub.label);
+    } else {
+      setJournalMode("pub");
+    }
+  } catch {
+    await Promise.all([loadAuthState(), loadSiteTranslateStatus(), loadOverview(), loadPublishers()]);
+    setJournalMode("pub");
+  }
 })();

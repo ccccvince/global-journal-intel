@@ -372,18 +372,16 @@ async def _rule_based_extract(
         if kw in combined_en and label not in detected_methods:
             detected_methods.append(label)
 
-    sents_en = _split_sentences(abstract)
-    method_sents = [
-        s for s in sents_en
-        if any(k in s.lower() for k in ["method", "using ", "based on", "we analyze", "we examine", "data from", "sample of", "survey", "interview", "dataset", "corpus"])
-    ]
+    # Extract method sentence directly from already-translated abstract_zh (0 extra network calls!)
     method_detail_zh = ""
-    if method_sents:
-        fn = translator_fn or free_translate_zh
-        try:
-            method_detail_zh = await fn(method_sents[0])
-        except Exception:
-            method_detail_zh = await free_translate_zh(method_sents[0])
+    if abstract_zh:
+        zh_sents = _split_sentences(abstract_zh)
+        zh_method_hits = [
+            s for s in zh_sents
+            if any(k in s for k in ["方法", "采用", "基于", "通过", "访谈", "问卷", "样本", "数据", "语料", "计量", "回归", "案例", "实验", "内容分析", "模型", "定量", "定性", "质性"])
+        ]
+        if zh_method_hits:
+            method_detail_zh = zh_method_hits[0]
 
     if detected_methods:
         methodology = "；".join(detected_methods[:3])

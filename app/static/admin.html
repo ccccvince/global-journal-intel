@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e1e1e" />
   <title>管理后台 · 全球期刊情报库</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_11" />
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <style>
     html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
     body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
@@ -410,24 +410,26 @@
         : `<div class="text-stone-400 py-8 text-center">近 7 日暂无检索记录</div>`;
 
       const trend = d.daily_trend || [];
-      if (userTrendChart) userTrendChart.destroy();
-      userTrendChart = new Chart(document.getElementById("chart-user-trend").getContext("2d"), {
-        type: "line",
-        data: {
-          labels: trend.map(t => t.date),
-          datasets: [
-            { label: "独立访客 UV", data: trend.map(t => t.uv), borderColor: "#1b2a4a", backgroundColor: "rgba(27,42,74,0.08)", fill: true, tension: 0.25 },
-            { label: "检索活跃", data: trend.map(t => t.searches), borderColor: "#bf462b", backgroundColor: "transparent", tension: 0.25 },
-            { label: "新增注册", data: trend.map(t => t.new_users), borderColor: "#2f6f4e", backgroundColor: "transparent", borderDash: [4, 3], tension: 0.25 },
-          ],
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
-        },
-      });
+      if (window.Chart) {
+        if (userTrendChart) userTrendChart.destroy();
+        userTrendChart = new Chart(document.getElementById("chart-user-trend").getContext("2d"), {
+          type: "line",
+          data: {
+            labels: trend.map(t => t.date),
+            datasets: [
+              { label: "独立访客 UV", data: trend.map(t => t.uv), borderColor: "#1b2a4a", backgroundColor: "rgba(27,42,74,0.08)", fill: true, tension: 0.25 },
+              { label: "检索活跃", data: trend.map(t => t.searches), borderColor: "#bf462b", backgroundColor: "transparent", tension: 0.25 },
+              { label: "新增注册", data: trend.map(t => t.new_users), borderColor: "#2f6f4e", backgroundColor: "transparent", borderDash: [4, 3], tension: 0.25 },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+            plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
+          },
+        });
+      }
     };
 
     window.fillPreset = (type) => {
