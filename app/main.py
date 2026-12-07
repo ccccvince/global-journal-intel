@@ -395,6 +395,24 @@ def api_bootstrap(request: Request):
     }
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def root_favicon():
+    return FileResponse(
+        STATIC_DIR / "favicon.ico",
+        media_type="image/x-icon",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
+
+
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+def root_apple_touch_icon():
+    return FileResponse(
+        STATIC_DIR / "apple-touch-icon.png",
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
+
+
 @app.get("/admin", include_in_schema=False)
 def admin_page():
     return FileResponse(STATIC_DIR / "admin.html", headers={"Cache-Control": "no-store, must-revalidate"})
