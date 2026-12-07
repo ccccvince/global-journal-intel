@@ -938,6 +938,8 @@ def get_overview():
             ).fetchall()
         ]
         last_log = conn.execute("SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 1").fetchone()
+        saved_journal_ids = [r[0] for r in conn.execute("SELECT id FROM saved_journals").fetchall()]
+        saved_paper_ids = [r[0] for r in conn.execute("SELECT id FROM saved_papers").fetchall()]
 
     return {
         "counts": {
@@ -951,6 +953,8 @@ def get_overview():
             "saved_papers": saved_papers_count,
             "curated_journals": curated_journals_count,
         },
+        "saved_journal_ids": saved_journal_ids,
+        "saved_paper_ids": saved_paper_ids,
         "by_sector": by_sector,
         "by_category": by_category,
         "category_labels": CATEGORY_LABELS,

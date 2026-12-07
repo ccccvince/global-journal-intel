@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="全球期刊情报库" />
   <title>全球期刊情报库</title>
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_13" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_14" />
   <style>
     :root {
       --ink: #1c1917;
@@ -43,9 +43,245 @@
     .tag-ssci { background: #e8eef7; color: #1b2a4a; border: 1px solid #cbd5e1; }
     .tag-oa { background: #e7f4ee; color: #166534; border: 1px solid #bbf7d0; }
     .tag-muted { background: #f5f4f0; color: #57534e; border: 1px solid #e5e2dc; }
+
+    /* ===== Editorial Splash Screen ===== */
+    #editorial-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #f8f7f4;
+      background-image:
+        radial-gradient(circle at 84% 18%, rgba(191, 70, 43, 0.09) 0 92px, transparent 93px),
+        radial-gradient(circle at 90% 34%, rgba(234, 179, 8, 0.11) 0 64px, transparent 65px),
+        radial-gradient(circle at 14% 82%, rgba(27, 42, 74, 0.06) 0 110px, transparent 111px),
+        radial-gradient(circle at 18% 74%, rgba(191, 70, 43, 0.05) 0 54px, transparent 55px);
+      cursor: pointer;
+      transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+    }
+    #editorial-splash.splash-exit {
+      opacity: 0;
+      transform: translateY(-10px) scale(1.012);
+      pointer-events: none;
+    }
+    .splash-leaf {
+      opacity: 0;
+      transform-origin: 4px 16px;
+      animation: splashLeafUnfurl 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .splash-leaf-1 { animation-delay: 60ms; }
+    .splash-leaf-2 { animation-delay: 170ms; }
+    .splash-leaf-3 { animation-delay: 280ms; }
+    .splash-rise {
+      opacity: 0;
+      transform: translateY(10px);
+      animation: splashRise 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .splash-d1 { animation-delay: 160ms; }
+    .splash-d2 { animation-delay: 260ms; }
+    .splash-d3 { animation-delay: 380ms; }
+    .splash-rule {
+      transform: scaleX(0);
+      transform-origin: center;
+      animation: splashRule 520ms cubic-bezier(0.22, 1, 0.36, 1) 300ms forwards;
+    }
+    .splash-progress-fill {
+      width: 0%;
+      animation: splashProgress 1050ms cubic-bezier(0.32, 0.72, 0, 1) 120ms forwards;
+    }
+    @keyframes splashLeafUnfurl {
+      0% { opacity: 0; transform: translateX(-6px) scaleX(0.65); }
+      100% { opacity: 1; transform: translateX(0) scaleX(1); }
+    }
+    @keyframes splashRise {
+      0% { opacity: 0; transform: translateY(10px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes splashRule {
+      0% { transform: scaleX(0); }
+      100% { transform: scaleX(1); }
+    }
+    @keyframes splashProgress {
+      0% { width: 0%; }
+      65% { width: 82%; }
+      100% { width: 100%; }
+    }
+
+    /* ===== Star Save Micro-Interaction ===== */
+    .btn-save-star {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.28rem;
+      overflow: visible;
+      transition: background-color 220ms ease, border-color 220ms ease, color 220ms ease, transform 140ms ease;
+    }
+    .btn-save-star:active { transform: scale(0.95); }
+    .btn-save-star.is-saved {
+      background-color: #fffbeb;
+      border-color: #eab308;
+      color: #92400e;
+      font-weight: 500;
+    }
+    .btn-save-star .star-svg {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      fill: transparent;
+      stroke: currentColor;
+      stroke-width: 1.85;
+      transition: fill 200ms ease, stroke 200ms ease, transform 200ms ease;
+    }
+    .btn-save-star.is-saved .star-svg {
+      fill: #eab308;
+      stroke: #ca8a04;
+    }
+    .btn-save-star.star-pop-anim .star-svg {
+      animation: starPop 520ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+    }
+    .btn-save-star.star-pop-anim::after {
+      content: "";
+      position: absolute;
+      left: 11px;
+      top: 50%;
+      width: 22px;
+      height: 22px;
+      margin-left: -11px;
+      margin-top: -11px;
+      border-radius: 9999px;
+      border: 1.5px solid #eab308;
+      pointer-events: none;
+      animation: starRing 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .star-spark-dot {
+      position: absolute;
+      left: 11px;
+      top: 50%;
+      width: 4.5px;
+      height: 4.5px;
+      margin-left: -2.25px;
+      margin-top: -2.25px;
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 20;
+      animation: sparkFly 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .nav-badge-bump {
+      display: inline-block;
+      animation: badgeBump 460ms cubic-bezier(0.22, 1.35, 0.36, 1);
+    }
+    @keyframes starPop {
+      0% { transform: scale(1) rotate(0deg); }
+      28% { transform: scale(1.46) rotate(-14deg); }
+      58% { transform: scale(0.86) rotate(8deg); }
+      82% { transform: scale(1.12) rotate(-3deg); }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+    @keyframes starRing {
+      0% { opacity: 0.8; transform: scale(0.45); }
+      100% { opacity: 0; transform: scale(1.85); }
+    }
+    @keyframes sparkFly {
+      0% { opacity: 1; transform: translate(0, 0) scale(1); }
+      75% { opacity: 0.9; }
+      100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(0.25); }
+    }
+    @keyframes badgeBump {
+      0% { transform: scale(1); color: inherit; }
+      40% { transform: scale(1.38); color: #bf462b; }
+      100% { transform: scale(1); color: inherit; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #editorial-splash, .splash-leaf, .splash-rise, .splash-rule, .splash-progress-fill,
+      .btn-save-star.star-pop-anim .star-svg, .btn-save-star.star-pop-anim::after, .star-spark-dot, .nav-badge-bump {
+        animation: none !important;
+        transition: opacity 150ms ease !important;
+      }
+      .splash-leaf, .splash-rise { opacity: 1; transform: none; }
+      .splash-rule { transform: scaleX(1); }
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
+
+  <!-- Editorial Academic Splash Screen (matches site archival-paper + stacked-pages motif) -->
+  <div id="editorial-splash" role="status" aria-label="正在进入全球期刊情报库" onclick="window.dismissEditorialSplash && window.dismissEditorialSplash(true)">
+    <div class="pointer-events-none absolute inset-4 sm:inset-7 border border-[#e5e2dc]/90">
+      <span class="absolute -top-px -left-px w-4 h-4 border-t-2 border-l-2 border-[#bf462b]"></span>
+      <span class="absolute -top-px -right-px w-4 h-4 border-t-2 border-r-2 border-[#bf462b]"></span>
+      <span class="absolute -bottom-px -left-px w-4 h-4 border-b-2 border-l-2 border-[#eab308]"></span>
+      <span class="absolute -bottom-px -right-px w-4 h-4 border-b-2 border-r-2 border-[#eab308]"></span>
+    </div>
+    <div class="pointer-events-none absolute top-7 sm:top-10 left-7 sm:left-11 text-[10px] tracking-[0.22em] text-stone-400 uppercase font-mono">
+      OPEN SCHOLARSHIP · ARCHIVE
+    </div>
+    <div class="pointer-events-none absolute top-7 sm:top-10 right-7 sm:right-11 text-[11px] tracking-wider text-stone-400">
+      轻触跳过
+    </div>
+
+    <div class="relative z-10 text-center px-6 max-w-lg mx-auto select-none">
+      <!-- Unfurling Stacked-Pages Brand Mark -->
+      <div class="flex justify-center mb-5 sm:mb-6">
+        <svg class="w-14 h-14 sm:w-16 sm:h-16 drop-shadow-xs" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path class="splash-leaf splash-leaf-1" d="M4 5h7c4.5 0 7 3.1 7 11s-2.5 11-7 11H4V5z" fill="#bf462b"/>
+          <path class="splash-leaf splash-leaf-2" d="M12 5h6c4.5 0 7 3.1 7 11s-2.5 11-7 11h-6V5z" fill="#e06d4f" fill-opacity="0.9"/>
+          <path class="splash-leaf splash-leaf-3" d="M20 5h4c3.5 0 5.5 3.1 5.5 11s-2 11-5.5 11h-4V5z" fill="#eab308" fill-opacity="0.88"/>
+        </svg>
+      </div>
+      <div class="splash-rise splash-d1 text-[10px] sm:text-[11px] font-semibold tracking-[0.26em] text-[#bf462b] uppercase">
+        Global Journal Intelligence Hub
+      </div>
+      <h1 class="splash-rise splash-d2 font-editorial text-3xl sm:text-5xl font-bold text-[#1c1917] tracking-[0.12em] mt-2.5">
+        全球期刊情报库
+      </h1>
+      <div class="splash-rule w-14 h-[2px] mx-auto my-4 sm:my-5 bg-gradient-to-r from-[#bf462b] via-[#e06d4f] to-[#eab308]"></div>
+      <p class="splash-rise splash-d3 text-xs sm:text-sm tracking-[0.28em] text-stone-500">
+        开放 · 索引 · 学术治理
+      </p>
+      <div class="splash-rise splash-d3 mt-7 sm:mt-8 flex flex-col items-center gap-2">
+        <div class="w-36 h-[2px] bg-[#e5e2dc] rounded-full overflow-hidden">
+          <div class="splash-progress-fill h-full bg-gradient-to-r from-[#bf462b] to-[#eab308]"></div>
+        </div>
+        <span class="text-[11px] text-stone-400 tracking-wide">正在载入全球开放学术图谱</span>
+      </div>
+    </div>
+
+    <div class="pointer-events-none absolute bottom-7 sm:bottom-10 inset-x-0 text-center text-[10px] tracking-[0.18em] text-stone-400 font-mono">
+      QIKANPUBLISHING.BOND
+    </div>
+  </div>
+  <script>
+    (function () {
+      var el = document.getElementById("editorial-splash");
+      if (!el) return;
+      var startAt = Date.now();
+      var dismissed = false;
+      var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      function closeNow() {
+        if (dismissed) return;
+        dismissed = true;
+        el.classList.add("splash-exit");
+        setTimeout(function () {
+          if (el && el.parentNode) el.style.display = "none";
+        }, reduced ? 160 : 460);
+      }
+      window.dismissEditorialSplash = function (immediate) {
+        if (dismissed) return;
+        if (immediate || reduced) return closeNow();
+        var wait = Math.max(0, 1080 - (Date.now() - startAt));
+        setTimeout(closeNow, wait);
+      };
+      document.addEventListener("keydown", function (ev) {
+        if (!dismissed && (ev.key === "Escape" || ev.key === "Enter" || ev.key === " ")) {
+          closeNow();
+        }
+      }, { once: true });
+      setTimeout(closeNow, 2400);
+    })();
+  </script>
 
   <!-- Masthead Layer 1: Authoritative Charcoal Bar (DOAJ Style) -->
   <div class="bg-[#1e1e1e] text-stone-200 border-b border-stone-800">
@@ -157,30 +393,6 @@
               </label>
               <span class="hidden sm:inline text-stone-300">|</span>
               <span class="text-stone-500">数据源：OpenAlex 全球开放学术图谱（实时更新）</span>
-            </div>
-          </div>
-
-          <!-- DOAJ-style 5-Column Key Numbers Strip -->
-          <div class="mt-8 pt-6 border-t border-stone-200 grid grid-cols-2 sm:grid-cols-5 gap-5 sm:gap-0">
-            <div class="sm:pr-5">
-              <div class="font-editorial text-2xl sm:text-3xl font-bold text-[#1c1917]" id="kpi-curated">46</div>
-              <div class="text-xs text-stone-500 mt-1">人文社科专刊</div>
-            </div>
-            <div class="stat-divider pl-4 sm:px-5">
-              <div class="font-editorial text-2xl sm:text-3xl font-bold text-[#1c1917]" id="kpi-publishers">-</div>
-              <div class="text-xs text-stone-500 mt-1">追踪国际出版集团</div>
-            </div>
-            <div class="sm:stat-divider sm:px-5">
-              <div class="font-editorial text-2xl sm:text-3xl font-bold text-[#1c1917]" id="kpi-segments">-</div>
-              <div class="text-xs text-stone-500 mt-1">标准映射业务板块</div>
-            </div>
-            <div class="stat-divider pl-4 sm:px-5">
-              <div class="font-editorial text-2xl sm:text-3xl font-bold text-[#1c1917]" id="kpi-intel">-</div>
-              <div class="text-xs text-stone-500 mt-1">累计行业定性情报</div>
-            </div>
-            <div class="col-span-2 sm:col-span-1 sm:stat-divider sm:pl-5">
-              <div class="font-editorial text-2xl sm:text-3xl font-bold text-[#1c1917]">250,000+</div>
-              <div class="text-xs text-stone-500 mt-1">可实时检索全球期刊源</div>
             </div>
           </div>
         </div>
@@ -1042,6 +1254,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261207_13"></script>
+  <script src="/static/app.js?v=20261207_14"></script>
 </body>
 </html>

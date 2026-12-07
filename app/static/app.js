@@ -28,11 +28,48 @@ const state = {
   charts: { financials: null, categories: null },
   journalCache: {},
   paperCache: {},
+  savedJournalIds: new Set(),
+  savedPaperIds: new Set(),
   paperSourceFilter: null, // { id, issn, name }
   authMode: "code",
   currentUser: null,
   lastReviewMarkdown: "",
 };
+
+const STAR_ICON_SVG = `<svg class="star-svg" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/></svg>`;
+
+function playStarBurst(btn) {
+  if (!btn) return;
+  btn.classList.remove("star-pop-anim");
+  void btn.offsetWidth;
+  btn.classList.add("star-pop-anim");
+  const colors = ["#eab308", "#bf462b", "#f59e0b", "#fde047", "#e06d4f", "#eab308"];
+  const angles = [0, 58, 118, 182, 240, 302];
+  angles.forEach((deg, idx) => {
+    const dot = document.createElement("span");
+    dot.className = "star-spark-dot";
+    const rad = (deg * Math.PI) / 180;
+    const dist = 16 + (idx % 2) * 5;
+    dot.style.setProperty("--tx", `${Math.cos(rad) * dist}px`);
+    dot.style.setProperty("--ty", `${Math.sin(rad) * dist}px`);
+    dot.style.background = colors[idx % colors.length];
+    btn.appendChild(dot);
+    setTimeout(() => dot.remove(), 560);
+  });
+  setTimeout(() => btn.classList.remove("star-pop-anim"), 560);
+}
+
+function bumpSavedNavBadge() {
+  const navTotal = document.getElementById("nav-saved-total");
+  const mobSaved = document.querySelector('.mob-nav-btn[data-mob-tab="saved"]');
+  [navTotal, mobSaved].forEach((el) => {
+    if (!el) return;
+    el.classList.remove("nav-badge-bump");
+    void el.offsetWidth;
+    el.classList.add("nav-badge-bump");
+    setTimeout(() => el.classList.remove("nav-badge-bump"), 480);
+  });
+}
 
 function showToast(msg, isError = false) {
   const el = document.getElementById("toast");
@@ -154,20 +191,29 @@ function switchSavedTab(kind) {
 // ---------- Overview & Publishers ----------
 function applyOverviewData(data) {
   state.overview = data;
-  document.getElementById("kpi-publishers").textContent = data.counts.publishers;
-  document.getElementById("kpi-segments").textContent = data.counts.segments;
-  document.getElementById("kpi-intel").textContent = data.counts.intelligence;
-  const curatedEl = document.getElementById("kpi-curated");
-  if (curatedEl && data.counts.curated_journals) {
-    curatedEl.textContent = data.counts.curated_journals;
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = v;
+  };
+  setTxt("kpi-publishers", data.counts.publishers);
+  setTxt("kpi-segments", data.counts.segments);
+  setTxt("kpi-intel", data.counts.intelligence);
+  if (data.counts.curated_journals) {
+    setTxt("kpi-curated", data.counts.curated_journals);
     const allOpt = document.querySelector('#j-cat-select option[value="all"]');
     if (allOpt) allOpt.textContent = `目录：全部精选专刊（${data.counts.curated_journals} 种）`;
   }
+  if (Array.isArray(data.saved_journal_ids)) {
+    state.savedJournalIds = new Set(data.saved_journal_ids);
+  }
+  if (Array.isArray(data.saved_paper_ids)) {
+    state.savedPaperIds = new Set(data.saved_paper_ids);
+  }
   const sj = data.counts.saved_journals || 0;
   const sp = data.counts.saved_papers || 0;
-  document.getElementById("saved-j-count").textContent = sj;
-  document.getElementById("saved-p-count").textContent = sp;
-  document.getElementById("nav-saved-total").textContent = sj + sp;
+  setTxt("saved-j-count", sj);
+  setTxt("saved-p-count", sp);
+  setTxt("nav-saved-total", sj + sp);
 }
 
 async function loadOverview() {
@@ -508,7 +554,7 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
             ${
               isSavedView
                 ? `<button onclick="removeSavedJournal('${esc(j.id)}')" class="px-2.5 py-1.5 rounded border border-stone-300 text-[#9c351e] hover:bg-stone-50">移出收藏</button>`
-                : `<button onclick="saveJournal('${esc(j.id)}')" class="px-2.5 py-1.5 rounded border border-stone-300 text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]">收藏期刊</button>`
+                : `<button type="button" onclick="saveJournal('${esc(j.id)}', this)" class="btn-save-star ${state.savedJournalIds.has(j.id) ? "is-saved" : ""} px-2.5 py-1.5 rounded border border-stone-300 text-stone-700 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${state.savedJournalIds.has(j.id) ? "已收藏" : "收藏期刊"}</span></button>`
             }
           </div>
         </article>
@@ -563,20 +609,53 @@ window.quickJournalSearch = (term) => {
   setJournalMode("live");
 };
 
-window.saveJournal = async (id) => {
+window.saveJournal = async (id, btn) => {
   const j = state.journalCache[id];
   if (!j) return;
-  await api("/api/journals/save", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(j),
-  });
-  showToast(`已收藏期刊：${j.name}`);
-  loadOverview();
+  const alreadySaved = state.savedJournalIds.has(id);
+  const labelEl = btn && btn.querySelector(".save-label");
+  if (alreadySaved) {
+    state.savedJournalIds.delete(id);
+    if (btn) btn.classList.remove("is-saved");
+    if (labelEl) labelEl.textContent = "收藏期刊";
+    try {
+      await api(`/api/journals/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
+      showToast(`已取消收藏：${j.name}`);
+      loadOverview();
+    } catch (err) {
+      state.savedJournalIds.add(id);
+      if (btn) btn.classList.add("is-saved");
+      if (labelEl) labelEl.textContent = "已收藏";
+      showToast(err.message || "操作失败", true);
+    }
+    return;
+  }
+  state.savedJournalIds.add(id);
+  if (btn) {
+    btn.classList.add("is-saved");
+    if (labelEl) labelEl.textContent = "已收藏";
+    playStarBurst(btn);
+  }
+  bumpSavedNavBadge();
+  try {
+    await api("/api/journals/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(j),
+    });
+    showToast(`已收藏期刊：${j.name}`);
+    loadOverview();
+  } catch (err) {
+    state.savedJournalIds.delete(id);
+    if (btn) btn.classList.remove("is-saved");
+    if (labelEl) labelEl.textContent = "收藏期刊";
+    showToast(err.message || "收藏失败", true);
+  }
 };
 
 window.removeSavedJournal = async (id) => {
   await api(`/api/journals/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
+  state.savedJournalIds.delete(id);
   showToast("已移出收藏");
   await Promise.all([loadSavedJournals(), loadOverview()]);
 };
@@ -640,7 +719,7 @@ function renderPaperList(papers, targetId, isSavedView = false) {
               ${
                 isSavedView
                   ? `<button onclick="removeSavedPaper('${esc(p.id)}')" class="px-2.5 py-1 rounded border border-stone-300 text-[#9c351e]">移出收藏</button>`
-                  : `<button onclick="savePaper('${esc(p.id)}')" class="px-2.5 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1c1917]">收藏</button>`
+                  : `<button type="button" onclick="savePaper('${esc(p.id)}', this)" class="btn-save-star ${state.savedPaperIds.has(p.id) ? "is-saved" : ""} px-2.5 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${state.savedPaperIds.has(p.id) ? "已收藏" : "收藏"}</span></button>`
               }
             </div>
           </div>
@@ -708,20 +787,53 @@ window.clearPaperSourceFilter = () => {
   searchGlobalPapers();
 };
 
-window.savePaper = async (id) => {
+window.savePaper = async (id, btn) => {
   const p = state.paperCache[id];
   if (!p) return;
-  await api("/api/papers/save", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(p),
-  });
-  showToast("已加入论文收藏夹");
-  loadOverview();
+  const alreadySaved = state.savedPaperIds.has(id);
+  const labelEl = btn && btn.querySelector(".save-label");
+  if (alreadySaved) {
+    state.savedPaperIds.delete(id);
+    if (btn) btn.classList.remove("is-saved");
+    if (labelEl) labelEl.textContent = "收藏";
+    try {
+      await api(`/api/papers/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
+      showToast("已取消收藏");
+      loadOverview();
+    } catch (err) {
+      state.savedPaperIds.add(id);
+      if (btn) btn.classList.add("is-saved");
+      if (labelEl) labelEl.textContent = "已收藏";
+      showToast(err.message || "操作失败", true);
+    }
+    return;
+  }
+  state.savedPaperIds.add(id);
+  if (btn) {
+    btn.classList.add("is-saved");
+    if (labelEl) labelEl.textContent = "已收藏";
+    playStarBurst(btn);
+  }
+  bumpSavedNavBadge();
+  try {
+    await api("/api/papers/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(p),
+    });
+    showToast("已加入论文收藏夹");
+    loadOverview();
+  } catch (err) {
+    state.savedPaperIds.delete(id);
+    if (btn) btn.classList.remove("is-saved");
+    if (labelEl) labelEl.textContent = "收藏";
+    showToast(err.message || "收藏失败", true);
+  }
 };
 
 window.removeSavedPaper = async (id) => {
   await api(`/api/papers/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
+  state.savedPaperIds.delete(id);
   showToast("已移出收藏");
   await Promise.all([loadSavedPapers(), loadOverview()]);
 };
@@ -1179,7 +1291,7 @@ async function loadIntelligence() {
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>
-              <button onclick="toggleStar(${it.id}, ${it.starred ? 0 : 1})" class="px-2 py-1 rounded border ${it.starred ? "border-[#eab308] bg-amber-50 text-amber-800" : "border-stone-300 text-stone-600"}">${it.starred ? "已标星" : "标星"}</button>
+              <button type="button" data-starred="${it.starred ? 1 : 0}" onclick="toggleStar(${it.id}, this)" class="btn-save-star ${it.starred ? "is-saved" : ""} px-2 py-1 rounded border border-stone-300 text-stone-600 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${it.starred ? "已标星" : "标星"}</span></button>
               <button onclick="toggleVerify(${it.id}, ${it.verified ? 0 : 1})" class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-300 text-stone-600"}">${it.verified ? "已核验" : "待核验"}</button>
             </div>
           </div>
@@ -1208,9 +1320,22 @@ async function loadIntelligence() {
     .join("");
 }
 
-window.toggleStar = async (id, val) => {
-  await api(`/api/intelligence/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ starred: val }) });
-  await Promise.all([loadIntelligence(), loadOverview()]);
+window.toggleStar = async (id, btnOrVal) => {
+  const isBtn = btnOrVal && typeof btnOrVal === "object";
+  const nextVal = isBtn ? (btnOrVal.dataset.starred === "1" ? 0 : 1) : btnOrVal;
+  if (isBtn) {
+    btnOrVal.dataset.starred = String(nextVal);
+    btnOrVal.classList.toggle("is-saved", nextVal === 1);
+    const lbl = btnOrVal.querySelector(".save-label");
+    if (lbl) lbl.textContent = nextVal === 1 ? "已标星" : "标星";
+    if (nextVal === 1) playStarBurst(btnOrVal);
+  }
+  await api(`/api/intelligence/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ starred: nextVal }) });
+  if (document.getElementById("filter-starred")?.checked && nextVal === 0) {
+    await Promise.all([loadIntelligence(), loadOverview()]);
+  } else {
+    loadOverview();
+  }
 };
 
 window.toggleVerify = async (id, val) => {
@@ -2226,5 +2351,7 @@ function bindEvents() {
   } catch {
     await Promise.all([loadAuthState(), loadSiteTranslateStatus(), loadOverview(), loadPublishers()]);
     setJournalMode("pub");
+  } finally {
+    if (window.dismissEditorialSplash) window.dismissEditorialSplash(false);
   }
 })();
