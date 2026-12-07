@@ -5,6 +5,10 @@ venv/
 .env
 data/*.db
 data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+data/active_upstream.inc
+data/router/
 data/pdfs/*
 !data/pdfs/.gitkeep
 .DS_Store

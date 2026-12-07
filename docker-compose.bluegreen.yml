@@ -1,0 +1,52 @@
+services:
+  publisher-blue:
+    image: global-journal-intel:latest
+    build: .
+    container_name: global_publisher_blue
+    restart: unless-stopped
+    expose:
+      - "8000"
+    env_file:
+      - .env
+    volumes:
+      - ./app:/app/app
+      - ./data:/app/data
+    mem_limit: 420m
+
+  publisher-green:
+    image: global-journal-intel:latest
+    build: .
+    container_name: global_publisher_green
+    profiles: ["green"]
+    restart: unless-stopped
+    expose:
+      - "8000"
+    env_file:
+      - .env
+    volumes:
+      - ./app:/app/app
+      - ./data:/app/data
+    mem_limit: 420m
+
+  router:
+    image: nginx:alpine
+    container_name: global_journal_router
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./data/router:/etc/nginx/router
+    command: >
+      sh -c 'mkdir -p /etc/nginx/router && [ -f /etc/nginx/router/active_upstream.inc ] || echo "set $$active_backend \"publisher-blue\";" > /etc/nginx/router/active_upstream.inc; exec nginx -g "daemon off;"'
+    mem_limit: 64m
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: global_journal_tunnel
+    restart: unless-stopped
+    network_mode: host
+    command: tunnel --no-autoupdate run --token ${CF_TUNNEL_TOKEN}
+    depends_on:
+      - router
+    mem_limit: 128m
