@@ -1497,21 +1497,41 @@ async def ai_analyze(payload: AiAnalyzeRequest):
 # ---------- Global Journals & Papers Intelligence (OpenAlex) ----------
 
 @app.get("/api/journals/curated")
-def api_curated_journals(discipline: str = "", index_type: str = ""):
+def api_curated_journals(
+    discipline: str = "",
+    index_type: str = "",
+    min_if: Optional[float] = None,
+    max_if: Optional[float] = None,
+    sort: str = "default",
+):
     clauses = []
     params: List[Any] = []
-    if discipline:
+    if discipline and discipline.upper() != "ALL":
         clauses.append("discipline = ?")
-        params.append(discipline)
+        params.append(discipline.upper())
     if index_type:
         clauses.append("index_type = ?")
-        params.append(index_type)
+        params.append(index_type.upper())
+    if min_if is not None:
+        clauses.append("CAST(NULLIF(impact_factor, '') AS REAL) >= ?")
+        params.append(float(min_if))
+    if max_if is not None:
+        clauses.append("CAST(NULLIF(impact_factor, '') AS REAL) < ?")
+        params.append(float(max_if))
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    order_map = {
+        "if:desc": "CAST(NULLIF(impact_factor, '') AS REAL) DESC, COALESCE(h_index, 0) DESC, id ASC",
+        "if:asc": "CAST(NULLIF(impact_factor, '') AS REAL) ASC, COALESCE(h_index, 0) ASC, id ASC",
+        "h_index:desc": "COALESCE(h_index, 0) DESC, CAST(NULLIF(impact_factor, '') AS REAL) DESC, id ASC",
+        "name:asc": "LOWER(name) ASC, id ASC",
+        "default": "discipline, index_type, id",
+    }
+    order_sql = order_map.get(sort, order_map["default"])
     with get_db() as conn:
         return [
             dict(r)
             for r in conn.execute(
-                f"SELECT * FROM curated_journals {where} ORDER BY discipline, index_type, id",
+                f"SELECT * FROM curated_journals {where} ORDER BY {order_sql}",
                 params,
             ).fetchall()
         ]
@@ -1555,11 +1575,21 @@ async def api_search_journals(
     oa_only: bool = False,
     doaj_only: bool = False,
     sort: str = "cited_by_count:desc",
+    min_if: Optional[float] = None,
+    max_if: Optional[float] = None,
     per_page: int = Query(default=18, le=50),
 ):
     _log_event(request, "journal_search", q.strip())
     try:
-        return await search_journals(q=q, oa_only=oa_only, doaj_only=doaj_only, sort=sort, per_page=per_page)
+        return await search_journals(
+            q=q,
+            oa_only=oa_only,
+            doaj_only=doaj_only,
+            sort=sort,
+            min_if=min_if,
+            max_if=max_if,
+            per_page=per_page,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"OpenAlex 期刊检索暂时不可用: {exc}")
 

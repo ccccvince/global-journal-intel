@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="全球期刊情报库" />
   <title>全球期刊情报库</title>
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_12" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_13" />
   <style>
     :root {
       --ink: #1c1917;
@@ -136,7 +136,9 @@
             <form id="form-journal-search" class="mt-3.5 flex flex-col sm:flex-row items-stretch border border-stone-400 bg-white focus-within:border-[#1c1917] shadow-xs">
               <input id="j-q" type="text" placeholder="输入期刊名称、ISSN（如 Research Evaluation / 1053-8801）或检索词..." class="flex-1 px-4 py-3 text-sm text-[#1c1917] focus:outline-none min-w-0" />
               <select id="j-sort" class="px-3.5 py-2.5 sm:py-3 text-sm text-stone-700 bg-stone-50 sm:bg-white border-t sm:border-t-0 sm:border-l border-stone-300 focus:outline-none">
-                <option value="cited_by_count:desc">按总被引排序</option>
+                <option value="summary_stats.2yr_mean_citedness:desc">按 2年均引（高→低）</option>
+                <option value="cited_by_count:desc" selected>按总被引排序</option>
+                <option value="summary_stats.h_index:desc">按 h-index 排序</option>
                 <option value="works_count:desc">按发文量排序</option>
                 <option value="relevance_score:desc">按相关性排序</option>
               </select>
@@ -186,16 +188,46 @@
 
       <!-- Journal Directory & Live Results Area -->
       <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#e5e2dc]">
-          <div class="flex flex-wrap items-center gap-2" id="journal-cat-tabs">
-            <button data-jmode="pub" class="jmode-btn sub-tab-active px-3 py-1.5 rounded text-xs sm:text-sm border transition">出版学 ESCI / 核心</button>
-            <button data-jmode="comm" class="jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition">新传 SSCI</button>
-            <button data-jmode="lis" class="jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition">图书情报与档案</button>
-            <button data-jmode="policy_ed" class="jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition">科技政策与高教</button>
-            <button data-jmode="hss" class="jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition">人文社科与数字人文</button>
-            <button data-jmode="live" class="jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition">全球实时检索</button>
+        <div class="space-y-3 pb-3 border-b border-[#e5e2dc]">
+          <!-- Unified Filter & Sort Controls (Desktop 1-row, Mobile clean 2-col grid) -->
+          <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2" id="journal-filter-bar">
+            <select id="j-cat-select" aria-label="选择学科与期刊目录" class="col-span-2 sm:col-span-1 px-3 py-2 rounded text-xs sm:text-sm font-medium bg-[#1c1917] text-white border border-[#1c1917] focus:outline-none cursor-pointer">
+              <option value="pub">目录：出版学 ESCI / 核心</option>
+              <option value="all">目录：全部精选专刊（46 种）</option>
+              <option value="comm">目录：新传 SSCI 核心</option>
+              <option value="lis">目录：图书情报与档案</option>
+              <option value="policy_ed">目录：科技政策与高教</option>
+              <option value="hss">目录：人文社科与数字人文</option>
+              <option value="live">目录：全球实时检索（OpenAlex 25万+）</option>
+            </select>
+            <select id="j-index-filter" aria-label="按收录库筛选" class="px-2.5 sm:px-3 py-2 rounded text-xs sm:text-sm bg-white text-stone-700 border border-stone-300 hover:border-stone-500 focus:outline-none focus:border-[#1c1917] min-w-0">
+              <option value="">收录：全部</option>
+              <option value="SSCI">仅 SSCI</option>
+              <option value="ESCI">仅 ESCI</option>
+              <option value="AHCI">仅 AHCI</option>
+              <option value="DOAJ">仅 DOAJ</option>
+            </select>
+            <select id="j-if-range" aria-label="按影响因子（2年均引）区间筛选" title="按 OpenAlex 2年均引（近似影响因子）区间筛选" class="px-2.5 sm:px-3 py-2 rounded text-xs sm:text-sm bg-white text-stone-700 border border-stone-300 hover:border-stone-500 focus:outline-none focus:border-[#1c1917] min-w-0">
+              <option value="">2年均引：全部</option>
+              <option value="8+">2年均引 ≥ 8.0</option>
+              <option value="5-8">2年均引 5.0–8.0</option>
+              <option value="2-5">2年均引 2.0–5.0</option>
+              <option value="1-2">2年均引 1.0–2.0</option>
+              <option value="0-1">2年均引 &lt; 1.0</option>
+            </select>
+            <select id="j-dir-sort" aria-label="期刊排序方式" class="col-span-2 sm:col-span-1 px-2.5 sm:px-3 py-2 rounded text-xs sm:text-sm bg-white text-stone-700 border border-stone-300 hover:border-stone-500 focus:outline-none focus:border-[#1c1917] min-w-0">
+              <option value="default">排序：默认推荐</option>
+              <option value="if:desc">排序：2年均引（高→低）</option>
+              <option value="if:asc">排序：2年均引（低→高）</option>
+              <option value="h_index:desc">排序：h-index（高→低）</option>
+              <option value="name:asc">排序：刊名 A–Z</option>
+            </select>
+            <button type="button" id="btn-j-filter-reset" class="hidden col-span-2 sm:col-span-1 px-2.5 py-2 rounded text-xs text-[#bf462b] border border-[#e6c8ba] bg-[#faf6f2] hover:bg-[#f4e8e1] transition whitespace-nowrap">
+              重置筛选
+            </button>
           </div>
-          <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 text-xs w-full lg:w-auto">
+
+          <div class="flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs">
             <span id="journal-results-meta" class="text-stone-500 w-full sm:w-auto"></span>
             <div class="flex flex-wrap items-center gap-2 sm:gap-3">
               <button type="button" onclick="openTranslateModal()" class="text-stone-600 hover:text-[#1c1917] border border-stone-300 bg-white px-2.5 py-1 rounded max-w-full truncate">
@@ -1010,6 +1042,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261207_12"></script>
+  <script src="/static/app.js?v=20261207_13"></script>
 </body>
 </html>

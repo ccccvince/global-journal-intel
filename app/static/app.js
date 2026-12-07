@@ -158,7 +158,11 @@ function applyOverviewData(data) {
   document.getElementById("kpi-segments").textContent = data.counts.segments;
   document.getElementById("kpi-intel").textContent = data.counts.intelligence;
   const curatedEl = document.getElementById("kpi-curated");
-  if (curatedEl && data.counts.curated_journals) curatedEl.textContent = data.counts.curated_journals;
+  if (curatedEl && data.counts.curated_journals) {
+    curatedEl.textContent = data.counts.curated_journals;
+    const allOpt = document.querySelector('#j-cat-select option[value="all"]');
+    if (allOpt) allOpt.textContent = `目录：全部精选专刊（${data.counts.curated_journals} 种）`;
+  }
   const sj = data.counts.saved_journals || 0;
   const sp = data.counts.saved_papers || 0;
   document.getElementById("saved-j-count").textContent = sj;
@@ -203,20 +207,74 @@ function populateSegmentSelect(publisherId) {
 
 // ---------- TAB 1: Journals Directory & OpenAlex Search ----------
 const DISCIPLINE_MAP = {
+  all: { code: "ALL", label: "全部精选专刊目录" },
   pub: { code: "PUBLISHING", label: "出版学 ESCI / 核心专刊目录" },
   comm: { code: "COMM", label: "新闻传播学 SSCI 核心期刊目录" },
   lis: { code: "LIS", label: "图书情报与档案管理核心期刊" },
   policy_ed: { code: "POLICY_ED", label: "科技政策与高等教育核心期刊" },
   hss: { code: "HSS", label: "人文社科综合与数字人文期刊" },
 };
+const DISCIPLINE_SHORT = {
+  PUBLISHING: "出版学",
+  COMM: "新传",
+  LIS: "图情档案",
+  POLICY_ED: "科技政策与高教",
+  HSS: "人文社科",
+};
+const IF_RANGE_MAP = {
+  "8+": { min: 8.0, max: null, label: "2年均引 ≥ 8.0" },
+  "5-8": { min: 5.0, max: 8.0, label: "2年均引 5.0–8.0" },
+  "2-5": { min: 2.0, max: 5.0, label: "2年均引 2.0–5.0" },
+  "1-2": { min: 1.0, max: 2.0, label: "2年均引 1.0–2.0" },
+  "0-1": { min: null, max: 1.0, label: "2年均引 < 1.0" },
+};
+const DIR_SORT_LABELS = {
+  "if:desc": "按 2年均引高→低",
+  "if:asc": "按 2年均引低→高",
+  "h_index:desc": "按 h-index 高→低",
+  "name:asc": "按刊名 A–Z",
+};
+
+function syncJournalFilterUI(mode) {
+  const catSel = document.getElementById("j-cat-select");
+  if (catSel && catSel.value !== mode) catSel.value = mode;
+  const isLive = mode === "live";
+  const idxEl = document.getElementById("j-index-filter");
+  const ifEl = document.getElementById("j-if-range");
+  const sortEl = document.getElementById("j-dir-sort");
+  const resetBtn = document.getElementById("btn-j-filter-reset");
+  if (idxEl) idxEl.classList.toggle("hidden", isLive);
+  if (ifEl) {
+    ifEl.classList.toggle("col-span-2", isLive);
+    ifEl.classList.toggle("sm:col-span-1", isLive);
+  }
+  if (sortEl) {
+    const nameOpt = sortEl.querySelector('option[value="name:asc"]');
+    if (nameOpt) nameOpt.disabled = isLive;
+    if (isLive && sortEl.value === "name:asc") sortEl.value = "default";
+  }
+  if (resetBtn) {
+    const hasFilter =
+      (!isLive && idxEl && idxEl.value) ||
+      (ifEl && ifEl.value) ||
+      (sortEl && sortEl.value !== "default");
+    resetBtn.classList.toggle("hidden", !hasFilter);
+  }
+}
+
+window.resetJournalFilters = () => {
+  const idxEl = document.getElementById("j-index-filter");
+  const ifEl = document.getElementById("j-if-range");
+  const sortEl = document.getElementById("j-dir-sort");
+  if (idxEl) idxEl.value = "";
+  if (ifEl) ifEl.value = "";
+  if (sortEl) sortEl.value = "default";
+  setJournalMode(state.journalMode || "pub");
+};
 
 function setJournalMode(mode) {
   state.journalMode = mode;
-  const active = "jmode-btn sub-tab-active px-3 py-1.5 rounded text-xs sm:text-sm border transition";
-  const idle = "jmode-btn px-3 py-1.5 rounded text-xs sm:text-sm border border-stone-300 bg-white text-stone-700 hover:border-stone-500 transition";
-  document.querySelectorAll(".jmode-btn").forEach((b) => {
-    b.className = b.dataset.jmode === mode ? active : idle;
-  });
+  syncJournalFilterUI(mode);
 
   if (DISCIPLINE_MAP[mode]) {
     loadCuratedJournals(DISCIPLINE_MAP[mode].code, DISCIPLINE_MAP[mode].label);
@@ -226,14 +284,48 @@ function setJournalMode(mode) {
 }
 
 async function loadCuratedJournals(discipline, label) {
-  const rows = await api(`/api/journals/curated?discipline=${encodeURIComponent(discipline)}`);
+  const indexType = document.getElementById("j-index-filter")?.value || "";
+  const ifKey = document.getElementById("j-if-range")?.value || "";
+  const dirSort = document.getElementById("j-dir-sort")?.value || "default";
+  const params = new URLSearchParams();
+  if (discipline && discipline !== "ALL") params.set("discipline", discipline);
+  if (indexType) params.set("index_type", indexType);
+  const range = IF_RANGE_MAP[ifKey];
+  if (range) {
+    if (range.min !== null) params.set("min_if", String(range.min));
+    if (range.max !== null) params.set("max_if", String(range.max));
+  }
+  if (dirSort && dirSort !== "default") params.set("sort", dirSort);
+  const qs = params.toString();
+  const rows = await api(`/api/journals/curated${qs ? `?${qs}` : ""}`);
   renderCuratedJournalRows(rows, label);
 }
 
 function renderCuratedJournalRows(rows, label) {
-  document.getElementById("journal-results-meta").textContent = `${label} · 共 ${rows.length} 种`;
+  const indexType = document.getElementById("j-index-filter")?.value || "";
+  const ifKey = document.getElementById("j-if-range")?.value || "";
+  const dirSort = document.getElementById("j-dir-sort")?.value || "default";
+  const hints = [];
+  if (indexType) hints.push(`仅 ${indexType}`);
+  if (IF_RANGE_MAP[ifKey]) hints.push(IF_RANGE_MAP[ifKey].label);
+  if (DIR_SORT_LABELS[dirSort]) hints.push(DIR_SORT_LABELS[dirSort]);
+  const hintSuffix = hints.length ? `（${hints.join(" · ")}）` : "";
+  document.getElementById("journal-results-meta").textContent = `${label} · 共 ${rows.length} 种${hintSuffix}`;
 
-  document.getElementById("journal-results-grid").innerHTML = rows
+  const grid = document.getElementById("journal-results-grid");
+  if (!rows.length) {
+    grid.innerHTML = `
+      <div class="lg:col-span-2 bg-white border border-[#e5e2dc] rounded p-10 text-center space-y-3">
+        <div class="text-stone-500 text-sm">当前学科与筛选条件下暂无匹配的精选期刊。</div>
+        <button type="button" onclick="resetJournalFilters()" class="px-3.5 py-1.5 rounded text-xs font-medium border border-[#e6c8ba] bg-[#faf6f2] text-[#bf462b] hover:bg-[#f4e8e1] transition">
+          重置筛选条件
+        </button>
+      </div>`;
+    return;
+  }
+
+  const showDisciplineBadge = state.journalMode === "all";
+  grid.innerHTML = rows
     .map((j) => {
       const idxClass =
         j.index_type === "ESCI"
@@ -241,6 +333,10 @@ function renderCuratedJournalRows(rows, label) {
           : j.index_type === "AHCI" || j.index_type === "DOAJ"
             ? "tag-oa"
             : "tag-ssci";
+      const discBadge =
+        showDisciplineBadge && j.discipline && DISCIPLINE_SHORT[j.discipline]
+          ? `<span class="px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-stone-600 text-[10px]">${esc(DISCIPLINE_SHORT[j.discipline])}</span>`
+          : "";
       const cols = (j.columns_info || "")
         .split("|")
         .map((c) => c.trim())
@@ -267,9 +363,10 @@ function renderCuratedJournalRows(rows, label) {
       return `
         <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-5 transition flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="px-2 py-0.5 rounded font-semibold text-[11px] ${idxClass}">${esc(j.index_type)}</span>
+                ${discBadge}
                 ${jcrBadge}
                 <span class="font-mono text-stone-500">ISSN ${esc(j.issn || "-")}</span>
               </div>
@@ -421,18 +518,35 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
 }
 
 async function searchGlobalJournals() {
-  const q = document.getElementById("j-q").value.trim() || "Research Evaluation";
-  const sort = document.getElementById("j-sort").value;
+  const q = document.getElementById("j-q").value.trim();
+  const heroSort = document.getElementById("j-sort").value;
+  const dirSort = document.getElementById("j-dir-sort")?.value || "default";
+  const sortMap = {
+    "if:desc": "summary_stats.2yr_mean_citedness:desc",
+    "if:asc": "summary_stats.2yr_mean_citedness:asc",
+    "h_index:desc": "summary_stats.h_index:desc",
+  };
+  const sort = sortMap[dirSort] || heroSort;
   const oa = document.getElementById("j-oa").checked;
   const doaj = document.getElementById("j-doaj").checked;
+  const ifKey = document.getElementById("j-if-range")?.value || "";
+  const range = IF_RANGE_MAP[ifKey];
   const meta = document.getElementById("journal-results-meta");
   const grid = document.getElementById("journal-results-grid");
   meta.textContent = "正在检索 OpenAlex 全球期刊索引...";
   grid.innerHTML = `<div class="lg:col-span-2 py-12 text-center text-stone-500 text-sm">正在连接 OpenAlex 开放学术图谱...</div>`;
   try {
     const params = new URLSearchParams({ q, sort, oa_only: String(oa), doaj_only: String(doaj), per_page: "16" });
+    if (range) {
+      if (range.min !== null) params.set("min_if", String(range.min));
+      if (range.max !== null) params.set("max_if", String(range.max));
+    }
     const data = await api(`/api/journals/search?${params.toString()}`);
-    meta.textContent = `共匹配 ${Number(data.total || 0).toLocaleString()} 种期刊，当前显示前 ${data.results.length} 条`;
+    const hints = [];
+    if (range) hints.push(range.label);
+    if (DIR_SORT_LABELS[dirSort]) hints.push(DIR_SORT_LABELS[dirSort]);
+    const hintSuffix = hints.length ? `（${hints.join(" · ")}）` : "";
+    meta.textContent = `共匹配 ${Number(data.total || 0).toLocaleString()} 种期刊，当前显示前 ${data.results.length} 条${hintSuffix}`;
     renderOpenAlexJournalCards(data.results, "journal-results-grid", false);
   } catch (err) {
     meta.textContent = "";
@@ -442,6 +556,10 @@ async function searchGlobalJournals() {
 
 window.quickJournalSearch = (term) => {
   document.getElementById("j-q").value = term;
+  const ifEl = document.getElementById("j-if-range");
+  const sortEl = document.getElementById("j-dir-sort");
+  if (ifEl) ifEl.value = "";
+  if (sortEl) sortEl.value = "default";
   setJournalMode("live");
 };
 
@@ -734,9 +852,9 @@ window.translateJournalCard = async (id) => {
       }),
     });
     box.innerHTML = `
-      <div class="flex items-center justify-between gap-2 mb-1">
-        <span class="text-[11px] font-semibold text-[#1b2a4a]">期刊中文译文</span>
-        <span class="text-[10px] text-stone-400">引擎：${esc(res.engine_label)}</span>
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mb-1">
+        <span class="text-[11px] font-semibold text-[#1b2a4a] shrink-0">期刊中文译文</span>
+        <span class="text-[10px] text-stone-400 truncate max-w-full">引擎：${esc(res.engine_label)}</span>
       </div>
       <div class="text-stone-700 leading-relaxed">${esc(res.translated)}</div>
     `;
@@ -776,19 +894,19 @@ window.analyzePaperCard = async (id, viewMode) => {
     });
 
     zhBox.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <div class="text-[11px] font-semibold text-[#1b2a4a]">中文译文</div>
-        <span class="text-[10px] text-stone-400">引擎：${esc(res.engine_label || "本站翻译")}</span>
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+        <div class="text-[11px] font-semibold text-[#1b2a4a] shrink-0">中文译文</div>
+        <span class="text-[10px] text-stone-400 truncate max-w-full">引擎：${esc(res.engine_label || "本站翻译")}</span>
       </div>
-      <div class="font-bold text-[#1c1917] text-sm">${esc(res.title_zh)}</div>
+      <div class="font-bold text-[#1c1917] text-sm leading-snug">${esc(res.title_zh)}</div>
       <div class="text-stone-700 leading-relaxed">${esc(res.abstract_zh || "该文献暂无英文摘要，请点击标题查看原文。")}</div>
     `;
     zhBox.dataset.loadedMode = curMode;
 
     stBox.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <div class="text-[11px] font-semibold text-[#bf462b]">文献要点拆解</div>
-        <span class="text-[10px] text-stone-400">引擎：${esc(res.engine_label || "本站翻译")}</span>
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+        <div class="text-[11px] font-semibold text-[#bf462b] shrink-0">文献要点拆解</div>
+        <span class="text-[10px] text-stone-400 truncate max-w-full">引擎：${esc(res.engine_label || "本站翻译")}</span>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
         <div class="p-2.5 rounded bg-white border border-stone-200">
@@ -828,11 +946,12 @@ window.translateIntelCard = async (id, title, summary) => {
       body: JSON.stringify({ item_key: `intel:${id}`, title, abstract: summary, ...getTranslatePayload() }),
     });
     box.innerHTML = `
-      <div class="flex items-center justify-between gap-2 mb-1">
-        <div class="font-bold text-[#1c1917]">${esc(res.title_zh)}</div>
-        <span class="text-[10px] text-stone-400 shrink-0">${esc(res.engine_label || "本站翻译")}</span>
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mb-1.5">
+        <span class="text-[11px] font-semibold text-[#1b2a4a] shrink-0">中文译文</span>
+        <span class="text-[10px] text-stone-400 truncate max-w-full">引擎：${esc(res.engine_label || "本站翻译")}</span>
       </div>
-      <div class="text-stone-700 mt-1 leading-relaxed">${esc(res.abstract_zh || res.main_content)}</div>
+      <div class="font-bold text-[#1c1917] text-sm leading-snug">${esc(res.title_zh)}</div>
+      <div class="text-stone-700 mt-1.5 leading-relaxed">${esc(res.abstract_zh || res.main_content)}</div>
     `;
     box.dataset.loadedMode = curMode;
   } catch (err) {
@@ -1641,9 +1760,37 @@ function bindEvents() {
     }
   });
 
-  document.querySelectorAll(".jmode-btn").forEach((b) => {
-    b.addEventListener("click", () => setJournalMode(b.dataset.jmode));
+  document.getElementById("j-cat-select")?.addEventListener("change", (e) => {
+    setJournalMode(e.target.value);
   });
+  ["j-index-filter", "j-if-range"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", () => setJournalMode(state.journalMode || "pub"));
+  });
+  document.getElementById("j-dir-sort")?.addEventListener("change", (e) => {
+    const v = e.target.value;
+    const heroSort = document.getElementById("j-sort");
+    if (heroSort) {
+      if (v === "if:desc") heroSort.value = "summary_stats.2yr_mean_citedness:desc";
+      else if (v === "h_index:desc") heroSort.value = "summary_stats.h_index:desc";
+    }
+    setJournalMode(state.journalMode || "pub");
+  });
+  document.getElementById("j-sort")?.addEventListener("change", (e) => {
+    const v = e.target.value;
+    const dirSort = document.getElementById("j-dir-sort");
+    if (dirSort) {
+      if (v === "summary_stats.2yr_mean_citedness:desc") dirSort.value = "if:desc";
+      else if (v === "summary_stats.h_index:desc") dirSort.value = "h_index:desc";
+      else dirSort.value = "default";
+    }
+    if (state.journalMode === "live") setJournalMode("live");
+  });
+  ["j-oa", "j-doaj"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", () => {
+      if (state.journalMode === "live") searchGlobalJournals();
+    });
+  });
+  document.getElementById("btn-j-filter-reset")?.addEventListener("click", () => window.resetJournalFilters());
 
   document.getElementById("form-paper-search").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -2071,6 +2218,7 @@ function bindEvents() {
     if (boot.publishers) applyPublishersData(boot.publishers);
     if (boot.curated_publishing) {
       state.journalMode = "pub";
+      syncJournalFilterUI("pub");
       renderCuratedJournalRows(boot.curated_publishing, DISCIPLINE_MAP.pub.label);
     } else {
       setJournalMode("pub");

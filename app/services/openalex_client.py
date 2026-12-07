@@ -212,15 +212,30 @@ def _classify_match(query: str, display_name: str, is_exact_issn: bool) -> Tuple
     return (2, "topic_related", "主题相关")
 
 
+ALLOWED_JOURNAL_SORTS = {
+    "cited_by_count:desc",
+    "works_count:desc",
+    "relevance_score:desc",
+    "summary_stats.2yr_mean_citedness:desc",
+    "summary_stats.2yr_mean_citedness:asc",
+    "summary_stats.h_index:desc",
+}
+
+
 async def search_journals(
     q: str = "",
     oa_only: bool = False,
     doaj_only: bool = False,
     sort: str = "cited_by_count:desc",
+    min_if: Optional[float] = None,
+    max_if: Optional[float] = None,
     per_page: int = 20,
 ) -> Dict[str, Any]:
     q_clean = (q or "").strip()
-    cache_key = f"j|{q_clean.lower()}|{oa_only}|{doaj_only}|{sort}|{per_page}"
+    sort_clean = sort if sort in ALLOWED_JOURNAL_SORTS else "cited_by_count:desc"
+    if not q_clean and sort_clean == "relevance_score:desc":
+        sort_clean = "cited_by_count:desc"
+    cache_key = f"j|{q_clean.lower()}|{oa_only}|{doaj_only}|{sort_clean}|{min_if}|{max_if}|{per_page}"
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -232,10 +247,22 @@ async def search_journals(
         filters.append("is_oa:true")
     if doaj_only:
         filters.append("is_in_doaj:true")
+    if min_if is not None and max_if is not None:
+        lo = 0.01 if min_if <= 0 else round(float(min_if), 2)
+        hi = round(float(max_if), 2)
+        filters.append(f"summary_stats.2yr_mean_citedness:{lo}-{hi}")
+    elif min_if is not None:
+        lo = max(round(float(min_if) - 0.001, 3), 0.0)
+        filters.append(f"summary_stats.2yr_mean_citedness:>{lo}")
+    elif max_if is not None:
+        hi = round(float(max_if), 2)
+        filters.append(f"summary_stats.2yr_mean_citedness:0.01-{hi}")
+    elif sort_clean == "summary_stats.2yr_mean_citedness:asc":
+        filters.append("summary_stats.2yr_mean_citedness:>0.01")
 
     params: Dict[str, Any] = {
         "per-page": min(max(per_page, 1), 50),
-        "sort": sort,
+        "sort": sort_clean,
     }
     if is_exact_issn:
         norm_issn = f"{issn_match.group(1)}-{issn_match.group(2).upper()}"
