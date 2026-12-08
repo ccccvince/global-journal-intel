@@ -1961,8 +1961,9 @@ async def api_search_papers(
     year_from: Optional[int] = None,
     oa_only: bool = False,
     work_type: str = "",
-    sort: str = "publication_date:desc",
+    sort: str = "relevance_score:desc",
     per_page: int = Query(default=18, le=50),
+    translate_to_en: bool = False,
 ):
     _log_event(request, "paper_search", q.strip() or issn.strip())
     try:
@@ -1975,6 +1976,7 @@ async def api_search_papers(
             work_type=work_type,
             sort=sort,
             per_page=per_page,
+            translate_to_en=translate_to_en,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"OpenAlex 论文检索暂时不可用: {exc}")

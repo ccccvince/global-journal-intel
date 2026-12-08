@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 import httpx
@@ -249,6 +250,199 @@ async def _index_translate_pair(title: str, abstract: str, model: str = INDEX_TR
     t_zh = await _index_translate_zh(title, model=model, context="学术论文标题")
     a_zh = await _index_translate_zh(abstract, model=model, context="学术论文摘要")
     return (t_zh or title, a_zh)
+
+
+_QUERY_EN_CACHE: Dict[str, Tuple[float, str]] = {}
+_QUERY_EN_TTL = 24 * 3600
+
+_ZH_EN_ACADEMIC_GLOSSARY: Dict[str, str] = {
+    "数字出版": "digital publishing",
+    "学术出版": "scholarly publishing",
+    "图书出版": "book publishing",
+    "科技出版": "scientific publishing",
+    "大众出版": "trade publishing",
+    "教育出版": "educational publishing",
+    "学术期刊": "academic journals",
+    "科技期刊": "scientific journals",
+    "中文期刊": "Chinese academic journals",
+    "大学出版社": "university press",
+    "出版社": "publisher",
+    "出版商": "publisher",
+    "开放获取": "open access",
+    "开放科学": "open science",
+    "钻石开放获取": "diamond open access",
+    "金色开放获取": "gold open access",
+    "绿色开放获取": "green open access",
+    "开放专著": "open access monographs",
+    "开放图书": "open access books",
+    "转换协议": "transformative agreements",
+    "订阅转开放": "Subscribe to Open",
+    "文章处理费": "article processing charge",
+    "图书处理费": "book processing charge",
+    "预印本": "preprint",
+    "科研评价": "research evaluation",
+    "科研评估": "research assessment",
+    "负责任科研评价": "responsible research assessment",
+    "代表作制度": "representative work evaluation",
+    "破五唯": "research evaluation reform China",
+    "同行评议": "peer review",
+    "开放同行评议": "open peer review",
+    "学术诚信": "research integrity",
+    "科研诚信": "research integrity",
+    "论文工厂": "paper mills",
+    "撤稿": "retraction",
+    "文献计量": "bibliometrics",
+    "文献计量学": "bibliometrics",
+    "科学计量": "scientometrics",
+    "引文分析": "citation analysis",
+    "引文网络": "citation network",
+    "影响因子": "impact factor",
+    "人工智能": "artificial intelligence",
+    "生成式人工智能": "generative AI",
+    "大语言模型": "large language models",
+    "大模型": "large language models",
+    "版权": "copyright",
+    "版权治理": "copyright governance",
+    "知识产权": "intellectual property",
+    "知识图谱": "knowledge graph",
+    "高校图书馆": "academic libraries",
+    "图书馆": "library",
+    "情报学": "information science",
+    "图书情报": "library and information science",
+    "文献综述": "literature review",
+    "数字人文": "digital humanities",
+    "人文社科": "humanities and social sciences",
+    "新媒体": "new media",
+    "有声书": "audiobooks",
+    "电子书": "e-books",
+    "融合出版": "convergent publishing",
+    "智能审校": "AI proofreading publishing",
+    "学术传播": "scholarly communication",
+    "科研数据": "research data",
+    "高校出版社": "university press",
+    "数字化转型": "digital transformation",
+    "期刊评价": "journal evaluation",
+    "学术评价": "academic evaluation",
+    "开放数据": "open data",
+    "出版业": "publishing industry",
+    "出版行业": "publishing industry",
+    "数据共享": "data sharing",
+}
+
+
+def _clean_en_query(raw: str) -> str:
+    s = _strip_think(raw or "")
+    s = s.splitlines()[0].strip() if s else ""
+    s = re.sub(r'^["\'`“”‘’《》【】\[\]\(\)\s]+|["\'`“”‘’《》【】\[\]\(\)\.,;:!?。，；：！？\s]+$', "", s)
+    s = re.sub(r"[,:|]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if not s or re.search(r"[\u4e00-\u9fff]", s) or len(s) > 120:
+        return ""
+    return s
+
+
+async def translate_query_to_english(q_zh: str) -> str:
+    """Fast ZH->EN academic query translator (glossary -> site engine -> free fallback, 24h cached)."""
+    q = (q_zh or "").strip()
+    if not q or not re.search(r"[\u4e00-\u9fff]", q):
+        return ""
+
+    cache_key = q.lower()
+    cached = _QUERY_EN_CACHE.get(cache_key)
+    if cached and (time.time() - cached[0]) < _QUERY_EN_TTL:
+        return cached[1]
+
+    # 1. Zero-latency exact/token glossary match
+    if q in _ZH_EN_ACADEMIC_GLOSSARY:
+        en = _ZH_EN_ACADEMIC_GLOSSARY[q]
+        _QUERY_EN_CACHE[cache_key] = (time.time(), en)
+        return en
+
+    tokens = [t.strip() for t in re.split(r"[\s，、；：,;|]+", q) if t.strip()]
+    if tokens and all((t in _ZH_EN_ACADEMIC_GLOSSARY) or (not re.search(r"[\u4e00-\u9fff]", t)) for t in tokens):
+        en = _clean_en_query(" ".join(_ZH_EN_ACADEMIC_GLOSSARY.get(t, t) for t in tokens))
+        if en:
+            _QUERY_EN_CACHE[cache_key] = (time.time(), en)
+            return en
+
+    en = ""
+    # 2. Fast site translation engine (Index-Translate 35B or configured LLM)
+    tcfg = get_translate_config()
+    prov = tcfg["provider"]
+    prompt = (
+        "请将以下中文学术检索词准确翻译为简短规范的英文学术检索关键词，"
+        "只输出英文关键词本身，不要解释、不要引号、不要标点：\n"
+        f"{q[:120]}"
+    )
+    try:
+        if prov == "index_translate":
+            mdl = tcfg["index_model"] or INDEX_TRANSLATE_DEFAULT_MODEL
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.post(
+                    f"{INDEX_TRANSLATE_BASE}/chat/completions",
+                    headers=INDEX_TRANSLATE_HEADERS,
+                    json={
+                        "model": mdl,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "temperature": 0.1,
+                        "chat_template_kwargs": {"enable_thinking": False},
+                    },
+                )
+                resp.raise_for_status()
+                en = _clean_en_query(resp.json()["choices"][0]["message"]["content"])
+        elif prov in ("custom_llm", "site_llm"):
+            cfg = tcfg if prov == "custom_llm" else get_llm_config()
+            if cfg.get("api_key"):
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    resp = await client.post(
+                        f"{cfg['base_url'].rstrip('/')}/chat/completions",
+                        headers={"Authorization": f"Bearer {cfg['api_key'].strip()}", "Content-Type": "application/json"},
+                        json={
+                            "model": cfg["model"].strip(),
+                            "messages": [{"role": "user", "content": prompt}],
+                            "temperature": 0.1,
+                        },
+                    )
+                    resp.raise_for_status()
+                    en = _clean_en_query(resp.json()["choices"][0]["message"]["content"])
+    except Exception:
+        en = ""
+
+    # 3. Free fallbacks (MyMemory works in China & overseas -> Google Translate gtx)
+    if not en:
+        try:
+            async with httpx.AsyncClient(timeout=3.5) as client:
+                resp = await client.get(
+                    "https://api.mymemory.translated.net/get",
+                    params={"q": q[:150], "langpair": "zh-CN|en"},
+                )
+                resp.raise_for_status()
+                cand = ((resp.json().get("responseData") or {}).get("translatedText") or "").strip()
+                if cand and "MYMEMORY WARNING" not in cand.upper():
+                    en = _clean_en_query(cand)
+        except Exception:
+            en = ""
+
+    if not en:
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                resp = await client.get(
+                    "https://translate.googleapis.com/translate_a/single",
+                    params={"client": "gtx", "sl": "zh-CN", "tl": "en", "dt": "t", "q": q[:150]},
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                en = _clean_en_query("".join(seg[0] for seg in data[0] if seg and seg[0]))
+        except Exception:
+            en = ""
+
+    if len(_QUERY_EN_CACHE) > 300:
+        oldest = sorted(_QUERY_EN_CACHE.items(), key=lambda kv: kv[1][0])[:80]
+        for k, _ in oldest:
+            _QUERY_EN_CACHE.pop(k, None)
+    if en:
+        _QUERY_EN_CACHE[cache_key] = (time.time(), en)
+    return en
 
 
 def _resolve_engine(

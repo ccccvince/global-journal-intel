@@ -4,6 +4,8 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
+from .paper_analyzer import translate_query_to_english
+
 OPENALEX_BASE = "https://api.openalex.org"
 DOAJ_BASE = "https://doaj.org/api/search/journals"
 HEADERS = {
@@ -12,6 +14,8 @@ HEADERS = {
 }
 
 ISSN_RE = re.compile(r"^\s*(\d{4})-?(\d{3}[\dXx])\s*$")
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+DOI_QUERY_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)$", re.IGNORECASE)
 PLACEHOLDER_TITLE_RE = re.compile(
     r"^(title\s+pending\b|\(untitled\)|untitled|front\s+matter|back\s+matter|issue\s+information|table\s+of\s+contents|editorial\s+board|cover\s+image|masthead|erratum|corrigendum)\b",
     re.IGNORECASE,
@@ -368,6 +372,43 @@ ALLOWED_PAPER_SORTS = {
 }
 
 
+def _sanitize_filter_text(text: str) -> str:
+    """Strip OpenAlex filter delimiter characters (commas, colons, pipes) from search text."""
+    s = re.sub(r"[,:|]+", " ", text or "")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _build_title_abstract_expr(q: str, relax_cjk: bool = False) -> str:
+    """Build precision title_and_abstract.search expression.
+    Quotes multi-character Chinese phrases so OpenAlex does not split them into noisy single chars.
+    """
+    raw = (q or "").strip()
+    if not raw:
+        return ""
+    if '"' in raw or re.search(r"\b(AND|OR|NOT)\b", raw):
+        return _sanitize_filter_text(raw)
+
+    if CJK_RE.search(raw):
+        cleaned = re.sub(r"[，、；：。？！,;|]+", " ", raw)
+        tokens = [t.strip() for t in cleaned.split() if t.strip()]
+        if not tokens:
+            return ""
+        if relax_cjk:
+            return _sanitize_filter_text(" ".join(tokens))
+        parts: List[str] = []
+        for tok in tokens:
+            safe_tok = _sanitize_filter_text(tok).replace('"', "")
+            if not safe_tok:
+                continue
+            if CJK_RE.search(safe_tok) and 2 <= len(safe_tok) <= 10:
+                parts.append(f'"{safe_tok}"')
+            else:
+                parts.append(safe_tok)
+        return " AND ".join(parts) if parts else ""
+
+    return _sanitize_filter_text(raw)
+
+
 async def search_papers(
     q: str = "",
     source_id: str = "",
@@ -375,46 +416,108 @@ async def search_papers(
     year_from: Optional[int] = None,
     oa_only: bool = False,
     work_type: str = "",  # article | book | book-chapter | preprint | ""
-    sort: str = "publication_date:desc",
+    sort: str = "relevance_score:desc",
     per_page: int = 20,
+    translate_to_en: bool = False,
 ) -> Dict[str, Any]:
     q_clean = (q or "").strip()
-    sort_clean = sort if sort in ALLOWED_PAPER_SORTS else "publication_date:desc"
-    if not q_clean and sort_clean == "relevance_score:desc":
+    has_cjk = bool(q_clean and CJK_RE.search(q_clean))
+    doi_match = DOI_QUERY_RE.match(q_clean) if q_clean else None
+
+    sort_clean = sort if sort in ALLOWED_PAPER_SORTS else "relevance_score:desc"
+    if (not q_clean or doi_match) and sort_clean == "relevance_score:desc":
         sort_clean = "publication_date:desc"
 
-    cache_key = f"p|{q_clean.lower()}|{source_id.strip()}|{issn.strip()}|{year_from}|{oa_only}|{work_type.strip()}|{sort_clean}|{per_page}"
+    cache_key = (
+        f"p2|{q_clean.lower()}|{source_id.strip()}|{issn.strip()}|{year_from}"
+        f"|{oa_only}|{work_type.strip()}|{sort_clean}|{per_page}|{translate_to_en}"
+    )
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
 
+    effective_query = q_clean
+    suggested_en_query = ""
+    query_mode = "browse"
+    if doi_match:
+        query_mode = "doi"
+    elif has_cjk and translate_to_en:
+        en_q = await translate_query_to_english(q_clean)
+        if en_q:
+            effective_query = en_q
+            suggested_en_query = en_q
+            query_mode = "cross_en"
+        else:
+            query_mode = "zh_exact"
+    elif has_cjk:
+        query_mode = "zh_exact"
+    elif q_clean:
+        query_mode = "en_title_abs"
+
     target_count = min(max(per_page, 1), 50)
     fetch_count = min(target_count + 12, 50)
-    params: Dict[str, Any] = {
-        "per-page": fetch_count,
-        "sort": sort_clean,
-    }
-    filters = []
+
+    base_filters: List[str] = []
     if source_id.strip():
         sid = source_id.strip().split("/")[-1]
-        filters.append(f"primary_location.source.id:{sid}")
+        base_filters.append(f"primary_location.source.id:{sid}")
     if issn.strip():
-        filters.append(f"primary_location.source.issn:{issn.strip()}")
+        base_filters.append(f"primary_location.source.issn:{issn.strip()}")
     if year_from:
-        filters.append(f"from_publication_date:{year_from}-01-01")
+        base_filters.append(f"from_publication_date:{year_from}-01-01")
     if oa_only:
-        filters.append("is_oa:true")
+        base_filters.append("is_oa:true")
     if work_type.strip():
-        filters.append(f"type:{work_type.strip()}")
-    if filters:
-        params["filter"] = ",".join(filters)
-    if q_clean:
-        params["search"] = q_clean
+        base_filters.append(f"type:{work_type.strip()}")
 
-    async with httpx.AsyncClient(timeout=18.0, headers=HEADERS) as client:
-        resp = await client.get(f"{OPENALEX_BASE}/works", params=params)
-        resp.raise_for_status()
-        data = resp.json()
+    def _make_params(expr: str, use_sort: str) -> Dict[str, Any]:
+        f_list = list(base_filters)
+        if doi_match:
+            f_list.append(f"doi:https://doi.org/{doi_match.group(1)}")
+        elif expr:
+            f_list.append(f"title_and_abstract.search:{expr}")
+        p_out: Dict[str, Any] = {
+            "per-page": fetch_count,
+            "sort": use_sort,
+        }
+        if f_list:
+            p_out["filter"] = ",".join(f_list)
+        return p_out
+
+    search_expr = "" if doi_match else _build_title_abstract_expr(effective_query, relax_cjk=False)
+    params = _make_params(search_expr, sort_clean)
+    relaxed_fallback = False
+
+    async def _run_oa(p_req: Dict[str, Any]) -> Dict[str, Any]:
+        async with httpx.AsyncClient(timeout=20.0, headers=HEADERS) as client:
+            resp = await client.get(f"{OPENALEX_BASE}/works", params=p_req)
+            resp.raise_for_status()
+            return resp.json()
+
+    if query_mode == "zh_exact":
+        # Fetch precision Chinese results & compute suggested English academic query concurrently (0ms extra wait)
+        oa_task = _run_oa(params)
+        tr_task = asyncio.wait_for(translate_query_to_english(q_clean), timeout=5.5)
+        data_res, tr_res = await asyncio.gather(oa_task, tr_task, return_exceptions=True)
+        if isinstance(data_res, Exception):
+            raise data_res
+        data = data_res
+        if isinstance(tr_res, str):
+            suggested_en_query = tr_res
+    else:
+        data = await _run_oa(params)
+
+    # If strict quoted CJK phrase returned 0 hits, relax quotes once (still strictly title+abstract, never fulltext)
+    if query_mode == "zh_exact" and not (data.get("results") or []):
+        relaxed_expr = _build_title_abstract_expr(effective_query, relax_cjk=True)
+        if relaxed_expr and relaxed_expr != search_expr:
+            try:
+                data_relaxed = await _run_oa(_make_params(relaxed_expr, "relevance_score:desc"))
+                if data_relaxed.get("results"):
+                    data = data_relaxed
+                    relaxed_fallback = True
+            except Exception:
+                pass
 
     results = []
     for w in data.get("results", []):
@@ -485,6 +588,13 @@ async def search_papers(
     payload = {
         "total": (data.get("meta") or {}).get("count", len(results)),
         "results": results,
+        "query_meta": {
+            "original_query": q_clean,
+            "effective_query": effective_query,
+            "query_mode": query_mode,
+            "suggested_en_query": suggested_en_query,
+            "relaxed_fallback": relaxed_fallback,
+        },
     }
     _cache_set(cache_key, payload)
     return payload

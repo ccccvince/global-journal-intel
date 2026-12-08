@@ -130,8 +130,13 @@ async def generate_literature_review(
     # 2. If user provided a topic query (or has 0 saved papers), fetch real papers live from OpenAlex
     if not papers:
         query = auto_fetch_query.strip() or topic.strip()
-        fetched = await search_papers(q=query, year_from=2021, sort="cited_by_count:desc", per_page=10)
+        fetched = await search_papers(q=query, year_from=2021, sort="relevance_score:desc", per_page=10)
         papers = fetched.get("results", [])
+        if not papers and any("\u4e00" <= ch <= "\u9fff" for ch in query):
+            fetched_en = await search_papers(
+                q=query, year_from=2021, sort="relevance_score:desc", per_page=10, translate_to_en=True
+            )
+            papers = fetched_en.get("results", [])
 
     if not papers:
         return {

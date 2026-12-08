@@ -762,7 +762,9 @@ async function searchGlobalPapers() {
   const year = document.getElementById("p-year").value;
   const sort = document.getElementById("p-sort").value;
   const oa = document.getElementById("p-oa").checked;
+  const translateToEn = !!document.getElementById("p-zh-en")?.checked;
   const pill = document.getElementById("paper-source-filter-pill");
+  const hintBox = document.getElementById("paper-query-hint");
   const meta = document.getElementById("paper-results-meta");
   const list = document.getElementById("paper-results-list");
 
@@ -773,12 +775,24 @@ async function searchGlobalPapers() {
   } else {
     pill.classList.add("hidden");
   }
+  if (hintBox) {
+    hintBox.classList.add("hidden");
+    hintBox.innerHTML = "";
+  }
 
-  meta.textContent = "正在检索 OpenAlex 全球文献库...";
+  meta.textContent = translateToEn && /[\u4e00-\u9fff]/.test(q)
+    ? "正在将中文检索词转为英文并检索 OpenAlex 全球文献库..."
+    : "正在精准检索 OpenAlex 全球文献库（标题与摘要）...";
   list.innerHTML = `<div class="py-12 text-center text-stone-500 text-sm">正在加载文献记录...</div>`;
 
   try {
-    const params = new URLSearchParams({ q, sort, oa_only: String(oa), per_page: "16" });
+    const params = new URLSearchParams({
+      q,
+      sort,
+      oa_only: String(oa),
+      translate_to_en: String(translateToEn),
+      per_page: "16",
+    });
     if (workType) params.set("work_type", workType);
     if (year) params.set("year_from", year);
     if (state.paperSourceFilter) {
@@ -786,17 +800,72 @@ async function searchGlobalPapers() {
       if (state.paperSourceFilter.issn) params.set("issn", state.paperSourceFilter.issn);
     }
     const data = await api(`/api/papers/search?${params.toString()}`);
+    const qm = data.query_meta || {};
+
+    if (hintBox && qm.query_mode === "zh_exact") {
+      const enQ = qm.suggested_en_query || "";
+      hintBox.classList.remove("hidden");
+      hintBox.innerHTML = `
+        <div class="bg-[#faf6f2] border border-[#e6c8ba] rounded px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="text-stone-700 leading-relaxed min-w-0">
+            <span class="font-semibold text-[#bf462b]">中文标题/摘要精准检索</span>${qm.relaxed_fallback ? "（已自动放宽短语匹配）" : ""}
+            · 国际开放库中文收录有限${enQ ? `，推荐用对应英文词 <code class="px-1.5 py-0.5 rounded bg-white border border-stone-200 font-mono text-[#1c1917]">${esc(enQ)}</code> 搜全球顶刊` : ""}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            ${year ? `<button type="button" onclick="relaxPaperYearFilter()" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">不限年份</button>` : ""}
+            ${enQ ? `<button type="button" onclick="togglePaperCrossEn(true)" class="px-3 py-1 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white font-medium transition">改搜全球英文文献 →</button>` : ""}
+          </div>
+        </div>`;
+    } else if (hintBox && qm.query_mode === "cross_en") {
+      hintBox.classList.remove("hidden");
+      hintBox.innerHTML = `
+        <div class="bg-[#f4f7fb] border border-[#cbd5e1] rounded px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="text-stone-700 leading-relaxed min-w-0">
+            <span class="font-semibold text-[#1b2a4a]">已开启中译英跨语种检索</span>
+            · 中文「${esc(qm.original_query || q)}」→ 英文检索词 <code class="px-1.5 py-0.5 rounded bg-white border border-stone-200 font-mono text-[#1c1917]">${esc(qm.effective_query || "")}</code>（每篇卡片支持一键中文翻译）
+          </div>
+          <button type="button" onclick="togglePaperCrossEn(false)" class="px-3 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 font-medium transition shrink-0">切回仅搜中文原文</button>
+        </div>`;
+    }
+
     meta.textContent = `共匹配 ${Number(data.total || 0).toLocaleString()} 篇文献，当前展示前 ${data.results.length} 篇`;
-    renderPaperList(data.results, "paper-results-list", false);
+    if (!data.results.length && qm.query_mode === "zh_exact") {
+      const enQ = qm.suggested_en_query || "";
+      list.innerHTML = `
+        <div class="bg-white border border-[#e5e2dc] rounded p-8 text-center space-y-3">
+          <div class="text-sm font-medium text-[#1c1917]">在当前年份范围内未找到含「${esc(q)}」的中文标题/摘要文献</div>
+          <p class="text-xs text-stone-500 max-w-xl mx-auto">OpenAlex 国际开放库以英文顶刊为主，中文期刊收录量有限且部分早于 2024 年。你可以放宽年份，或一键切换为英文学术词检索全球论文。</p>
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+            ${year ? `<button type="button" onclick="relaxPaperYearFilter()" class="px-3.5 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs text-stone-700 transition">放宽至全部年份</button>` : ""}
+            ${enQ ? `<button type="button" onclick="togglePaperCrossEn(true)" class="px-4 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-xs font-medium transition">改用「${esc(enQ)}」检索全球英文文献 →</button>` : ""}
+          </div>
+        </div>`;
+    } else {
+      renderPaperList(data.results, "paper-results-list", false);
+    }
   } catch (err) {
     meta.textContent = "";
     list.innerHTML = `<div class="p-5 rounded bg-red-50 border border-red-200 text-red-800 text-sm">${esc(err.message)}</div>`;
   }
 }
 
+window.togglePaperCrossEn = (enable) => {
+  const cb = document.getElementById("p-zh-en");
+  if (cb) cb.checked = !!enable;
+  searchGlobalPapers();
+};
+
+window.relaxPaperYearFilter = () => {
+  const y = document.getElementById("p-year");
+  if (y) y.value = "";
+  searchGlobalPapers();
+};
+
 window.quickPaperSearch = (term) => {
   state.paperSourceFilter = null;
   document.getElementById("p-q").value = term;
+  const ps = document.getElementById("p-sort");
+  if (ps) ps.value = "relevance_score:desc";
   searchGlobalPapers();
 };
 
@@ -2899,7 +2968,11 @@ function bindEvents() {
     const q = document.getElementById("j-q").value.trim();
     if (target === "papers") {
       state.paperSourceFilter = null;
-      if (q) document.getElementById("p-q").value = q;
+      if (q) {
+        document.getElementById("p-q").value = q;
+        const ps = document.getElementById("p-sort");
+        if (ps) ps.value = "relevance_score:desc";
+      }
       switchMainTab("papers");
     } else {
       setJournalMode("live");
@@ -2942,7 +3015,7 @@ function bindEvents() {
     e.preventDefault();
     searchGlobalPapers();
   });
-  ["p-type", "p-year", "p-sort", "p-oa"].forEach((id) => {
+  ["p-type", "p-year", "p-sort", "p-oa", "p-zh-en"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener("change", searchGlobalPapers);
   });

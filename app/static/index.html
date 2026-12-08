@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261208_01" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261208_02" />
   <style>
     :root {
       --ink: #1c1917;
@@ -482,9 +482,9 @@
                 <option value="">全部年份</option>
               </select>
               <select id="p-sort" class="px-2 sm:px-3 py-2 sm:py-2.5 text-xs sm:text-sm text-stone-700 bg-stone-50 sm:bg-white sm:border-l border-stone-300 min-w-0">
+                <option value="relevance_score:desc" selected>相关性优先</option>
                 <option value="publication_date:desc">最新发表</option>
                 <option value="cited_by_count:desc">最高被引</option>
-                <option value="relevance_score:desc">相关性</option>
               </select>
             </div>
             <button type="submit" id="btn-p-search" class="px-6 py-2.5 bg-[#1c1917] hover:bg-stone-800 text-white font-medium text-sm transition shrink-0">
@@ -496,6 +496,9 @@
             <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer mr-1">
                 <input type="checkbox" id="p-oa" class="accent-[#bf462b]" /> 仅看 OA 全文
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer mr-1" title="输入中文关键词时，自动译为英文学术词检索全球 SCI/SSCI/DOAJ 论文">
+                <input type="checkbox" id="p-zh-en" class="accent-[#bf462b]" /> 中译英搜全球文献
               </label>
               <span class="text-stone-400">快捷专题：</span>
               <button onclick="quickPaperSearch('research evaluation humanities open access')" class="px-2.5 py-1 rounded border border-stone-300 bg-stone-50 hover:border-[#bf462b] hover:text-[#bf462b] text-stone-700">人文科研评价与 OA</button>
@@ -513,6 +516,7 @@
 
       <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-4">
         <div id="paper-source-filter-pill" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
+        <div id="paper-query-hint" class="hidden"></div>
         <div id="paper-results-meta" class="text-xs text-stone-500"></div>
         <div id="paper-results-list" class="space-y-3.5"></div>
       </div>
@@ -1382,6 +1386,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261208_01"></script>
+  <script src="/static/app.js?v=20261208_02"></script>
 </body>
 </html>
