@@ -95,6 +95,16 @@ def get_current_user(request: Request) -> Optional[Dict[str, Any]]:
     return dict(row)
 
 
+def require_user(request: Request) -> Dict[str, Any]:
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="请先登录账号后再管理个人收藏与文献库",
+        )
+    return user
+
+
 def _is_active_slot() -> bool:
     """In blue-green mode, only the active Nginx upstream slot should run scheduled jobs."""
     slot = (os.getenv("GPI_SLOT") or "").strip()
@@ -465,7 +475,7 @@ def api_bootstrap(request: Request):
     return {
         "auth": auth_me(request),
         "translate": get_public_translate_status(),
-        "overview": get_overview(),
+        "overview": get_overview(request),
         "publishers": list_publishers(),
         "curated_publishing": api_curated_journals(discipline="PUBLISHING"),
     }
@@ -1148,7 +1158,9 @@ async def admin_test_translate():
 
 
 @app.get("/api/overview")
-def get_overview():
+def get_overview(request: Request):
+    user = get_current_user(request)
+    uid = user["id"] if user else None
     with get_db() as conn:
         pub_count = conn.execute("SELECT COUNT(*) FROM publishers").fetchone()[0]
         seg_count = conn.execute("SELECT COUNT(*) FROM segments").fetchone()[0]
@@ -1156,9 +1168,18 @@ def get_overview():
         doc_count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
         verified_count = conn.execute("SELECT COUNT(*) FROM intelligence_items WHERE verified = 1").fetchone()[0]
         starred_count = conn.execute("SELECT COUNT(*) FROM intelligence_items WHERE starred = 1").fetchone()[0]
-        saved_journals_count = conn.execute("SELECT COUNT(*) FROM saved_journals").fetchone()[0]
-        saved_papers_count = conn.execute("SELECT COUNT(*) FROM saved_papers").fetchone()[0]
         curated_journals_count = conn.execute("SELECT COUNT(*) FROM curated_journals").fetchone()[0]
+
+        if uid is not None:
+            saved_journals_count = conn.execute("SELECT COUNT(*) FROM saved_journals WHERE user_id = ?", (uid,)).fetchone()[0]
+            saved_papers_count = conn.execute("SELECT COUNT(*) FROM saved_papers WHERE user_id = ?", (uid,)).fetchone()[0]
+            saved_journal_ids = [r[0] for r in conn.execute("SELECT id FROM saved_journals WHERE user_id = ?", (uid,)).fetchall()]
+            saved_paper_ids = [r[0] for r in conn.execute("SELECT id FROM saved_papers WHERE user_id = ?", (uid,)).fetchall()]
+        else:
+            saved_journals_count = 0
+            saved_papers_count = 0
+            saved_journal_ids = []
+            saved_paper_ids = []
 
         by_sector = [
             dict(r)
@@ -1183,8 +1204,6 @@ def get_overview():
             ).fetchall()
         ]
         last_log = conn.execute("SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 1").fetchone()
-        saved_journal_ids = [r[0] for r in conn.execute("SELECT id FROM saved_journals").fetchall()]
-        saved_paper_ids = [r[0] for r in conn.execute("SELECT id FROM saved_papers").fetchall()]
 
     return {
         "counts": {
@@ -1844,21 +1863,31 @@ async def api_search_journals(
 
 
 @app.get("/api/journals/saved")
-def api_saved_journals():
+def api_saved_journals(request: Request):
+    user = get_current_user(request)
+    if not user:
+        return []
     with get_db() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM saved_journals ORDER BY saved_at DESC").fetchall()]
+        return [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM saved_journals WHERE user_id = ? ORDER BY saved_at DESC",
+                (user["id"],),
+            ).fetchall()
+        ]
 
 
 @app.post("/api/journals/save")
-def api_save_journal(j: SaveJournalRequest):
+def api_save_journal(j: SaveJournalRequest, request: Request):
+    user = require_user(request)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     with get_db() as conn:
         conn.execute(
             """
             INSERT INTO saved_journals
-            (id, issn_l, name, publisher, country_code, is_oa, is_in_doaj, apc_usd, works_count, cited_by_count, two_yr_mean_citedness, h_index, homepage_url, saved_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
+            (user_id, id, issn_l, name, publisher, country_code, is_oa, is_in_doaj, apc_usd, works_count, cited_by_count, two_yr_mean_citedness, h_index, homepage_url, saved_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, id) DO UPDATE SET
               works_count = excluded.works_count,
               cited_by_count = excluded.cited_by_count,
               two_yr_mean_citedness = excluded.two_yr_mean_citedness,
@@ -1866,7 +1895,7 @@ def api_save_journal(j: SaveJournalRequest):
               saved_at = excluded.saved_at
             """,
             (
-                j.id, j.issn_l, j.name, j.publisher, j.country_code,
+                user["id"], j.id, j.issn_l, j.name, j.publisher, j.country_code,
                 1 if j.is_oa else 0, 1 if j.is_in_doaj else 0, j.apc_usd,
                 j.works_count, j.cited_by_count, j.two_yr_mean_citedness, j.h_index, j.homepage_url, now,
             ),
@@ -1875,16 +1904,27 @@ def api_save_journal(j: SaveJournalRequest):
 
 
 @app.delete("/api/journals/saved/{journal_id}")
-def api_delete_saved_journal(journal_id: str):
+def api_delete_saved_journal(journal_id: str, request: Request):
+    user = require_user(request)
     with get_db() as conn:
-        conn.execute("DELETE FROM saved_journals WHERE id = ?", (journal_id,))
+        conn.execute(
+            "DELETE FROM saved_journals WHERE user_id = ? AND id = ?",
+            (user["id"], journal_id),
+        )
     return {"status": "deleted"}
 
 
 @app.get("/api/journals/export/excel")
-def export_saved_journals_excel():
+def export_saved_journals_excel(request: Request):
+    user = require_user(request)
     with get_db() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM saved_journals ORDER BY two_yr_mean_citedness DESC").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM saved_journals WHERE user_id = ? ORDER BY two_yr_mean_citedness DESC",
+                (user["id"],),
+            ).fetchall()
+        ]
     wb = Workbook()
     ws = wb.active
     ws.title = "收藏期刊情报库"
@@ -1972,9 +2012,9 @@ def _parse_ref_list(raw: str) -> List[str]:
     return []
 
 
-def _query_saved_papers(folder_id: str = "", tag: str = "", q: str = "") -> List[Dict[str, Any]]:
-    clauses: List[str] = []
-    params: List[Any] = []
+def _query_saved_papers(user_id: int, folder_id: str = "", tag: str = "", q: str = "") -> List[Dict[str, Any]]:
+    clauses: List[str] = ["sp.user_id = ?"]
+    params: List[Any] = [user_id]
     fid_str = (folder_id or "").strip()
     if fid_str == "0" or fid_str.lower() == "unfiled":
         clauses.append("sp.folder_id IS NULL")
@@ -1986,7 +2026,7 @@ def _query_saved_papers(folder_id: str = "", tag: str = "", q: str = "") -> List
         like = f"%{q_clean}%"
         clauses.append("(LOWER(sp.title) LIKE ? OR LOWER(sp.authors) LIKE ? OR LOWER(sp.journal_name) LIKE ? OR LOWER(sp.user_tags) LIKE ? OR LOWER(sp.user_note) LIKE ?)")
         params.extend([like, like, like, like, like])
-    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    where = "WHERE " + " AND ".join(clauses)
     with get_db() as conn:
         rows = [
             dict(r)
@@ -1994,7 +2034,7 @@ def _query_saved_papers(folder_id: str = "", tag: str = "", q: str = "") -> List
                 f"""
                 SELECT sp.*, pf.name AS folder_name, pf.color AS folder_color
                 FROM saved_papers sp
-                LEFT JOIN paper_folders pf ON pf.id = sp.folder_id
+                LEFT JOIN paper_folders pf ON pf.id = sp.folder_id AND pf.user_id = sp.user_id
                 {where}
                 ORDER BY sp.saved_at DESC
                 """,
@@ -2017,7 +2057,11 @@ def _query_saved_papers(folder_id: str = "", tag: str = "", q: str = "") -> List
 
 
 @app.get("/api/papers/folders")
-def api_list_paper_folders():
+def api_list_paper_folders(request: Request):
+    user = get_current_user(request)
+    if not user:
+        return {"folders": [], "total_count": 0, "unfiled_count": 0, "tags": []}
+    uid = user["id"]
     with get_db() as conn:
         folders = [
             dict(r)
@@ -2025,15 +2069,17 @@ def api_list_paper_folders():
                 """
                 SELECT pf.id, pf.name, pf.color, pf.created_at, COUNT(sp.id) AS paper_count
                 FROM paper_folders pf
-                LEFT JOIN saved_papers sp ON sp.folder_id = pf.id
+                LEFT JOIN saved_papers sp ON sp.folder_id = pf.id AND sp.user_id = pf.user_id
+                WHERE pf.user_id = ?
                 GROUP BY pf.id
                 ORDER BY pf.id ASC
-                """
+                """,
+                (uid,),
             ).fetchall()
         ]
-        total_count = conn.execute("SELECT COUNT(*) FROM saved_papers").fetchone()[0]
-        unfiled_count = conn.execute("SELECT COUNT(*) FROM saved_papers WHERE folder_id IS NULL").fetchone()[0]
-        tag_rows = conn.execute("SELECT user_tags FROM saved_papers WHERE user_tags != ''").fetchall()
+        total_count = conn.execute("SELECT COUNT(*) FROM saved_papers WHERE user_id = ?", (uid,)).fetchone()[0]
+        unfiled_count = conn.execute("SELECT COUNT(*) FROM saved_papers WHERE user_id = ? AND folder_id IS NULL", (uid,)).fetchone()[0]
+        tag_rows = conn.execute("SELECT user_tags FROM saved_papers WHERE user_id = ? AND user_tags != ''", (uid,)).fetchall()
     tag_counter: Counter = Counter()
     tag_display: Dict[str, str] = {}
     for r in tag_rows:
@@ -2055,7 +2101,8 @@ def api_list_paper_folders():
 
 
 @app.post("/api/papers/folders")
-def api_create_paper_folder(payload: PaperFolderCreate):
+def api_create_paper_folder(payload: PaperFolderCreate, request: Request):
+    user = require_user(request)
     name = (payload.name or "").strip()[:40]
     if not name:
         raise HTTPException(status_code=400, detail="文件夹名称不能为空")
@@ -2065,8 +2112,8 @@ def api_create_paper_folder(payload: PaperFolderCreate):
     with get_db() as conn:
         try:
             cur = conn.execute(
-                "INSERT INTO paper_folders (name, color, created_at) VALUES (?, ?, ?)",
-                (name, color, now),
+                "INSERT INTO paper_folders (user_id, name, color, created_at) VALUES (?, ?, ?, ?)",
+                (user["id"], name, color, now),
             )
         except Exception:
             raise HTTPException(status_code=400, detail="同名文件夹已存在")
@@ -2074,7 +2121,8 @@ def api_create_paper_folder(payload: PaperFolderCreate):
 
 
 @app.patch("/api/papers/folders/{fid}")
-def api_update_paper_folder(fid: int, payload: PaperFolderUpdate):
+def api_update_paper_folder(fid: int, payload: PaperFolderUpdate, request: Request):
+    user = require_user(request)
     updates: List[str] = []
     params: List[Any] = []
     if payload.name is not None:
@@ -2090,26 +2138,32 @@ def api_update_paper_folder(fid: int, payload: PaperFolderUpdate):
             params.append(payload.color)
     if not updates:
         return {"status": "unchanged"}
-    params.append(fid)
+    params.extend([fid, user["id"]])
     with get_db() as conn:
         try:
-            conn.execute(f"UPDATE paper_folders SET {', '.join(updates)} WHERE id = ?", params)
+            cur = conn.execute(f"UPDATE paper_folders SET {', '.join(updates)} WHERE id = ? AND user_id = ?", params)
         except Exception:
             raise HTTPException(status_code=400, detail="文件夹名称冲突")
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="文件夹不存在")
     return {"status": "updated"}
 
 
 @app.delete("/api/papers/folders/{fid}")
-def api_delete_paper_folder(fid: int):
+def api_delete_paper_folder(fid: int, request: Request):
+    user = require_user(request)
     with get_db() as conn:
-        conn.execute("UPDATE saved_papers SET folder_id = NULL WHERE folder_id = ?", (fid,))
-        conn.execute("DELETE FROM paper_folders WHERE id = ?", (fid,))
+        conn.execute("UPDATE saved_papers SET folder_id = NULL WHERE user_id = ? AND folder_id = ?", (user["id"], fid))
+        conn.execute("DELETE FROM paper_folders WHERE id = ? AND user_id = ?", (fid, user["id"]))
     return {"status": "deleted"}
 
 
 @app.get("/api/papers/saved")
-def api_saved_papers(folder_id: str = "", tag: str = "", q: str = ""):
-    rows = _query_saved_papers(folder_id=folder_id, tag=tag, q=q)
+def api_saved_papers(request: Request, folder_id: str = "", tag: str = "", q: str = ""):
+    user = get_current_user(request)
+    if not user:
+        return []
+    rows = _query_saved_papers(user_id=user["id"], folder_id=folder_id, tag=tag, q=q)
     # Strip raw referenced_works JSON from list payload to keep response tiny & fast
     for r in rows:
         r.pop("referenced_works", None)
@@ -2117,7 +2171,9 @@ def api_saved_papers(folder_id: str = "", tag: str = "", q: str = ""):
 
 
 @app.post("/api/papers/save")
-def api_save_paper(p: SavePaperRequest):
+def api_save_paper(p: SavePaperRequest, request: Request):
+    user = require_user(request)
+    uid = user["id"]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     clean_refs = [rw.strip().split("/")[-1] for rw in (p.referenced_works or [])[:150] if rw and rw.strip()]
     refs_json = json.dumps(clean_refs) if clean_refs else ""
@@ -2125,19 +2181,23 @@ def api_save_paper(p: SavePaperRequest):
     tags_clean = _normalize_tags(p.user_tags)
     fid = p.folder_id if (p.folder_id and p.folder_id > 0) else None
     with get_db() as conn:
+        if fid is not None:
+            owned = conn.execute("SELECT id FROM paper_folders WHERE id = ? AND user_id = ?", (fid, uid)).fetchone()
+            if not owned:
+                fid = None
         conn.execute(
             """
             INSERT INTO saved_papers
-            (id, doi, title, publication_year, publication_date, journal_name, publisher_name, authors, cited_by_count, is_oa, oa_status, oa_url, abstract, saved_at, folder_id, user_tags, user_note, referenced_works, refs_synced)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
+            (user_id, id, doi, title, publication_year, publication_date, journal_name, publisher_name, authors, cited_by_count, is_oa, oa_status, oa_url, abstract, saved_at, folder_id, user_tags, user_note, referenced_works, refs_synced)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, id) DO UPDATE SET
               cited_by_count = excluded.cited_by_count,
               saved_at = excluded.saved_at,
               referenced_works = CASE WHEN excluded.referenced_works != '' THEN excluded.referenced_works ELSE saved_papers.referenced_works END,
               refs_synced = CASE WHEN excluded.refs_synced = 1 THEN 1 ELSE saved_papers.refs_synced END
             """,
             (
-                p.id, p.doi, p.title, p.publication_year, p.publication_date, p.journal_name,
+                uid, p.id, p.doi, p.title, p.publication_year, p.publication_date, p.journal_name,
                 p.publisher_name, p.authors, p.cited_by_count, 1 if p.is_oa else 0, p.oa_status, p.oa_url, p.abstract, now,
                 fid, tags_clean, (p.user_note or "").strip()[:1000], refs_json, refs_synced,
             ),
@@ -2146,12 +2206,19 @@ def api_save_paper(p: SavePaperRequest):
 
 
 @app.patch("/api/papers/saved/{paper_id}")
-def api_update_saved_paper(paper_id: str, payload: SavedPaperUpdate):
+def api_update_saved_paper(paper_id: str, payload: SavedPaperUpdate, request: Request):
+    user = require_user(request)
+    uid = user["id"]
     updates: List[str] = []
     params: List[Any] = []
     fields_set = getattr(payload, "model_fields_set", None) or getattr(payload, "__fields_set__", set())
     if "folder_id" in fields_set:
         fid = payload.folder_id if (payload.folder_id and payload.folder_id > 0) else None
+        if fid is not None:
+            with get_db() as conn:
+                owned = conn.execute("SELECT id FROM paper_folders WHERE id = ? AND user_id = ?", (fid, uid)).fetchone()
+            if not owned:
+                raise HTTPException(status_code=400, detail="目标文件夹不存在或无权限")
         updates.append("folder_id = ?")
         params.append(fid)
     if payload.user_tags is not None:
@@ -2162,22 +2229,24 @@ def api_update_saved_paper(paper_id: str, payload: SavedPaperUpdate):
         params.append(payload.user_note.strip()[:1000])
     if not updates:
         return {"status": "unchanged"}
-    params.append(paper_id)
+    params.extend([uid, paper_id])
     with get_db() as conn:
-        conn.execute(f"UPDATE saved_papers SET {', '.join(updates)} WHERE id = ?", params)
+        conn.execute(f"UPDATE saved_papers SET {', '.join(updates)} WHERE user_id = ? AND id = ?", params)
     return {"status": "updated"}
 
 
 @app.delete("/api/papers/saved/{paper_id}")
-def api_delete_saved_paper(paper_id: str):
+def api_delete_saved_paper(paper_id: str, request: Request):
+    user = require_user(request)
     with get_db() as conn:
-        conn.execute("DELETE FROM saved_papers WHERE id = ?", (paper_id,))
+        conn.execute("DELETE FROM saved_papers WHERE user_id = ? AND id = ?", (user["id"], paper_id))
     return {"status": "deleted"}
 
 
 @app.get("/api/papers/export/bibtex")
-def api_export_papers_bibtex(folder_id: str = "", tag: str = ""):
-    rows = _query_saved_papers(folder_id=folder_id, tag=tag)
+def api_export_papers_bibtex(request: Request, folder_id: str = "", tag: str = ""):
+    user = require_user(request)
+    rows = _query_saved_papers(user_id=user["id"], folder_id=folder_id, tag=tag)
     entries: List[str] = []
     for idx, r in enumerate(rows, start=1):
         first_author = (r.get("authors") or "Anon").split(",")[0].strip().split()[-1] if (r.get("authors") or "").strip() else "Anon"
@@ -2212,8 +2281,9 @@ def api_export_papers_bibtex(folder_id: str = "", tag: str = ""):
 
 
 @app.get("/api/papers/export/ris")
-def api_export_papers_ris(folder_id: str = "", tag: str = ""):
-    rows = _query_saved_papers(folder_id=folder_id, tag=tag)
+def api_export_papers_ris(request: Request, folder_id: str = "", tag: str = ""):
+    user = require_user(request)
+    rows = _query_saved_papers(user_id=user["id"], folder_id=folder_id, tag=tag)
     blocks: List[str] = []
     for r in rows:
         lines = ["TY  - JOUR", f"TI  - {r.get('title') or ''}"]
@@ -2247,13 +2317,22 @@ def api_export_papers_ris(folder_id: str = "", tag: str = ""):
 
 @app.get("/api/papers/network")
 async def api_papers_citation_network(
+    request: Request,
     folder_id: str = "",
     tag: str = "",
     include_cocited: bool = True,
     max_cocited: int = Query(default=8, ge=0, le=15),
     force_sync: bool = False,
 ):
-    rows = _query_saved_papers(folder_id=folder_id, tag=tag)
+    user = get_current_user(request)
+    if not user:
+        return {
+            "nodes": [],
+            "edges": [],
+            "stats": {"saved_count": 0, "direct_edges": 0, "cocited_hubs": 0, "coupling_edges": 0, "synced_count": 0},
+        }
+    uid = user["id"]
+    rows = _query_saved_papers(user_id=uid, folder_id=folder_id, tag=tag)
     if not rows:
         return {
             "nodes": [],
@@ -2273,8 +2352,8 @@ async def api_papers_citation_network(
             for wid in need_sync:
                 refs = fetched.get(wid, [])
                 conn.execute(
-                    "UPDATE saved_papers SET referenced_works = ?, refs_synced = 1 WHERE id = ?",
-                    (json.dumps(refs), wid),
+                    "UPDATE saved_papers SET referenced_works = ?, refs_synced = 1 WHERE user_id = ? AND id = ?",
+                    (json.dumps(refs), uid, wid),
                 )
         for r in rows:
             if r["id"] in need_sync:
@@ -2419,7 +2498,8 @@ async def api_generate_review(payload: ReviewGenerateRequest, request: Request):
         raise HTTPException(status_code=400, detail="请输入文献综述主题或研究问题")
     if payload.api_mode.strip() == "custom" and not payload.custom_api_key.strip():
         raise HTTPException(status_code=400, detail="使用自定义 API 时请填写个人 API Key，或切回本站 API")
-    _log_event(request, "review_generate", payload.topic.strip()[:80])
+    user = get_current_user(request)
+    _log_event(request, "review_generate", payload.topic.strip()[:80], user_id=user["id"] if user else None)
     return await generate_literature_review(
         topic=payload.topic.strip(),
         style=payload.style.strip(),
@@ -2429,6 +2509,7 @@ async def api_generate_review(payload: ReviewGenerateRequest, request: Request):
         custom_base_url=payload.custom_base_url.strip(),
         custom_model=payload.custom_model.strip(),
         custom_api_key=payload.custom_api_key.strip(),
+        user_id=user["id"] if user else None,
     )
 
 

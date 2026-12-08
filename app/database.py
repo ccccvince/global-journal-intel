@@ -163,7 +163,8 @@ def init_db() -> None:
             );
 
             CREATE TABLE IF NOT EXISTS saved_journals (
-                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL DEFAULT 0,
+                id TEXT NOT NULL,
                 issn_l TEXT DEFAULT '',
                 name TEXT NOT NULL,
                 publisher TEXT DEFAULT '',
@@ -176,11 +177,13 @@ def init_db() -> None:
                 two_yr_mean_citedness REAL DEFAULT 0,
                 h_index INTEGER DEFAULT 0,
                 homepage_url TEXT DEFAULT '',
-                saved_at TEXT NOT NULL
+                saved_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, id)
             );
 
             CREATE TABLE IF NOT EXISTS saved_papers (
-                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL DEFAULT 0,
+                id TEXT NOT NULL,
                 doi TEXT DEFAULT '',
                 title TEXT NOT NULL,
                 publication_year INTEGER,
@@ -193,7 +196,13 @@ def init_db() -> None:
                 oa_status TEXT DEFAULT '',
                 oa_url TEXT DEFAULT '',
                 abstract TEXT DEFAULT '',
-                saved_at TEXT NOT NULL
+                saved_at TEXT NOT NULL,
+                folder_id INTEGER DEFAULT NULL,
+                user_tags TEXT DEFAULT '',
+                user_note TEXT DEFAULT '',
+                referenced_works TEXT DEFAULT '',
+                refs_synced INTEGER DEFAULT 0,
+                PRIMARY KEY (user_id, id)
             );
 
             CREATE TABLE IF NOT EXISTS analysis_cache (
@@ -261,9 +270,11 @@ def init_db() -> None:
 
             CREATE TABLE IF NOT EXISTS paper_folders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL UNIQUE,
+                user_id INTEGER NOT NULL DEFAULT 0,
+                name TEXT NOT NULL,
                 color TEXT DEFAULT '#bf462b',
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                UNIQUE(user_id, name)
             );
             """
         )
@@ -295,3 +306,142 @@ def init_db() -> None:
         for col_name, col_def in sp_migrations:
             if col_name not in sp_cols:
                 conn.execute(f"ALTER TABLE saved_papers ADD COLUMN {col_name} {col_def}")
+
+        # Multi-user isolation migration: rebuild legacy shared tables with composite (user_id, id) PK
+        # Existing production items are migrated cleanly to owner account (nickname/email '842156', else earliest user).
+        _migrate_user_scoped_library_tables(conn)
+
+
+def _resolve_legacy_owner_uid(conn: sqlite3.Connection) -> int:
+    row = conn.execute(
+        """
+        SELECT id FROM users
+        WHERE nickname = '842156'
+           OR LOWER(email) LIKE '842156@%'
+        ORDER BY id ASC
+        LIMIT 1
+        """
+    ).fetchone()
+    if row:
+        return int(row[0])
+    row = conn.execute("SELECT id FROM users ORDER BY id ASC LIMIT 1").fetchone()
+    return int(row[0]) if row else 0
+
+
+def _migrate_user_scoped_library_tables(conn: sqlite3.Connection) -> None:
+    sj_cols = [r[1] for r in conn.execute("PRAGMA table_info(saved_journals)").fetchall()]
+    pf_cols = [r[1] for r in conn.execute("PRAGMA table_info(paper_folders)").fetchall()]
+    sp_cols = [r[1] for r in conn.execute("PRAGMA table_info(saved_papers)").fetchall()]
+
+    if "user_id" not in sj_cols or "user_id" not in pf_cols or "user_id" not in sp_cols:
+        legacy_uid = _resolve_legacy_owner_uid(conn)
+
+        if "user_id" not in sj_cols:
+            conn.execute(
+                """
+                CREATE TABLE saved_journals_v2 (
+                    user_id INTEGER NOT NULL DEFAULT 0,
+                    id TEXT NOT NULL,
+                    issn_l TEXT DEFAULT '',
+                    name TEXT NOT NULL,
+                    publisher TEXT DEFAULT '',
+                    country_code TEXT DEFAULT '',
+                    is_oa INTEGER DEFAULT 0,
+                    is_in_doaj INTEGER DEFAULT 0,
+                    apc_usd INTEGER,
+                    works_count INTEGER DEFAULT 0,
+                    cited_by_count INTEGER DEFAULT 0,
+                    two_yr_mean_citedness REAL DEFAULT 0,
+                    h_index INTEGER DEFAULT 0,
+                    homepage_url TEXT DEFAULT '',
+                    saved_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO saved_journals_v2
+                (user_id, id, issn_l, name, publisher, country_code, is_oa, is_in_doaj, apc_usd,
+                 works_count, cited_by_count, two_yr_mean_citedness, h_index, homepage_url, saved_at)
+                SELECT ?, id, issn_l, name, publisher, country_code, is_oa, is_in_doaj, apc_usd,
+                       works_count, cited_by_count, two_yr_mean_citedness, h_index, homepage_url, saved_at
+                FROM saved_journals
+                """,
+                (legacy_uid,),
+            )
+            conn.execute("DROP TABLE saved_journals")
+            conn.execute("ALTER TABLE saved_journals_v2 RENAME TO saved_journals")
+
+        if "user_id" not in pf_cols:
+            conn.execute(
+                """
+                CREATE TABLE paper_folders_v2 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 0,
+                    name TEXT NOT NULL,
+                    color TEXT DEFAULT '#bf462b',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(user_id, name)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO paper_folders_v2 (id, user_id, name, color, created_at)
+                SELECT id, ?, name, color, created_at
+                FROM paper_folders
+                """,
+                (legacy_uid,),
+            )
+            conn.execute("DROP TABLE paper_folders")
+            conn.execute("ALTER TABLE paper_folders_v2 RENAME TO paper_folders")
+
+        if "user_id" not in sp_cols:
+            conn.execute(
+                """
+                CREATE TABLE saved_papers_v2 (
+                    user_id INTEGER NOT NULL DEFAULT 0,
+                    id TEXT NOT NULL,
+                    doi TEXT DEFAULT '',
+                    title TEXT NOT NULL,
+                    publication_year INTEGER,
+                    publication_date TEXT DEFAULT '',
+                    journal_name TEXT DEFAULT '',
+                    publisher_name TEXT DEFAULT '',
+                    authors TEXT DEFAULT '',
+                    cited_by_count INTEGER DEFAULT 0,
+                    is_oa INTEGER DEFAULT 0,
+                    oa_status TEXT DEFAULT '',
+                    oa_url TEXT DEFAULT '',
+                    abstract TEXT DEFAULT '',
+                    saved_at TEXT NOT NULL,
+                    folder_id INTEGER DEFAULT NULL,
+                    user_tags TEXT DEFAULT '',
+                    user_note TEXT DEFAULT '',
+                    referenced_works TEXT DEFAULT '',
+                    refs_synced INTEGER DEFAULT 0,
+                    PRIMARY KEY (user_id, id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO saved_papers_v2
+                (user_id, id, doi, title, publication_year, publication_date, journal_name,
+                 publisher_name, authors, cited_by_count, is_oa, oa_status, oa_url, abstract,
+                 saved_at, folder_id, user_tags, user_note, referenced_works, refs_synced)
+                SELECT ?, id, doi, title, publication_year, publication_date, journal_name,
+                       publisher_name, authors, cited_by_count, is_oa, oa_status, oa_url, abstract,
+                       saved_at, folder_id, user_tags, user_note, referenced_works, refs_synced
+                FROM saved_papers
+                """,
+                (legacy_uid,),
+            )
+            conn.execute("DROP TABLE saved_papers")
+            conn.execute("ALTER TABLE saved_papers_v2 RENAME TO saved_papers")
+
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_saved_journals_user ON saved_journals(user_id, saved_at DESC)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_folders_user ON paper_folders(user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_saved_papers_user ON saved_papers(user_id, saved_at DESC)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_saved_papers_user_folder ON saved_papers(user_id, folder_id)")

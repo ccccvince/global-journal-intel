@@ -566,7 +566,7 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
             ${
               isSavedView
                 ? `<button onclick="removeSavedJournal('${esc(j.id)}')" class="px-2.5 py-1.5 rounded border border-stone-300 text-[#9c351e] hover:bg-stone-50">移出收藏</button>`
-                : `<button type="button" onclick="saveJournal('${esc(j.id)}', this)" class="btn-save-star ${state.savedJournalIds.has(j.id) ? "is-saved" : ""} px-2.5 py-1.5 rounded border border-stone-300 text-stone-700 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${state.savedJournalIds.has(j.id) ? "已收藏" : "收藏期刊"}</span></button>`
+                : `<button type="button" data-journal-save-id="${esc(j.id)}" onclick="saveJournal('${esc(j.id)}', this)" class="btn-save-star ${state.savedJournalIds.has(j.id) ? "is-saved" : ""} px-2.5 py-1.5 rounded border border-stone-300 text-stone-700 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${state.savedJournalIds.has(j.id) ? "已收藏" : "收藏期刊"}</span></button>`
             }
           </div>
         </article>
@@ -622,6 +622,7 @@ window.quickJournalSearch = (term) => {
 };
 
 window.saveJournal = async (id, btn) => {
+  if (!requireLoginForLibrary("收藏期刊")) return;
   const j = state.journalCache[id];
   if (!j) return;
   const alreadySaved = state.savedJournalIds.has(id);
@@ -735,7 +736,7 @@ function renderPaperList(papers, targetId, isSavedView = false) {
               ${
                 isSavedView
                   ? `<button onclick="removeSavedPaper('${esc(p.id)}')" class="px-2.5 py-1 rounded border border-stone-300 text-[#9c351e]">移出收藏</button>`
-                  : `<button type="button" onclick="savePaper('${esc(p.id)}', this)" class="btn-save-star ${state.savedPaperIds.has(p.id) ? "is-saved" : ""} px-2.5 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${state.savedPaperIds.has(p.id) ? "已收藏" : "收藏"}</span></button>`
+                  : `<button type="button" data-paper-save-id="${esc(p.id)}" onclick="savePaper('${esc(p.id)}', this)" class="btn-save-star ${state.savedPaperIds.has(p.id) ? "is-saved" : ""} px-2.5 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${state.savedPaperIds.has(p.id) ? "已收藏" : "收藏"}</span></button>`
               }
             </div>
           </div>
@@ -805,6 +806,7 @@ window.clearPaperSourceFilter = () => {
 };
 
 window.savePaper = async (id, btn) => {
+  if (!requireLoginForLibrary("收藏论文")) return;
   const p = state.paperCache[id];
   if (!p) return;
   const alreadySaved = state.savedPaperIds.has(id);
@@ -1818,6 +1820,7 @@ window.focusNetworkNode = (id) => {
 };
 
 window.saveCocitedNode = async (id, btn) => {
+  if (!requireLoginForLibrary("收录奠基文献")) return;
   const n = netState.nodeMap[id];
   if (!n) return;
   if (btn) {
@@ -2079,7 +2082,9 @@ async function initReviewWorkbench() {
 
   const box = document.getElementById("rv-saved-checklist");
   if (!rows.length) {
-    box.innerHTML = `<div class="text-stone-400 py-2">暂无收藏论文。可将上方「文献来源」切为 <b>由本站自动检索文献</b>，或先去「前沿论文检索」收藏论文。</div>`;
+    box.innerHTML = state.currentUser
+      ? `<div class="text-stone-400 py-2">暂无收藏论文。可将上方「文献来源」切为 <b>由本站自动检索文献</b>，或先去「前沿论文检索」收藏论文。</div>`
+      : `<div class="text-stone-500 py-2">请先 <button type="button" onclick="openAuthModal()" class="text-[#bf462b] font-semibold underline">登录账号</button> 读取您的个人收藏论文，或将上方「文献来源」切为 <b>由本站自动检索文献</b> 直接生成综述。</div>`;
     return;
   }
   const preSet = Array.isArray(state.reviewPreselectIds) ? new Set(state.reviewPreselectIds) : null;
@@ -2785,6 +2790,18 @@ async function runAiAnalysis(question) {
 window.quickAiPrompt = (q) => runAiAnalysis(q);
 
 // ---------- Frontend User Auth ----------
+function requireLoginForLibrary(actionLabel = "管理个人收藏夹") {
+  if (state.currentUser) return true;
+  showToast(`请先登录账号后再${actionLabel}`, true);
+  if (typeof window.openAuthModal === "function") window.openAuthModal();
+  return false;
+}
+
+function syncSavedLoginUI() {
+  const banner = document.getElementById("saved-login-banner");
+  if (banner) banner.classList.toggle("hidden", !!state.currentUser);
+}
+
 function applyAuthData(res) {
   state.currentUser = res.user;
   const slot = document.getElementById("user-auth-slot");
@@ -2802,6 +2819,32 @@ function applyAuthData(res) {
     tip.textContent = res.email_configured
       ? "未注册邮箱通过验证码登录后将自动创建账号"
       : "管理员尚未在管理后台配置发信邮箱 API";
+  }
+  syncSavedLoginUI();
+}
+
+async function refreshUserScopedViews() {
+  await loadAuthState();
+  state.zoteroFolderFilter = "";
+  state.zoteroTagFilter = "";
+  state.zoteroQuery = "";
+  const zq = document.getElementById("zotero-paper-q");
+  if (zq) zq.value = "";
+  await loadOverview();
+  document.querySelectorAll("[data-journal-save-id]").forEach((btn) => {
+    const saved = state.savedJournalIds.has(btn.dataset.journalSaveId);
+    btn.classList.toggle("is-saved", saved);
+    const lbl = btn.querySelector(".save-label");
+    if (lbl) lbl.textContent = saved ? "已收藏" : "收藏期刊";
+  });
+  document.querySelectorAll("[data-paper-save-id]").forEach((btn) => {
+    const saved = state.savedPaperIds.has(btn.dataset.paperSaveId);
+    btn.classList.toggle("is-saved", saved);
+    const lbl = btn.querySelector(".save-label");
+    if (lbl) lbl.textContent = saved ? "已收藏" : "收藏";
+  });
+  if (state.currentMainTab === "saved") {
+    switchSavedTab(state.savedTab);
   }
 }
 
@@ -2835,7 +2878,7 @@ function setAuthMode(mode) {
 window.logoutUser = async () => {
   await api("/api/auth/logout", { method: "POST" });
   showToast("已退出登录");
-  loadAuthState();
+  await refreshUserScopedViews();
 };
 
 window.openIntelModal = () => {
@@ -2910,7 +2953,13 @@ function bindEvents() {
   document.getElementById("btn-saved-tab-j").addEventListener("click", () => switchSavedTab("journals"));
 
   // Zotero folders, search, and network bindings
+  ["btn-export-journals-excel", "btn-export-bib", "btn-export-ris"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("click", (e) => {
+      if (!requireLoginForLibrary("导出个人收藏")) e.preventDefault();
+    });
+  });
   document.getElementById("btn-toggle-new-folder")?.addEventListener("click", () => {
+    if (!requireLoginForLibrary("创建个人文件夹")) return;
     const f = document.getElementById("form-new-folder");
     if (!f) return;
     f.classList.toggle("hidden");
@@ -2928,6 +2977,7 @@ function bindEvents() {
   });
   document.getElementById("form-new-folder")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!requireLoginForLibrary("创建个人文件夹")) return;
     const input = document.getElementById("new-folder-name");
     const name = (input?.value || "").trim();
     if (!name) return;
@@ -3240,7 +3290,7 @@ function bindEvents() {
         showToast("登录成功");
       }
       closeAuthModal();
-      loadAuthState();
+      await refreshUserScopedViews();
     } catch (err) {
       showToast(err.message, true);
     }

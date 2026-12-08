@@ -102,27 +102,30 @@ async def generate_literature_review(
     custom_base_url: str = "",
     custom_model: str = "",
     custom_api_key: str = "",
+    user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     papers: List[Dict[str, Any]] = []
 
-    # 1. Load selected saved papers from SQLite
-    with get_db() as conn:
-        if paper_ids:
-            placeholders = ",".join("?" for _ in paper_ids)
-            papers = [
-                dict(r)
-                for r in conn.execute(
-                    f"SELECT * FROM saved_papers WHERE id IN ({placeholders}) ORDER BY publication_year DESC, cited_by_count DESC",
-                    paper_ids,
-                ).fetchall()
-            ]
-        elif not auto_fetch_query.strip():
-            papers = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT * FROM saved_papers ORDER BY publication_year DESC, cited_by_count DESC LIMIT 20"
-                ).fetchall()
-            ]
+    # 1. Load selected saved papers strictly scoped to the logged-in user
+    if user_id is not None:
+        with get_db() as conn:
+            if paper_ids:
+                placeholders = ",".join("?" for _ in paper_ids)
+                papers = [
+                    dict(r)
+                    for r in conn.execute(
+                        f"SELECT * FROM saved_papers WHERE user_id = ? AND id IN ({placeholders}) ORDER BY publication_year DESC, cited_by_count DESC",
+                        [user_id, *paper_ids],
+                    ).fetchall()
+                ]
+            elif not auto_fetch_query.strip():
+                papers = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM saved_papers WHERE user_id = ? ORDER BY publication_year DESC, cited_by_count DESC LIMIT 20",
+                        (user_id,),
+                    ).fetchall()
+                ]
 
     # 2. If user provided a topic query (or has 0 saved papers), fetch real papers live from OpenAlex
     if not papers:
