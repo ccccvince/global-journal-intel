@@ -7,6 +7,7 @@ data/
 **/*.pyc
 *.md
 scripts/
+tests/
 nginx/
 docker-compose*.yml
 deploy_*.sh

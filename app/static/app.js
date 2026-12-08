@@ -40,6 +40,7 @@ const state = {
   paperSourceFilter: null, // { id, issn, name }
   authMode: "code",
   currentUser: null,
+  isAdmin: false,
   lastReviewMarkdown: "",
 };
 
@@ -240,12 +241,14 @@ function applyPublishersData(pubs) {
   const optionsHtml = state.publishers
     .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}（${esc(p.name_zh)}）</option>`)
     .join("");
-  document.getElementById("filter-publisher").innerHTML = `<option value="">全部出版商</option>${optionsHtml}`;
-  document.getElementById("in-publisher").innerHTML = optionsHtml;
-  document.getElementById("pdf-publisher").innerHTML = optionsHtml;
-  document.getElementById("seg-publisher").innerHTML = optionsHtml;
-  document.getElementById("fin-publisher").innerHTML = optionsHtml;
-  populateSegmentSelect(document.getElementById("in-publisher").value);
+  const fp = document.getElementById("filter-publisher");
+  if (fp) fp.innerHTML = `<option value="">全部出版商</option>${optionsHtml}`;
+  ["in-publisher", "pdf-publisher", "seg-publisher", "fin-publisher"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = optionsHtml;
+  });
+  const inPub = document.getElementById("in-publisher");
+  if (inPub) populateSegmentSelect(inPub.value);
 }
 
 async function loadPublishers() {
@@ -1029,6 +1032,7 @@ window.fillUserTrPreset = (type) => {
 };
 
 window.translateJournalCard = async (id) => {
+  if (!requireLoginForAi("使用翻译功能")) return;
   const j = state.journalCache[id];
   const box = document.getElementById(`j-zh-${id}`);
   if (!j || !box) return;
@@ -1065,6 +1069,7 @@ window.translateJournalCard = async (id) => {
 };
 
 window.analyzePaperCard = async (id, viewMode) => {
+  if (!requireLoginForAi("使用中文翻译与结构拆解")) return;
   const p = state.paperCache[id];
   if (!p) return;
   const zhBox = document.getElementById(`paper-zh-${id}`);
@@ -1130,6 +1135,7 @@ window.analyzePaperCard = async (id, viewMode) => {
 };
 
 window.translateIntelCard = async (id, title, summary) => {
+  if (!requireLoginForAi("使用情报翻译功能")) return;
   const box = document.getElementById(`intel-zh-${id}`);
   if (!box) return;
   const curMode = getUserTranslateConfig().mode;
@@ -2344,7 +2350,7 @@ async function loadIntelligence() {
             <div class="flex flex-wrap items-center gap-1.5">
               <button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>
               <button type="button" data-starred="${it.starred ? 1 : 0}" onclick="toggleStar(${it.id}, this)" class="btn-save-star ${it.starred ? "is-saved" : ""} px-2 py-1 rounded border border-stone-300 text-stone-600 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${it.starred ? "已标星" : "标星"}</span></button>
-              <button onclick="toggleVerify(${it.id}, ${it.verified ? 0 : 1})" class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-300 text-stone-600"}">${it.verified ? "已核验" : "待核验"}</button>
+              <span class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-200 bg-stone-50 text-stone-500"}">${it.verified ? "已核验" : "待核验"}</span>
             </div>
           </div>
 
@@ -2373,8 +2379,10 @@ async function loadIntelligence() {
 }
 
 window.toggleStar = async (id, btnOrVal) => {
+  if (!requireLoginForLibrary("标星收藏情报")) return;
   const isBtn = btnOrVal && typeof btnOrVal === "object";
-  const nextVal = isBtn ? (btnOrVal.dataset.starred === "1" ? 0 : 1) : btnOrVal;
+  const prevVal = isBtn ? (btnOrVal.dataset.starred === "1" ? 1 : 0) : (btnOrVal ? 0 : 1);
+  const nextVal = isBtn ? (prevVal === 1 ? 0 : 1) : btnOrVal;
   if (isBtn) {
     btnOrVal.dataset.starred = String(nextVal);
     btnOrVal.classList.toggle("is-saved", nextVal === 1);
@@ -2382,11 +2390,25 @@ window.toggleStar = async (id, btnOrVal) => {
     if (lbl) lbl.textContent = nextVal === 1 ? "已标星" : "标星";
     if (nextVal === 1) playStarBurst(btnOrVal);
   }
-  await api(`/api/intelligence/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ starred: nextVal }) });
-  if (document.getElementById("filter-starred")?.checked && nextVal === 0) {
-    await Promise.all([loadIntelligence(), loadOverview()]);
-  } else {
-    loadOverview();
+  try {
+    await api(`/api/intelligence/${id}/star`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ starred: nextVal }),
+    });
+    if (document.getElementById("filter-starred")?.checked && nextVal === 0) {
+      await Promise.all([loadIntelligence(), loadOverview()]);
+    } else {
+      loadOverview();
+    }
+  } catch (err) {
+    if (isBtn) {
+      btnOrVal.dataset.starred = String(prevVal);
+      btnOrVal.classList.toggle("is-saved", prevVal === 1);
+      const lbl = btnOrVal.querySelector(".save-label");
+      if (lbl) lbl.textContent = prevVal === 1 ? "已标星" : "标星";
+    }
+    showToast(err.message || "标星失败", true);
   }
 };
 
@@ -2817,6 +2839,7 @@ function closeAiDrawer() {
 }
 
 async function runAiAnalysis(question) {
+  if (!requireLoginForAi("使用 AI 综合研判")) return;
   window.openAiDrawer();
   document.getElementById("ai-question-input").value = question;
   const area = document.getElementById("ai-response-area");
@@ -2866,6 +2889,13 @@ function requireLoginForLibrary(actionLabel = "管理个人收藏夹") {
   return false;
 }
 
+function requireLoginForAi(actionLabel = "使用 AI 翻译与研判") {
+  if (state.currentUser || state.isAdmin) return true;
+  showToast(`请先登录账号后再${actionLabel}`, true);
+  if (typeof window.openAuthModal === "function") window.openAuthModal();
+  return false;
+}
+
 function syncSavedLoginUI() {
   const banner = document.getElementById("saved-login-banner");
   if (banner) banner.classList.toggle("hidden", !!state.currentUser);
@@ -2873,6 +2903,7 @@ function syncSavedLoginUI() {
 
 function applyAuthData(res) {
   state.currentUser = res.user;
+  state.isAdmin = !!res.is_admin;
   const slot = document.getElementById("user-auth-slot");
   if (res.user) {
     const display = esc(res.user.nickname || res.user.email);
@@ -2914,6 +2945,8 @@ async function refreshUserScopedViews() {
   });
   if (state.currentMainTab === "saved") {
     switchSavedTab(state.savedTab);
+  } else if (state.currentMainTab === "publisher_hub" && state.currentPubSub === "radar") {
+    loadIntelligence();
   }
 }
 
@@ -3145,6 +3178,7 @@ function bindEvents() {
 
   document.getElementById("form-review-gen").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!requireLoginForAi("使用 AI 文献综述生成")) return;
     const topic = document.getElementById("rv-topic").value.trim();
     const style = document.getElementById("rv-style").value;
     const source = document.getElementById("rv-source").value;
@@ -3295,7 +3329,7 @@ function bindEvents() {
     });
   }
 
-  document.getElementById("btn-quick-fetch").addEventListener("click", triggerFetch);
+  document.getElementById("btn-quick-fetch")?.addEventListener("click", triggerFetch);
   const rssFetchNow = document.getElementById("btn-rss-fetch-now");
   if (rssFetchNow) rssFetchNow.addEventListener("click", triggerFetch);
 
@@ -3377,101 +3411,110 @@ function bindEvents() {
     window.location.href = `/api/export/markdown?${getFilterParams().toString()}`;
   });
 
-  // Modals
-  const closeIntelModal = () => {
-    document.getElementById("modal-intel").classList.add("hidden");
-    document.getElementById("form-intel").reset();
-    document.getElementById("in-doc-id").value = "";
-  };
-  const addIntelBtn = document.getElementById("btn-open-add-modal");
-  if (addIntelBtn) addIntelBtn.addEventListener("click", window.openIntelModal);
-  document.getElementById("btn-close-intel-modal").addEventListener("click", closeIntelModal);
-  document.getElementById("btn-cancel-intel").addEventListener("click", closeIntelModal);
-  document.getElementById("in-publisher").addEventListener("change", (e) => populateSegmentSelect(e.target.value));
-  document.getElementById("form-intel").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const docIdVal = document.getElementById("in-doc-id").value;
-    const pageVal = document.getElementById("in-page").value;
-    await api("/api/intelligence", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        publisher_id: document.getElementById("in-publisher").value,
-        segment_id: document.getElementById("in-segment").value,
-        category: document.getElementById("in-category").value,
-        event_date: document.getElementById("in-date").value,
-        title: document.getElementById("in-title").value,
-        summary: document.getElementById("in-summary").value,
-        evidence_quote: document.getElementById("in-quote").value,
-        source_title: document.getElementById("in-source-title").value,
-        source_url: document.getElementById("in-url").value,
-        tags: document.getElementById("in-tags").value,
-        source_type: docIdVal ? "ANNUAL_REPORT" : "MANUAL",
-        document_id: docIdVal ? Number(docIdVal) : null,
-        page_number: pageVal ? Number(pageVal) : null,
-        verified: 1,
-      }),
+  // Editorial modals / PDF / RSS forms have been moved to /admin; guard cleanly if absent on foreground
+  const formIntel = document.getElementById("form-intel");
+  if (formIntel) {
+    const closeIntelModal = () => {
+      document.getElementById("modal-intel")?.classList.add("hidden");
+      formIntel.reset();
+      const docIdEl = document.getElementById("in-doc-id");
+      if (docIdEl) docIdEl.value = "";
+    };
+    document.getElementById("btn-open-add-modal")?.addEventListener("click", window.openIntelModal);
+    document.getElementById("btn-close-intel-modal")?.addEventListener("click", closeIntelModal);
+    document.getElementById("btn-cancel-intel")?.addEventListener("click", closeIntelModal);
+    document.getElementById("in-publisher")?.addEventListener("change", (e) => populateSegmentSelect(e.target.value));
+    formIntel.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const docIdVal = document.getElementById("in-doc-id")?.value;
+      const pageVal = document.getElementById("in-page")?.value;
+      await api("/api/intelligence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          publisher_id: document.getElementById("in-publisher").value,
+          segment_id: document.getElementById("in-segment").value,
+          category: document.getElementById("in-category").value,
+          event_date: document.getElementById("in-date").value,
+          title: document.getElementById("in-title").value,
+          summary: document.getElementById("in-summary").value,
+          evidence_quote: document.getElementById("in-quote").value,
+          source_title: document.getElementById("in-source-title").value,
+          source_url: document.getElementById("in-url").value,
+          tags: document.getElementById("in-tags").value,
+          source_type: docIdVal ? "ANNUAL_REPORT" : "MANUAL",
+          document_id: docIdVal ? Number(docIdVal) : null,
+          page_number: pageVal ? Number(pageVal) : null,
+          verified: 1,
+        }),
+      });
+      closeIntelModal();
+      showToast("条目已保存入库");
+      await Promise.all([loadOverview(), loadIntelligence()]);
     });
-    closeIntelModal();
-    showToast("条目已保存入库");
-    await Promise.all([loadOverview(), loadIntelligence()]);
-  });
+  }
 
-  const closeSegModal = () => {
-    document.getElementById("modal-seg").classList.add("hidden");
-    document.getElementById("form-seg").reset();
-  };
-  document.getElementById("btn-open-seg-modal").addEventListener("click", () => document.getElementById("modal-seg").classList.remove("hidden"));
-  document.getElementById("btn-close-seg-modal").addEventListener("click", closeSegModal);
-  document.getElementById("btn-cancel-seg").addEventListener("click", closeSegModal);
-  document.getElementById("form-seg").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    await api("/api/segments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        publisher_id: document.getElementById("seg-publisher").value,
-        raw_name: document.getElementById("seg-raw").value,
-        standard_category: document.getElementById("seg-std").value,
-        core_products: document.getElementById("seg-products").value,
-        strategic_focus: document.getElementById("seg-focus").value,
-      }),
+  const formSeg = document.getElementById("form-seg");
+  if (formSeg) {
+    const closeSegModal = () => {
+      document.getElementById("modal-seg")?.classList.add("hidden");
+      formSeg.reset();
+    };
+    document.getElementById("btn-open-seg-modal")?.addEventListener("click", () => document.getElementById("modal-seg")?.classList.remove("hidden"));
+    document.getElementById("btn-close-seg-modal")?.addEventListener("click", closeSegModal);
+    document.getElementById("btn-cancel-seg")?.addEventListener("click", closeSegModal);
+    formSeg.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await api("/api/segments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          publisher_id: document.getElementById("seg-publisher").value,
+          raw_name: document.getElementById("seg-raw").value,
+          standard_category: document.getElementById("seg-std").value,
+          core_products: document.getElementById("seg-products").value,
+          strategic_focus: document.getElementById("seg-focus").value,
+        }),
+      });
+      closeSegModal();
+      showToast("新业务板块已添加");
+      await Promise.all([loadPublishers(), loadOverview()]);
+      renderPublishers();
     });
-    closeSegModal();
-    showToast("新业务板块已添加");
-    await Promise.all([loadPublishers(), loadOverview()]);
-    renderPublishers();
-  });
+  }
 
-  const closeFinModal = () => {
-    document.getElementById("modal-fin").classList.add("hidden");
-    document.getElementById("form-fin").reset();
-  };
-  document.getElementById("btn-open-fin-modal").addEventListener("click", () => document.getElementById("modal-fin").classList.remove("hidden"));
-  document.getElementById("btn-close-fin-modal").addEventListener("click", closeFinModal);
-  document.getElementById("btn-cancel-fin").addEventListener("click", closeFinModal);
-  document.getElementById("form-fin").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const marginVal = document.getElementById("fin-margin").value;
-    await api("/api/financials", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        publisher_id: document.getElementById("fin-publisher").value,
-        fiscal_year: document.getElementById("fin-year").value,
-        segment_name: document.getElementById("fin-segment").value,
-        revenue_usd_m: Number(document.getElementById("fin-rev").value),
-        margin_pct: marginVal ? Number(marginVal) : null,
-        is_estimate: 0,
-        note: document.getElementById("fin-note").value,
-      }),
+  const formFin = document.getElementById("form-fin");
+  if (formFin) {
+    const closeFinModal = () => {
+      document.getElementById("modal-fin")?.classList.add("hidden");
+      formFin.reset();
+    };
+    document.getElementById("btn-open-fin-modal")?.addEventListener("click", () => document.getElementById("modal-fin")?.classList.remove("hidden"));
+    document.getElementById("btn-close-fin-modal")?.addEventListener("click", closeFinModal);
+    document.getElementById("btn-cancel-fin")?.addEventListener("click", closeFinModal);
+    formFin.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const marginVal = document.getElementById("fin-margin").value;
+      await api("/api/financials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          publisher_id: document.getElementById("fin-publisher").value,
+          fiscal_year: document.getElementById("fin-year").value,
+          segment_name: document.getElementById("fin-segment").value,
+          revenue_usd_m: Number(document.getElementById("fin-rev").value),
+          margin_pct: marginVal ? Number(marginVal) : null,
+          is_estimate: 0,
+          note: document.getElementById("fin-note").value,
+        }),
+      });
+      closeFinModal();
+      showToast("板块营收数据已保存");
+      loadMatrixAndFinancials();
     });
-    closeFinModal();
-    showToast("板块营收数据已保存");
-    loadMatrixAndFinancials();
-  });
+  }
 
-  document.getElementById("pdf-upload-form").addEventListener("submit", async (e) => {
+  document.getElementById("pdf-upload-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = document.getElementById("btn-pdf-upload");
     btn.disabled = true;
@@ -3495,14 +3538,14 @@ function bindEvents() {
     }
   });
 
-  document.getElementById("pdf-page-topic").addEventListener("change", loadDocumentPages);
+  document.getElementById("pdf-page-topic")?.addEventListener("change", loadDocumentPages);
   let pdfTimer;
-  document.getElementById("pdf-page-q").addEventListener("input", () => {
+  document.getElementById("pdf-page-q")?.addEventListener("input", () => {
     clearTimeout(pdfTimer);
     pdfTimer = setTimeout(loadDocumentPages, 250);
   });
 
-  document.getElementById("rss-add-form").addEventListener("submit", async (e) => {
+  document.getElementById("rss-add-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       await api("/api/rss", {

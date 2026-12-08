@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261208_02" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261208_03" />
   <style>
     :root {
       --ink: #1c1917;
@@ -532,11 +532,6 @@
               <div class="text-xs font-semibold tracking-[0.14em] text-[#bf462b] uppercase">国际出版商治理与商业动态</div>
               <h2 class="font-editorial text-2xl font-bold text-[#1c1917] mt-1">出版商情报专题栏</h2>
             </div>
-            <div class="flex items-center gap-2 pb-1">
-              <button id="btn-quick-fetch" class="px-3.5 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs font-medium text-stone-700">
-                刷新行业动态
-              </button>
-            </div>
           </div>
 
           <div class="mt-4 flex flex-wrap items-center gap-x-4 sm:gap-x-6 gap-y-1 text-xs sm:text-sm" id="pub-hub-nav">
@@ -597,9 +592,6 @@
                 <option value="LATAM">拉美与西语世界</option>
               </select>
             </div>
-            <button id="btn-open-seg-modal" class="px-3.5 py-1.5 text-xs rounded border border-stone-300 bg-white hover:border-[#1c1917] font-medium">
-              + 新增业务板块映射
-            </button>
           </div>
           <div id="publisher-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
         </div>
@@ -645,11 +637,8 @@
               <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
                   <h3 class="font-editorial text-base font-bold text-[#1c1917]">主流出版商业务板块营收结构对比（百万美元参考口径）</h3>
-                  <p class="text-xs text-stone-500">可随时录入年报精确分部数字进行覆盖</p>
+                  <p class="text-xs text-stone-500">基于国际主流出版商公开年报整理的分部营收参考口径</p>
                 </div>
-                <button id="btn-open-fin-modal" class="px-3 py-1.5 text-xs rounded border border-stone-300 bg-white hover:border-[#1c1917] font-medium">
-                  + 录入年报营收
-                </button>
               </div>
               <div class="h-96"><canvas id="chart-financials"></canvas></div>
             </div>
@@ -675,92 +664,6 @@
           <div class="bg-white border border-[#e5e2dc] rounded p-5">
             <h3 class="font-editorial text-base font-bold text-[#1c1917] mb-4">跨出版商定性事件时间轴</h3>
             <div id="timeline-container" class="relative border-l border-stone-300 ml-3 pl-6 space-y-5"></div>
-          </div>
-        </div>
-
-        <!-- SUB 5: 年报 PDF 精洗 -->
-        <div id="pub-sub-pdf" class="pub-sub-panel hidden space-y-5">
-          <div class="bg-white border border-[#e5e2dc] rounded p-5">
-            <h3 class="font-editorial text-base font-bold text-[#1c1917] mb-1">上传出版商年报 PDF（保留物理页码精洗）</h3>
-            <p class="text-xs text-stone-500 mb-4">自动修复断词、解缠段落并保留精确页码标记（=== [Page X] ===），自动识别业务板块、OA、AI 与并购页面。</p>
-            <form id="pdf-upload-form" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
-              <div>
-                <label class="block text-xs text-stone-600 mb-1">所属出版商</label>
-                <select id="pdf-publisher" required class="w-full px-3 py-2 text-sm border border-stone-300 rounded bg-white"></select>
-              </div>
-              <div class="md:col-span-2">
-                <label class="block text-xs text-stone-600 mb-1">文档标题</label>
-                <input id="pdf-title" type="text" required placeholder="如 RELX Annual Report 2025" class="w-full px-3 py-2 text-sm border border-stone-300 rounded" />
-              </div>
-              <div>
-                <label class="block text-xs text-stone-600 mb-1">财年</label>
-                <input id="pdf-year" type="text" placeholder="2025" class="w-full px-3 py-2 text-sm border border-stone-300 rounded" />
-              </div>
-              <div>
-                <label class="block text-xs text-stone-600 mb-1">PDF 文件</label>
-                <input id="pdf-file" type="file" accept=".pdf" required class="w-full text-xs text-stone-600" />
-              </div>
-              <div class="md:col-span-5 flex justify-end">
-                <button type="submit" id="btn-pdf-upload" class="px-4 py-2 text-sm rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">
-                  上传并精洗解析
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div class="bg-white border border-[#e5e2dc] rounded p-4">
-              <h4 class="text-sm font-bold text-[#1c1917] mb-3">已入库年报文档</h4>
-              <div id="doc-list" class="space-y-2 text-sm"></div>
-            </div>
-            <div class="lg:col-span-2 bg-white border border-[#e5e2dc] rounded p-4 flex flex-col">
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200">
-                <div>
-                  <h4 class="text-sm font-bold text-[#1c1917]" id="doc-viewer-title">请选择左侧年报查看精洗页面</h4>
-                  <p class="text-xs text-stone-500" id="doc-viewer-meta"></p>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <select id="pdf-page-topic" class="px-2.5 py-1.5 text-xs border border-stone-300 rounded bg-white">
-                    <option value="">全部页面</option>
-                    <option value="SEGMENT_REVIEW">业务板块述评</option>
-                    <option value="RESEARCH_EVAL">科研评价与工具</option>
-                    <option value="OA">OA与开放科学</option>
-                    <option value="AI">AI与版权治理</option>
-                    <option value="INTEGRITY">学术诚信</option>
-                    <option value="MA_REORG">并购与重组</option>
-                  </select>
-                  <input id="pdf-page-q" type="text" placeholder="页内检索..." class="px-2.5 py-1.5 text-xs border border-stone-300 rounded w-36" />
-                  <a id="btn-download-cleaned" href="#" class="hidden px-2.5 py-1.5 text-xs rounded bg-[#1c1917] text-white">下载精洗 TXT</a>
-                </div>
-              </div>
-              <div id="doc-pages-container" class="mt-3 space-y-3 max-h-[540px] overflow-y-auto pr-1 text-sm">
-                <div class="text-stone-400 text-center py-12 text-xs">上传出版商年报 PDF 后，可按精确物理页码检索并一键转为证据条目。</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- SUB 6: 自动更新信源 -->
-        <div id="pub-sub-rss" class="pub-sub-panel hidden space-y-5">
-          <div class="bg-white border border-[#e5e2dc] rounded p-5">
-            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div>
-                <h3 class="font-editorial text-base font-bold text-[#1c1917]">自动更新信源目录（每 24 小时同步）</h3>
-                <p class="text-xs text-stone-500 mt-0.5">新增或删除信源请在管理后台登录后操作。</p>
-              </div>
-              <button id="btn-rss-fetch-now" class="px-4 py-2 text-xs rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">立即同步信源</button>
-            </div>
-            <form id="rss-add-form" class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4 p-3 bg-stone-50 rounded border border-stone-200">
-              <input id="rss-name" type="text" required placeholder="信源名称（如 Wiley Newsroom）" class="px-3 py-2 text-sm border border-stone-300 rounded bg-white" />
-              <input id="rss-url" type="url" required placeholder="RSS Feed URL" class="md:col-span-2 px-3 py-2 text-sm border border-stone-300 rounded bg-white" />
-              <button type="submit" class="px-4 py-2 text-sm rounded bg-[#1c1917] text-white font-medium">添加信源</button>
-            </form>
-            <div id="rss-list" class="divide-y divide-stone-200 text-sm"></div>
-          </div>
-
-          <div class="bg-white border border-[#e5e2dc] rounded p-5">
-            <h4 class="text-sm font-bold text-[#1c1917] mb-3">近期自动同步记录</h4>
-            <div id="fetch-logs" class="space-y-2 text-xs"></div>
           </div>
         </div>
 
@@ -1133,165 +1036,6 @@
     </div>
   </div>
 
-  <!-- Modal: Add Intelligence Item -->
-  <div id="modal-intel" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-lg max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto border border-stone-200">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="font-editorial text-base font-bold text-[#1c1917]">录入情报 / 年报证据条目</h3>
-        <button id="btn-close-intel-modal" class="text-stone-400 hover:text-stone-700 text-xl">&times;</button>
-      </div>
-      <form id="form-intel" class="space-y-3 text-sm">
-        <input type="hidden" id="in-doc-id" />
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">出版商 *</label>
-            <select id="in-publisher" required class="w-full px-3 py-2 border border-stone-300 rounded bg-white"></select>
-          </div>
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">所属业务板块</label>
-            <select id="in-segment" class="w-full px-3 py-2 border border-stone-300 rounded bg-white"></select>
-          </div>
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">研究议题 *</label>
-            <select id="in-category" required class="w-full px-3 py-2 border border-stone-300 rounded bg-white">
-              <option value="RESEARCH_EVAL">科研评价与工具</option>
-              <option value="OA">OA与开放科学</option>
-              <option value="AI">AI与版权治理</option>
-              <option value="INTEGRITY">学术诚信与治理</option>
-              <option value="MA_REORG">并购与板块重组</option>
-              <option value="FINANCIAL">财报与业绩</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">事件日期</label>
-            <input id="in-date" type="date" class="w-full px-3 py-2 border border-stone-300 rounded" />
-          </div>
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">标题 *</label>
-          <input id="in-title" type="text" required class="w-full px-3 py-2 border border-stone-300 rounded" />
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">摘要 *</label>
-          <textarea id="in-summary" rows="3" required class="w-full px-3 py-2 border border-stone-300 rounded"></textarea>
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">原文证据摘录</label>
-          <textarea id="in-quote" rows="2" class="w-full px-3 py-2 border border-stone-300 rounded"></textarea>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">出处名称</label>
-            <input id="in-source-title" type="text" class="w-full px-3 py-2 border border-stone-300 rounded" />
-          </div>
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">页码（可选）</label>
-            <input id="in-page" type="number" min="1" class="w-full px-3 py-2 border border-stone-300 rounded" />
-          </div>
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">标签（逗号分隔）</label>
-            <input id="in-tags" type="text" class="w-full px-3 py-2 border border-stone-300 rounded" />
-          </div>
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">来源链接（可选）</label>
-          <input id="in-url" type="url" class="w-full px-3 py-2 border border-stone-300 rounded" />
-        </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button type="button" id="btn-cancel-intel" class="px-4 py-2 rounded border border-stone-300 text-stone-700">取消</button>
-          <button type="submit" class="px-4 py-2 rounded bg-[#1c1917] text-white font-medium">保存入库</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Modal: Add Segment -->
-  <div id="modal-seg" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-lg max-w-lg w-full p-6 shadow-2xl border border-stone-200">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="font-editorial text-base font-bold text-[#1c1917]">新增出版商业务板块映射</h3>
-        <button id="btn-close-seg-modal" class="text-stone-400 hover:text-stone-700 text-xl">&times;</button>
-      </div>
-      <form id="form-seg" class="space-y-3 text-sm">
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">所属出版商 *</label>
-          <select id="seg-publisher" required class="w-full px-3 py-2 border border-stone-300 rounded bg-white"></select>
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">原始财报板块名称 *</label>
-          <input id="seg-raw" type="text" required class="w-full px-3 py-2 border border-stone-300 rounded" />
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">标准行业分类 *</label>
-          <select id="seg-std" class="w-full px-3 py-2 border border-stone-300 rounded bg-white">
-            <option value="学术期刊与科研分析">学术期刊与科研分析</option>
-            <option value="科研评价与基础设施">科研评价与基础设施</option>
-            <option value="专业信息与决策分析">专业信息与决策分析</option>
-            <option value="大众图书与有声书">大众图书与有声书</option>
-            <option value="教育出版与测评">教育出版与测评</option>
-            <option value="会展与B2B服务">会展与B2B服务</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">核心产品</label>
-          <input id="seg-products" type="text" class="w-full px-3 py-2 border border-stone-300 rounded" />
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">战略定位</label>
-          <textarea id="seg-focus" rows="2" class="w-full px-3 py-2 border border-stone-300 rounded"></textarea>
-        </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button type="button" id="btn-cancel-seg" class="px-4 py-2 rounded border border-stone-300 text-stone-700">取消</button>
-          <button type="submit" class="px-4 py-2 rounded bg-[#1c1917] text-white font-medium">保存</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Modal: Add Financial Segment Data -->
-  <div id="modal-fin" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-lg max-w-lg w-full p-6 shadow-2xl border border-stone-200">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="font-editorial text-base font-bold text-[#1c1917]">录入年报业务板块营收</h3>
-        <button id="btn-close-fin-modal" class="text-stone-400 hover:text-stone-700 text-xl">&times;</button>
-      </div>
-      <form id="form-fin" class="space-y-3 text-sm">
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">出版商 *</label>
-            <select id="fin-publisher" required class="w-full px-3 py-2 border border-stone-300 rounded bg-white"></select>
-          </div>
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">财年 *</label>
-            <input id="fin-year" type="text" required value="FY2025" class="w-full px-3 py-2 border border-stone-300 rounded" />
-          </div>
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">板块名称 *</label>
-          <input id="fin-segment" type="text" required class="w-full px-3 py-2 border border-stone-300 rounded" />
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">折算营收（百万美元）*</label>
-            <input id="fin-rev" type="number" step="0.1" required class="w-full px-3 py-2 border border-stone-300 rounded" />
-          </div>
-          <div>
-            <label class="block text-xs text-stone-600 mb-1">利润率（%，可选）</label>
-            <input id="fin-margin" type="number" step="0.1" class="w-full px-3 py-2 border border-stone-300 rounded" />
-          </div>
-        </div>
-        <div>
-          <label class="block text-xs text-stone-600 mb-1">备注</label>
-          <input id="fin-note" type="text" class="w-full px-3 py-2 border border-stone-300 rounded" />
-        </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button type="button" id="btn-cancel-fin" class="px-4 py-2 rounded border border-stone-300 text-stone-700">取消</button>
-          <button type="submit" class="px-4 py-2 rounded bg-[#1c1917] text-white font-medium">保存</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <!-- Modal: User Translation Engine Settings -->
   <div id="modal-translate-cfg" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-lg max-w-lg w-full p-6 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto">
@@ -1386,6 +1130,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261208_02"></script>
+  <script src="/static/app.js?v=20261208_03"></script>
 </body>
 </html>

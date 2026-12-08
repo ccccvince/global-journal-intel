@@ -1,5 +1,6 @@
 from collections import Counter
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -11,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
@@ -21,7 +22,16 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from pydantic import BaseModel
 
-from .database import DB_PATH, PDF_DIR, ensure_dirs, get_db, init_db
+from .database import (
+    BACKUP_DIR,
+    DB_PATH,
+    PDF_DIR,
+    create_sqlite_backup,
+    ensure_dirs,
+    get_db,
+    init_db,
+    list_sqlite_backups,
+)
 from .seed_data import seed_database
 from .services.ai_analyst import analyze_with_ai, get_llm_config
 from .services.auth_service import (
@@ -105,6 +115,120 @@ def require_user(request: Request) -> Dict[str, Any]:
     return user
 
 
+def get_current_admin(request: Request) -> Optional[Dict[str, Any]]:
+    token = request.cookies.get("gji_admin_token")
+    data = verify_signed_token(token)
+    if data and data.get("role") == "admin":
+        return data
+    return None
+
+
+def require_user_or_admin(request: Request) -> Dict[str, Any]:
+    admin = get_current_admin(request)
+    if admin:
+        return {"id": 0, "role": "admin", "email": "admin"}
+    user = get_current_user(request)
+    if user:
+        return {**user, "role": "user"}
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="请先登录账号后再使用 AI 翻译、拆解与研判功能",
+    )
+
+
+def _client_ip(request: Request) -> str:
+    return (
+        request.headers.get("cf-connecting-ip")
+        or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+
+
+def _is_https_request(request: Request) -> bool:
+    if request.url.scheme == "https":
+        return True
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if proto == "https":
+        return True
+    if '"https"' in (request.headers.get("cf-visitor") or "").lower():
+        return True
+    return False
+
+
+def _set_auth_cookie(response: Response, request: Request, name: str, token: str, max_age: int) -> None:
+    response.set_cookie(
+        name,
+        token,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        max_age=max_age,
+    )
+
+
+_RATE_BUCKETS: Dict[str, List[float]] = {}
+_ADMIN_FAILURES: Dict[str, List[float]] = {}
+_ADMIN_LOCK_UNTIL: Dict[str, float] = {}
+
+
+def _check_rate_limit(key: str, limit: int, window_seconds: int, detail: str) -> None:
+    now = time.time()
+    if len(_RATE_BUCKETS) > 2000:
+        cutoff_global = now - 86400
+        for k in list(_RATE_BUCKETS.keys()):
+            if not _RATE_BUCKETS[k] or _RATE_BUCKETS[k][-1] < cutoff_global:
+                _RATE_BUCKETS.pop(k, None)
+    bucket = [t for t in _RATE_BUCKETS.get(key, []) if now - t < window_seconds]
+    if len(bucket) >= limit:
+        _RATE_BUCKETS[key] = bucket
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=detail)
+    bucket.append(now)
+    _RATE_BUCKETS[key] = bucket
+
+
+def _enforce_ai_quota(actor: Dict[str, Any], request: Request, scope: str, user_daily: int, ip_daily: int) -> None:
+    if actor.get("role") == "admin":
+        return
+    ip = _client_ip(request)
+    _check_rate_limit(
+        f"quota:{scope}:u:{actor['id']}",
+        user_daily,
+        86400,
+        f"今日该 AI/翻译功能调用已达账号上限（{user_daily} 次/日），请明日再试或切换为自定义 API Key",
+    )
+    _check_rate_limit(
+        f"quota:{scope}:ip:{ip}",
+        ip_daily,
+        86400,
+        "当前网络今日 AI/翻译调用次数已达上限，请明日再试或使用个人自定义 API Key",
+    )
+
+
+def _verify_email_code(email: str, input_code: str, now_ts: int) -> Tuple[bool, int, str]:
+    """Verify latest unused 6-digit email code; burn code automatically after 5 wrong guesses."""
+    code_clean = (input_code or "").strip()
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT id, code, attempts FROM email_codes
+            WHERE email = ? AND used = 0 AND expires_at >= ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (email, now_ts),
+        ).fetchone()
+        if not row:
+            return (False, 400, "验证码无效或已过期")
+        if hmac.compare_digest(str(row["code"]), code_clean):
+            conn.execute("UPDATE email_codes SET used = 1 WHERE id = ?", (row["id"],))
+            return (True, 200, "")
+        next_attempts = int(row["attempts"] or 0) + 1
+        if next_attempts >= 5:
+            conn.execute("UPDATE email_codes SET attempts = ?, used = 1 WHERE id = ?", (next_attempts, row["id"]))
+            return (False, 429, "验证码连续错误 5 次，已自动失效，请重新获取验证码")
+        conn.execute("UPDATE email_codes SET attempts = ? WHERE id = ?", (next_attempts, row["id"]))
+        return (False, 400, f"验证码错误（还可重试 {5 - next_attempts} 次）")
+
+
 def _is_active_slot() -> bool:
     """In blue-green mode, only the active Nginx upstream slot should run scheduled jobs."""
     slot = (os.getenv("GPI_SLOT") or "").strip()
@@ -117,6 +241,42 @@ def _is_active_slot() -> bool:
         return slot in upstream_file.read_text(encoding="utf-8", errors="ignore")
     except Exception:
         return True
+
+
+def _run_guarded_db_backup() -> None:
+    if not _is_active_slot():
+        return
+    lock_path = DB_PATH.parent / "db_backup.lock"
+    lock_fh = None
+    try:
+        lock_fh = open(lock_path, "w", encoding="utf-8")
+        try:
+            import fcntl
+
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:
+            pass
+        except BlockingIOError:
+            return
+        create_sqlite_backup(keep_count=14)
+    except Exception:
+        pass
+    finally:
+        if lock_fh is not None:
+            try:
+                import fcntl
+
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+            try:
+                lock_fh.close()
+            except Exception:
+                pass
+
+
+async def _scheduled_db_backup() -> None:
+    _run_guarded_db_backup()
 
 
 async def _scheduled_rss_fetch() -> None:
@@ -167,7 +327,18 @@ async def lifespan(_: FastAPI):
             max_instances=1,
             coalesce=True,
         )
+        scheduler.add_job(
+            _scheduled_db_backup,
+            "interval",
+            hours=24,
+            id="auto_db_backup",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
         scheduler.start()
+        if not list_sqlite_backups():
+            _run_guarded_db_backup()
     try:
         yield
     finally:
@@ -531,10 +702,13 @@ def auth_me(request: Request):
 
 
 @app.post("/api/auth/send-code")
-async def auth_send_code(payload: SendCodeRequest):
+async def auth_send_code(payload: SendCodeRequest, request: Request):
     email = payload.email.strip().lower()
     if not EMAIL_RE.match(email):
         raise HTTPException(status_code=400, detail="请输入有效的邮箱地址")
+
+    ip = _client_ip(request)
+    _check_rate_limit(f"sendcode_ip:{ip}", 8, 900, "发送验证码过于频繁，请 15 分钟后再试")
 
     now_ts = int(time.time())
     with get_db() as conn:
@@ -547,7 +721,7 @@ async def auth_send_code(payload: SendCodeRequest):
 
         code = f"{secrets.randbelow(900000) + 100000}"
         conn.execute(
-            "INSERT INTO email_codes (email, code, purpose, expires_at, used, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+            "INSERT INTO email_codes (email, code, purpose, expires_at, used, attempts, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)",
             (email, code, payload.purpose, now_ts + 600, now_ts),
         )
 
@@ -566,7 +740,7 @@ async def auth_send_code(payload: SendCodeRequest):
 
 
 @app.post("/api/auth/register")
-def auth_register(payload: UserRegisterRequest, response: Response):
+def auth_register(payload: UserRegisterRequest, response: Response, request: Request):
     email = payload.email.strip().lower()
     if not EMAIL_RE.match(email):
         raise HTTPException(status_code=400, detail="请输入有效的邮箱地址")
@@ -580,18 +754,11 @@ def auth_register(payload: UserRegisterRequest, response: Response):
         if exists:
             raise HTTPException(status_code=400, detail="该邮箱已注册，请直接登录")
 
-        code_row = conn.execute(
-            """
-            SELECT id FROM email_codes
-            WHERE email = ? AND code = ? AND used = 0 AND expires_at >= ?
-            ORDER BY id DESC LIMIT 1
-            """,
-            (email, payload.code.strip(), now_ts),
-        ).fetchone()
-        if not code_row:
-            raise HTTPException(status_code=400, detail="验证码无效或已过期")
+    ok_code, code_status, code_err = _verify_email_code(email, payload.code, now_ts)
+    if not ok_code:
+        raise HTTPException(status_code=code_status, detail=code_err)
 
-        conn.execute("UPDATE email_codes SET used = 1 WHERE id = ?", (code_row["id"],))
+    with get_db() as conn:
         nickname = payload.nickname.strip() or email.split("@")[0]
         cur = conn.execute(
             "INSERT INTO users (email, password_hash, nickname, role, is_active, created_at, last_login_at) VALUES (?, ?, ?, 'user', 1, ?, ?)",
@@ -600,27 +767,24 @@ def auth_register(payload: UserRegisterRequest, response: Response):
         uid = cur.lastrowid
 
     token = create_signed_token({"uid": uid, "email": email, "role": "user"})
-    response.set_cookie("gji_user_token", token, httponly=True, samesite="lax", max_age=86400 * 14)
-    _log_event(None, "user_register", email, user_id=uid)
+    _set_auth_cookie(response, request, "gji_user_token", token, 86400 * 14)
+    _log_event(request, "user_register", email, user_id=uid)
     return {"status": "registered", "user": {"id": uid, "email": email, "nickname": nickname}}
 
 
 @app.post("/api/auth/login")
 def auth_login(payload: UserLoginRequest, response: Response, request: Request):
     email = payload.email.strip().lower()
+    ip = _client_ip(request)
     now_ts = int(time.time())
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    with get_db() as conn:
-        user = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-        if payload.code.strip():
-            # Verification code login (auto-creates account if not yet registered, Zhiwei-style!)
-            code_row = conn.execute(
-                "SELECT id FROM email_codes WHERE email = ? AND code = ? AND used = 0 AND expires_at >= ? ORDER BY id DESC LIMIT 1",
-                (email, payload.code.strip(), now_ts),
-            ).fetchone()
-            if not code_row:
-                raise HTTPException(status_code=400, detail="验证码无效或已过期")
-            conn.execute("UPDATE email_codes SET used = 1 WHERE id = ?", (code_row["id"],))
+
+    if payload.code.strip():
+        ok_code, code_status, code_err = _verify_email_code(email, payload.code, now_ts)
+        if not ok_code:
+            raise HTTPException(status_code=code_status, detail=code_err)
+        with get_db() as conn:
+            user = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
             if not user:
                 nickname = email.split("@")[0]
                 cur = conn.execute(
@@ -634,7 +798,10 @@ def auth_login(payload: UserLoginRequest, response: Response, request: Request):
                 uid = user["id"]
                 nickname = user["nickname"]
                 conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_str, uid))
-        else:
+    else:
+        _check_rate_limit(f"pw_login:{ip}:{email}", 8, 900, "密码尝试次数过多，请 15 分钟后再试或改用邮箱验证码登录")
+        with get_db() as conn:
+            user = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
             if not user or not verify_password(payload.password.strip(), user["password_hash"]):
                 raise HTTPException(status_code=401, detail="邮箱或密码错误")
             if not user["is_active"]:
@@ -644,7 +811,7 @@ def auth_login(payload: UserLoginRequest, response: Response, request: Request):
             conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_str, uid))
 
     token = create_signed_token({"uid": uid, "email": email, "role": "user"})
-    response.set_cookie("gji_user_token", token, httponly=True, samesite="lax", max_age=86400 * 14)
+    _set_auth_cookie(response, request, "gji_user_token", token, 86400 * 14)
     _log_event(request, "user_login", email, user_id=uid)
     return {"status": "ok", "user": {"id": uid, "email": email, "nickname": nickname}}
 
@@ -664,11 +831,28 @@ def admin_status(request: Request):
 
 
 @app.post("/api/admin/login")
-def admin_login(payload: AdminLoginRequest, response: Response):
+def admin_login(payload: AdminLoginRequest, response: Response, request: Request):
+    ip = _client_ip(request)
+    now = time.time()
+    lock_until = _ADMIN_LOCK_UNTIL.get(ip, 0)
+    if now < lock_until:
+        remain_min = max(1, int((lock_until - now + 59) // 60))
+        raise HTTPException(status_code=429, detail=f"管理员密码连续失败过多，已锁定，请 {remain_min} 分钟后再试")
+
     if not verify_admin_password(payload.password):
-        raise HTTPException(status_code=401, detail="管理员密码错误")
+        fails = [t for t in _ADMIN_FAILURES.get(ip, []) if now - t < 900]
+        fails.append(now)
+        _ADMIN_FAILURES[ip] = fails
+        if len(fails) >= 5:
+            _ADMIN_LOCK_UNTIL[ip] = now + 900
+            _ADMIN_FAILURES.pop(ip, None)
+            raise HTTPException(status_code=429, detail="管理员密码连续错误 5 次，已锁定 15 分钟")
+        raise HTTPException(status_code=401, detail=f"管理员密码错误（还可重试 {5 - len(fails)} 次）")
+
+    _ADMIN_FAILURES.pop(ip, None)
+    _ADMIN_LOCK_UNTIL.pop(ip, None)
     token = create_signed_token({"role": "admin"}, ttl_seconds=86400 * 7)
-    response.set_cookie("gji_admin_token", token, httponly=True, samesite="lax", max_age=86400 * 7)
+    _set_auth_cookie(response, request, "gji_admin_token", token, 86400 * 7)
     return {"status": "ok"}
 
 
@@ -676,6 +860,30 @@ def admin_login(payload: AdminLoginRequest, response: Response):
 def admin_logout(response: Response):
     response.delete_cookie("gji_admin_token")
     return {"status": "ok"}
+
+
+@app.get("/api/admin/backups", dependencies=[Depends(require_admin)])
+def admin_list_backups():
+    return {"backups": list_sqlite_backups()}
+
+
+@app.post("/api/admin/backups/run", dependencies=[Depends(require_admin)])
+def admin_run_backup():
+    return create_sqlite_backup(keep_count=14)
+
+
+@app.get("/api/admin/backups/{filename}", dependencies=[Depends(require_admin)])
+def admin_download_backup(filename: str):
+    if not re.fullmatch(r"intel_\d{8}_\d{6}\.db\.gz", filename):
+        raise HTTPException(status_code=400, detail="非法备份文件名")
+    target = BACKUP_DIR / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="备份文件不存在")
+    return FileResponse(
+        target,
+        media_type="application/gzip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/api/admin/users", dependencies=[Depends(require_admin)])
@@ -1090,7 +1298,10 @@ def api_translate_status():
 async def api_translate_text(payload: TranslateTextRequest, request: Request):
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="待翻译内容不能为空")
-    _log_event(request, "journal_translate", payload.text.strip()[:80])
+    actor = require_user_or_admin(request)
+    if payload.translate_mode.strip() not in ("custom_llm", "custom_deepl"):
+        _enforce_ai_quota(actor, request, "translate", user_daily=150, ip_daily=220)
+    _log_event(request, "journal_translate", payload.text.strip()[:80], user_id=actor["id"] if actor["role"] == "user" else None)
     return await translate_simple_text(
         text=payload.text.strip(),
         context=payload.context.strip(),
@@ -1167,15 +1378,16 @@ def get_overview(request: Request):
         intel_count = conn.execute("SELECT COUNT(*) FROM intelligence_items").fetchone()[0]
         doc_count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
         verified_count = conn.execute("SELECT COUNT(*) FROM intelligence_items WHERE verified = 1").fetchone()[0]
-        starred_count = conn.execute("SELECT COUNT(*) FROM intelligence_items WHERE starred = 1").fetchone()[0]
         curated_journals_count = conn.execute("SELECT COUNT(*) FROM curated_journals").fetchone()[0]
 
         if uid is not None:
+            starred_count = conn.execute("SELECT COUNT(*) FROM user_starred_intel WHERE user_id = ?", (uid,)).fetchone()[0]
             saved_journals_count = conn.execute("SELECT COUNT(*) FROM saved_journals WHERE user_id = ?", (uid,)).fetchone()[0]
             saved_papers_count = conn.execute("SELECT COUNT(*) FROM saved_papers WHERE user_id = ?", (uid,)).fetchone()[0]
             saved_journal_ids = [r[0] for r in conn.execute("SELECT id FROM saved_journals WHERE user_id = ?", (uid,)).fetchall()]
             saved_paper_ids = [r[0] for r in conn.execute("SELECT id FROM saved_papers WHERE user_id = ?", (uid,)).fetchall()]
         else:
+            starred_count = 0
             saved_journals_count = 0
             saved_papers_count = 0
             saved_journal_ids = []
@@ -1262,7 +1474,7 @@ def list_publishers(sector: str = ""):
     return pubs
 
 
-@app.post("/api/segments")
+@app.post("/api/segments", dependencies=[Depends(require_admin)])
 def create_segment(payload: SegmentCreate):
     seg_id = f"{payload.publisher_id}_{secrets.token_hex(3)}"
     with get_db() as conn:
@@ -1321,9 +1533,20 @@ def _query_intelligence(
     verified: Optional[int] = None,
     source_type: str = "",
     limit: int = 200,
+    user_id: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
+    if starred == 1 and user_id is None:
+        return []
+
     clauses = []
     params: List[Any] = []
+    star_join = ""
+    star_select = "0 AS starred"
+
+    if user_id is not None:
+        star_join = "LEFT JOIN user_starred_intel usi ON usi.intel_id = i.id AND usi.user_id = ?"
+        star_select = "CASE WHEN usi.intel_id IS NOT NULL THEN 1 ELSE 0 END AS starred"
+        params.append(user_id)
 
     if sector:
         clauses.append("p.sector = ?")
@@ -1334,9 +1557,11 @@ def _query_intelligence(
     if category:
         clauses.append("i.category = ?")
         params.append(category)
-    if starred is not None:
-        clauses.append("i.starred = ?")
-        params.append(starred)
+    if starred is not None and user_id is not None:
+        if starred == 1:
+            clauses.append("usi.intel_id IS NOT NULL")
+        else:
+            clauses.append("usi.intel_id IS NULL")
     if verified is not None:
         clauses.append("i.verified = ?")
         params.append(verified)
@@ -1352,11 +1577,15 @@ def _query_intelligence(
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     sql = f"""
-        SELECT i.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector AS publisher_sector,
+        SELECT i.id, i.publisher_id, i.segment_id, i.title, i.summary, i.category, i.event_date,
+               i.tags, i.source_type, i.source_title, i.source_url, i.document_id, i.page_number,
+               i.evidence_quote, i.verified, i.created_at, {star_select},
+               p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector AS publisher_sector,
                COALESCE(s.raw_name, '') AS segment_name, COALESCE(s.standard_category, '') AS segment_standard
         FROM intelligence_items i
         JOIN publishers p ON p.id = i.publisher_id
         LEFT JOIN segments s ON s.id = i.segment_id
+        {star_join}
         {where_sql}
         ORDER BY i.event_date DESC, i.id DESC
         LIMIT ?
@@ -1368,6 +1597,7 @@ def _query_intelligence(
 
 @app.get("/api/intelligence")
 def list_intelligence(
+    request: Request,
     sector: str = "",
     publisher_id: str = "",
     category: str = "",
@@ -1377,10 +1607,46 @@ def list_intelligence(
     source_type: str = "",
     limit: int = Query(default=200, le=1000),
 ):
-    return _query_intelligence(sector, publisher_id, category, q, starred, verified, source_type, limit)
+    user = get_current_user(request)
+    return _query_intelligence(
+        sector, publisher_id, category, q, starred, verified, source_type, limit,
+        user_id=user["id"] if user else None,
+    )
 
 
-@app.post("/api/intelligence")
+class IntelStarRequest(BaseModel):
+    starred: Optional[int] = None
+
+
+@app.post("/api/intelligence/{item_id}/star")
+def toggle_user_star_intelligence(item_id: int, request: Request, payload: Optional[IntelStarRequest] = None):
+    user = require_user(request)
+    uid = user["id"]
+    starred = payload.starred if payload is not None else None
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        exists = conn.execute("SELECT id FROM intelligence_items WHERE id = ?", (item_id,)).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="情报条目不存在")
+        cur_row = conn.execute(
+            "SELECT 1 FROM user_starred_intel WHERE user_id = ? AND intel_id = ?",
+            (uid, item_id),
+        ).fetchone()
+        target_val = (0 if cur_row else 1) if starred is None else (1 if starred else 0)
+        if target_val == 1:
+            conn.execute(
+                "INSERT OR IGNORE INTO user_starred_intel (user_id, intel_id, starred_at) VALUES (?, ?, ?)",
+                (uid, item_id, now),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM user_starred_intel WHERE user_id = ? AND intel_id = ?",
+                (uid, item_id),
+            )
+    return {"id": item_id, "starred": target_val}
+
+
+@app.post("/api/intelligence", dependencies=[Depends(require_admin)])
 def create_intelligence(item: IntelligenceCreate):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     event_date = item.event_date.strip() or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -1406,7 +1672,7 @@ def create_intelligence(item: IntelligenceCreate):
                 item.page_number,
                 item.evidence_quote.strip(),
                 item.verified,
-                item.starred,
+                0,
                 now,
             ),
         )
@@ -1414,9 +1680,10 @@ def create_intelligence(item: IntelligenceCreate):
     return {"id": new_id, "status": "created"}
 
 
-@app.patch("/api/intelligence/{item_id}")
+@app.patch("/api/intelligence/{item_id}", dependencies=[Depends(require_admin)])
 def update_intelligence(item_id: int, patch: IntelligencePatch):
     data = patch.model_dump(exclude_none=True)
+    data.pop("starred", None)  # Starring is per-user via /api/intelligence/{id}/star
     if not data:
         return {"status": "noop"}
     cols = ", ".join(f"{k} = ?" for k in data.keys())
@@ -1435,7 +1702,7 @@ def delete_intelligence(item_id: int):
 
 # ---------- RSS & Auto-Updater ----------
 
-@app.get("/api/rss")
+@app.get("/api/rss", dependencies=[Depends(require_admin)])
 def list_rss():
     with get_db() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM rss_sources ORDER BY id").fetchall()]
@@ -1461,20 +1728,20 @@ def delete_rss(source_id: int):
     return {"status": "deleted"}
 
 
-@app.post("/api/rss/fetch")
+@app.post("/api/rss/fetch", dependencies=[Depends(require_admin)])
 async def trigger_rss_fetch():
     return await run_rss_fetch(trigger_type="MANUAL")
 
 
-@app.get("/api/fetch-logs")
+@app.get("/api/fetch-logs", dependencies=[Depends(require_admin)])
 def get_fetch_logs():
     with get_db() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM fetch_logs ORDER BY id DESC LIMIT 20").fetchall()]
 
 
-# ---------- Annual Report PDF Workbench ----------
+# ---------- Annual Report PDF Workbench (Admin Only) ----------
 
-@app.get("/api/documents")
+@app.get("/api/documents", dependencies=[Depends(require_admin)])
 def list_documents():
     with get_db() as conn:
         return [
@@ -1490,7 +1757,7 @@ def list_documents():
         ]
 
 
-@app.post("/api/documents/upload")
+@app.post("/api/documents/upload", dependencies=[Depends(require_admin)])
 async def upload_document(
     publisher_id: str = Form(...),
     title: str = Form(...),
@@ -1502,10 +1769,13 @@ async def upload_document(
         raise HTTPException(status_code=400, detail="请上传 .pdf 格式的年报或财报文件")
 
     ensure_dirs()
-    safe_name = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}_{Path(file.filename).name}"
+    safe_base = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(file.filename).name)[:80]
+    safe_name = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}_{safe_base}"
     dest_path = PDF_DIR / safe_name
 
     content = await file.read()
+    if len(content) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="单份 PDF 文件不能超过 50 MB")
     dest_path.write_bytes(content)
 
     try:
@@ -1541,7 +1811,7 @@ async def upload_document(
     }
 
 
-@app.get("/api/documents/{doc_id}/pages")
+@app.get("/api/documents/{doc_id}/pages", dependencies=[Depends(require_admin)])
 def get_document_pages(doc_id: int, topic: str = "", q: str = "", only_tagged: bool = False):
     clauses = ["document_id = ?"]
     params: List[Any] = [doc_id]
@@ -1575,7 +1845,7 @@ def get_document_pages(doc_id: int, topic: str = "", q: str = "", only_tagged: b
     return {"document": dict(doc), "pages": pages}
 
 
-@app.get("/api/documents/{doc_id}/download-cleaned")
+@app.get("/api/documents/{doc_id}/download-cleaned", dependencies=[Depends(require_admin)])
 def download_cleaned_text(doc_id: int):
     with get_db() as conn:
         doc = conn.execute(
@@ -1608,7 +1878,7 @@ def download_cleaned_text(doc_id: int):
     )
 
 
-@app.delete("/api/documents/{doc_id}")
+@app.delete("/api/documents/{doc_id}", dependencies=[Depends(require_admin)])
 def delete_document(doc_id: int):
     with get_db() as conn:
         row = conn.execute("SELECT file_path FROM documents WHERE id = ?", (doc_id,)).fetchone()
@@ -1688,7 +1958,7 @@ def get_financials(publisher_id: str = ""):
         return [dict(r) for r in rows]
 
 
-@app.post("/api/financials")
+@app.post("/api/financials", dependencies=[Depends(require_admin)])
 def add_financial(payload: FinancialCreate):
     with get_db() as conn:
         cur = conn.execute(
@@ -1710,7 +1980,7 @@ def add_financial(payload: FinancialCreate):
     return {"id": cur.lastrowid, "status": "created"}
 
 
-@app.delete("/api/financials/{fin_id}")
+@app.delete("/api/financials/{fin_id}", dependencies=[Depends(require_admin)])
 def delete_financial(fin_id: int):
     with get_db() as conn:
         conn.execute("DELETE FROM segment_financials WHERE id = ?", (fin_id,))
@@ -1752,9 +2022,11 @@ def save_llm_settings(payload: LlmSettingsUpdate):
 
 
 @app.post("/api/ai/analyze")
-async def ai_analyze(payload: AiAnalyzeRequest):
+async def ai_analyze(payload: AiAnalyzeRequest, request: Request):
     if not payload.question.strip():
         raise HTTPException(status_code=400, detail="请输入研究问题")
+    actor = require_user_or_admin(request)
+    _enforce_ai_quota(actor, request, "ai_analyze", user_daily=20, ip_daily=35)
     return await analyze_with_ai(
         question=payload.question.strip(),
         publisher_id=payload.publisher_id.strip(),
@@ -1805,7 +2077,7 @@ def api_curated_journals(
         ]
 
 
-@app.post("/api/journals/curated")
+@app.post("/api/journals/curated", dependencies=[Depends(require_admin)])
 def api_add_curated_journal(payload: CuratedJournalCreate):
     with get_db() as conn:
         try:
@@ -1830,7 +2102,7 @@ def api_add_curated_journal(payload: CuratedJournalCreate):
     return {"id": cur.lastrowid, "status": "created"}
 
 
-@app.delete("/api/journals/curated/{cid}")
+@app.delete("/api/journals/curated/{cid}", dependencies=[Depends(require_admin)])
 def api_delete_curated_journal(cid: int):
     with get_db() as conn:
         conn.execute("DELETE FROM curated_journals WHERE id = ?", (cid,))
@@ -2478,7 +2750,10 @@ async def api_papers_citation_network(
 
 @app.post("/api/papers/analyze")
 async def api_analyze_paper(payload: PaperAnalyzeRequest, request: Request):
-    _log_event(request, "paper_translate", payload.title.strip()[:80])
+    actor = require_user_or_admin(request)
+    if payload.translate_mode.strip() not in ("custom_llm", "custom_deepl"):
+        _enforce_ai_quota(actor, request, "paper_analyze", user_daily=120, ip_daily=180)
+    _log_event(request, "paper_translate", payload.title.strip()[:80], user_id=actor["id"] if actor["role"] == "user" else None)
     return await analyze_and_translate(
         item_key=payload.item_key.strip(),
         title=payload.title.strip(),
@@ -2500,8 +2775,13 @@ async def api_generate_review(payload: ReviewGenerateRequest, request: Request):
         raise HTTPException(status_code=400, detail="请输入文献综述主题或研究问题")
     if payload.api_mode.strip() == "custom" and not payload.custom_api_key.strip():
         raise HTTPException(status_code=400, detail="使用自定义 API 时请填写个人 API Key，或切回本站 API")
-    user = get_current_user(request)
-    _log_event(request, "review_generate", payload.topic.strip()[:80], user_id=user["id"] if user else None)
+    actor = require_user_or_admin(request)
+    if payload.api_mode.strip() == "custom":
+        _enforce_ai_quota(actor, request, "review_custom", user_daily=30, ip_daily=50)
+    else:
+        _enforce_ai_quota(actor, request, "review_site", user_daily=10, ip_daily=18)
+    uid = actor["id"] if actor["role"] == "user" else None
+    _log_event(request, "review_generate", payload.topic.strip()[:80], user_id=uid)
     return await generate_literature_review(
         topic=payload.topic.strip(),
         style=payload.style.strip(),
@@ -2511,15 +2791,16 @@ async def api_generate_review(payload: ReviewGenerateRequest, request: Request):
         custom_base_url=payload.custom_base_url.strip(),
         custom_model=payload.custom_model.strip(),
         custom_api_key=payload.custom_api_key.strip(),
-        user_id=user["id"] if user else None,
+        user_id=uid,
     )
 
 
 # ---------- Exports ----------
 
 @app.get("/api/export/excel")
-def export_excel(sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None):
-    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000)
+def export_excel(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None):
+    user = get_current_user(request)
+    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None)
 
     wb = Workbook()
     ws = wb.active
@@ -2571,8 +2852,9 @@ def export_excel(sector: str = "", publisher_id: str = "", category: str = "", q
 
 
 @app.get("/api/export/markdown")
-def export_markdown(sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None):
-    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000)
+def export_markdown(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None):
+    user = get_current_user(request)
+    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None)
 
     lines = [
         "# 全球出版商业务板块与定性情报汇编",

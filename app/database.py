@@ -1,17 +1,23 @@
+import gzip
 import os
+import shutil
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Dict, List
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("GPI_DATA_DIR", BASE_DIR / "data"))
 PDF_DIR = DATA_DIR / "pdfs"
+BACKUP_DIR = DATA_DIR / "backups"
 DB_PATH = DATA_DIR / "intel.db"
 
 
 def ensure_dirs() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     PDF_DIR.mkdir(parents=True, exist_ok=True)
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
 
 @contextmanager
@@ -254,8 +260,18 @@ def init_db() -> None:
                 purpose TEXT DEFAULT 'register',
                 expires_at INTEGER NOT NULL,
                 used INTEGER DEFAULT 0,
+                attempts INTEGER DEFAULT 0,
                 created_at INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS user_starred_intel (
+                user_id INTEGER NOT NULL,
+                intel_id INTEGER NOT NULL,
+                starred_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, intel_id),
+                FOREIGN KEY (intel_id) REFERENCES intelligence_items(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_starred_intel_user ON user_starred_intel(user_id);
 
             CREATE TABLE IF NOT EXISTS user_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -310,6 +326,84 @@ def init_db() -> None:
         # Multi-user isolation migration: rebuild legacy shared tables with composite (user_id, id) PK
         # Existing production items are migrated cleanly to owner account (nickname/email '842156', else earliest user).
         _migrate_user_scoped_library_tables(conn)
+
+        # Email code attempts column migration
+        ec_cols = [r[1] for r in conn.execute("PRAGMA table_info(email_codes)").fetchall()]
+        if "attempts" not in ec_cols:
+            conn.execute("ALTER TABLE email_codes ADD COLUMN attempts INTEGER DEFAULT 0")
+
+        # One-time migration of legacy global intelligence_items.starred=1 to owner account
+        starred_migrated = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'migrated_user_starred_intel'"
+        ).fetchone()
+        if not starred_migrated:
+            legacy_uid = _resolve_legacy_owner_uid(conn)
+            if legacy_uid > 0:
+                now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO user_starred_intel (user_id, intel_id, starred_at)
+                    SELECT ?, id, ? FROM intelligence_items WHERE starred = 1
+                    """,
+                    (legacy_uid, now_str),
+                )
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES ('migrated_user_starred_intel', '1') "
+                "ON CONFLICT(key) DO UPDATE SET value = '1'"
+            )
+
+
+def create_sqlite_backup(keep_count: int = 14) -> Dict[str, Any]:
+    """Create an online hot SQLite snapshot (WAL-safe via sqlite3.backup) compressed with gzip."""
+    ensure_dirs()
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    raw_tmp = BACKUP_DIR / f"intel_{ts}.db"
+    gz_path = BACKUP_DIR / f"intel_{ts}.db.gz"
+    src = sqlite3.connect(DB_PATH, timeout=20.0)
+    dst = sqlite3.connect(raw_tmp)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    try:
+        with open(raw_tmp, "rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
+            shutil.copyfileobj(f_in, f_out)
+    finally:
+        raw_tmp.unlink(missing_ok=True)
+
+    # Retain the newest `keep_count` backups
+    all_backups = sorted(BACKUP_DIR.glob("intel_*.db.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+    pruned = 0
+    for old in all_backups[keep_count:]:
+        try:
+            old.unlink(missing_ok=True)
+            pruned += 1
+        except Exception:
+            pass
+    stat = gz_path.stat()
+    return {
+        "filename": gz_path.name,
+        "size_kb": round(stat.st_size / 1024.0, 1),
+        "created_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "pruned": pruned,
+        "total_backups": min(len(all_backups), keep_count),
+    }
+
+
+def list_sqlite_backups() -> List[Dict[str, Any]]:
+    ensure_dirs()
+    out: List[Dict[str, Any]] = []
+    for p in sorted(BACKUP_DIR.glob("intel_*.db.gz"), key=lambda x: x.stat().st_mtime, reverse=True):
+        st = p.stat()
+        out.append(
+            {
+                "filename": p.name,
+                "size_kb": round(st.st_size / 1024.0, 1),
+                "created_at": datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            }
+        )
+    return out
 
 
 def _resolve_legacy_owner_uid(conn: sqlite3.Connection) -> int:

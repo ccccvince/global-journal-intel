@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261207_17" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261208_03" />
   <script defer src="/static/chart.umd.min.js?v=4.4.3"></script>
   <style>
     html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
@@ -50,8 +50,8 @@
       <div class="flex items-center gap-3">
         <span class="px-2 py-0.5 rounded bg-[#bf462b] text-[11px] font-semibold">管理后台</span>
         <div>
-          <h1 class="font-editorial text-base font-bold">全球期刊情报库 · 后台配置中心</h1>
-          <div class="text-[11px] text-stone-400">发信邮箱 API · 注册用户 · 模型接口 · 自动更新信源</div>
+          <h1 class="font-editorial text-base font-bold">全球期刊情报库 · 后台编辑与配置中心</h1>
+          <div class="text-[11px] text-stone-400">情报条目 · 年报 PDF · 财报板块 · 数据备份 · 用户与模型接口</div>
         </div>
       </div>
       <div class="flex items-center gap-3 text-xs">
@@ -60,10 +60,21 @@
       </div>
     </header>
 
+    <nav class="bg-white border-b border-[#e5e2dc] sticky top-0 z-20">
+      <div class="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-xs">
+        <a href="#sec-health" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">监控与备份</a>
+        <a href="#sec-intel" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">情报条目管理</a>
+        <a href="#sec-pdf" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">年报 PDF 精洗</a>
+        <a href="#sec-fin" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">财报与板块录入</a>
+        <a href="#sec-rss" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">RSS 信源管理</a>
+        <a href="#sec-users" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">用户与接口配置</a>
+      </div>
+    </nav>
+
     <main class="max-w-6xl w-full mx-auto p-3.5 sm:p-6 space-y-5 sm:space-y-6">
 
-      <!-- 0A. Server Health & Memory Monitor (Zero-overhead /proc inspection) -->
-      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+      <!-- 0A. Server Health, Memory & SQLite Daily Backups -->
+      <section id="sec-health" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="font-editorial text-base font-bold text-[#1c1917]">服务器内存与运行健康监控</h2>
@@ -118,6 +129,264 @@
             <div id="sys-db-size" class="font-editorial text-2xl font-bold text-[#bf462b]">- MB</div>
             <div id="sys-db-counts" class="text-[11px] text-stone-500 leading-snug">收藏论文 - · 文件夹 - · 译文缓存 -</div>
             <div id="sys-checked-at" class="text-[10px] text-stone-400 font-mono">Python -</div>
+          </div>
+        </div>
+
+        <!-- SQLite Hot Backup Strip -->
+        <div class="pt-3 border-t border-stone-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs font-bold text-[#1c1917]">SQLite 数据库每日自动热备份（保留最近 14 份压缩快照）</h3>
+              <p class="text-[11px] text-stone-500">基于 SQLite Online Backup API + gzip 压缩，不锁库、不影响线上读写，可随时一键下载异地留存。</p>
+            </div>
+            <button type="button" id="btn-run-backup" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-xs font-medium transition">
+              立即备份数据库
+            </button>
+          </div>
+          <div id="admin-backups-list" class="flex flex-wrap gap-2 text-xs"></div>
+        </div>
+      </section>
+
+      <!-- E1. Editorial Workbench: Intelligence Management -->
+      <section id="sec-intel" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-semibold tracking-wider text-[#bf462b] uppercase">ADMIN EDITORIAL · 仅管理员可见</div>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">情报条目管理（录入 / 核验 / 删除）</h2>
+          </div>
+          <button type="button" onclick="loadAdminIntel()" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs text-stone-700">刷新列表</button>
+        </div>
+
+        <form id="adm-form-intel" class="p-4 rounded bg-[#faf9f6] border border-stone-200 space-y-3 text-sm">
+          <input type="hidden" id="adm-in-doc-id" />
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">出版商 *</label>
+              <select id="adm-in-publisher" required class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs"></select>
+            </div>
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">所属业务板块</label>
+              <select id="adm-in-segment" class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs"></select>
+            </div>
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">研究议题 *</label>
+              <select id="adm-in-category" required class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs">
+                <option value="RESEARCH_EVAL">科研评价与工具</option>
+                <option value="OA">OA与开放科学</option>
+                <option value="AI">AI与版权治理</option>
+                <option value="INTEGRITY">学术诚信与治理</option>
+                <option value="MA_REORG">并购与板块重组</option>
+                <option value="FINANCIAL">财报与业绩</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">事件日期</label>
+              <input id="adm-in-date" type="date" class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">情报标题 *</label>
+              <input id="adm-in-title" type="text" required placeholder="输入情报或年报关键发现标题..." class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">出处名称 / 标签（逗号分隔）</label>
+              <div class="grid grid-cols-2 gap-2">
+                <input id="adm-in-source" type="text" placeholder="如 RELX Annual Report 2025" class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white text-xs" />
+                <input id="adm-in-tags" type="text" placeholder="如 OA, BPC, AI" class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white text-xs" />
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">情报摘要 *</label>
+              <textarea id="adm-in-summary" rows="2" required placeholder="概括核心动态、政策变化或业务影响..." class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">原文证据摘录（可选）</label>
+              <textarea id="adm-in-quote" rows="2" placeholder="年报或公告原话摘录..." class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs"></textarea>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+            <div class="md:col-span-2">
+              <label class="block text-xs text-stone-600 mb-1">来源链接（可选）</label>
+              <input id="adm-in-url" type="url" placeholder="https://..." class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs text-stone-600 mb-1">年报页码（可选）</label>
+              <input id="adm-in-page" type="number" min="1" placeholder="如 24" class="w-full px-3 py-2 border border-stone-300 rounded bg-white text-xs" />
+            </div>
+            <div class="flex justify-end">
+              <button type="submit" class="w-full px-4 py-2 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-xs font-semibold transition">发布情报入库</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <input id="adm-intel-q" type="text" placeholder="筛选现有情报条目（标题/出版商/摘要）..." class="px-3 py-1.5 text-xs border border-stone-300 rounded w-full sm:w-72" />
+          <div id="adm-intel-meta" class="text-xs text-stone-400"></div>
+        </div>
+        <div id="adm-intel-list" class="divide-y divide-stone-200 max-h-96 overflow-y-auto border border-stone-200 rounded bg-white"></div>
+      </section>
+
+      <!-- E2. Editorial Workbench: Annual Report PDF Cleaner -->
+      <section id="sec-pdf" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div>
+          <div class="text-[11px] font-semibold tracking-wider text-[#bf462b] uppercase">ANNUAL REPORT WORKBENCH · 仅管理员可见</div>
+          <h2 class="font-editorial text-base font-bold text-[#1c1917]">年报 PDF 上传与逐页精洗工作台</h2>
+          <p class="text-xs text-stone-500 mt-0.5">上传国际出版商年报（单文件最大 50 MB），自动修复断词、保留物理页码标记、识别高价值议题页并支持一键转为情报条目。</p>
+        </div>
+
+        <form id="adm-pdf-form" class="p-4 rounded bg-[#faf9f6] border border-stone-200 grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+          <div>
+            <label class="block text-xs text-stone-600 mb-1">所属出版商 *</label>
+            <select id="adm-pdf-publisher" required class="w-full px-3 py-2 text-xs border border-stone-300 rounded bg-white"></select>
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs text-stone-600 mb-1">文档标题 *</label>
+            <input id="adm-pdf-title" type="text" required placeholder="如 RELX Annual Report 2025" class="w-full px-3 py-2 text-xs border border-stone-300 rounded bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-stone-600 mb-1">财年</label>
+            <input id="adm-pdf-year" type="text" placeholder="2025" class="w-full px-3 py-2 text-xs border border-stone-300 rounded bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-stone-600 mb-1">PDF 文件 *</label>
+            <input id="adm-pdf-file" type="file" accept=".pdf" required class="w-full text-xs text-stone-600" />
+          </div>
+          <div class="md:col-span-5 flex justify-end">
+            <button type="submit" id="adm-btn-pdf-upload" class="px-4 py-2 text-xs rounded bg-[#1c1917] hover:bg-[#bf462b] text-white font-semibold transition">上传并精洗解析</button>
+          </div>
+        </form>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="border border-stone-200 rounded p-3 bg-[#faf9f6]">
+            <h3 class="text-xs font-bold text-[#1c1917] mb-2.5">已入库年报文档</h3>
+            <div id="adm-doc-list" class="space-y-2 text-xs max-h-[420px] overflow-y-auto"></div>
+          </div>
+          <div class="lg:col-span-2 border border-stone-200 rounded p-3 flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-200">
+              <div>
+                <h3 class="text-xs font-bold text-[#1c1917]" id="adm-doc-viewer-title">请选择左侧年报查看精洗页面</h3>
+                <p class="text-[11px] text-stone-500" id="adm-doc-viewer-meta"></p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="adm-pdf-topic" class="px-2 py-1 text-xs border border-stone-300 rounded bg-white">
+                  <option value="">全部页面</option>
+                  <option value="SEGMENT_REVIEW">业务板块述评</option>
+                  <option value="RESEARCH_EVAL">科研评价与工具</option>
+                  <option value="OA">OA与开放科学</option>
+                  <option value="AI">AI与版权治理</option>
+                  <option value="INTEGRITY">学术诚信</option>
+                  <option value="MA_REORG">并购与重组</option>
+                </select>
+                <input id="adm-pdf-q" type="text" placeholder="页内检索..." class="px-2 py-1 text-xs border border-stone-300 rounded w-32" />
+                <a id="adm-btn-download-cleaned" href="#" class="hidden px-2.5 py-1 text-xs rounded bg-[#1c1917] text-white">下载 TXT</a>
+              </div>
+            </div>
+            <div id="adm-doc-pages" class="mt-3 space-y-2.5 max-h-[400px] overflow-y-auto pr-1 text-xs">
+              <div class="text-stone-400 text-center py-12">点击左侧已入库年报，可按物理页码筛选并一键转为情报条目。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- E3. Editorial Workbench: Segment Financials & Publisher Segments -->
+      <section id="sec-fin" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div>
+          <div class="text-[11px] font-semibold tracking-wider text-[#bf462b] uppercase">FINANCIALS &amp; SEGMENTS · 仅管理员可见</div>
+          <h2 class="font-editorial text-base font-bold text-[#1c1917]">板块财报营收与业务板块管理</h2>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <form id="adm-form-fin" class="p-4 rounded bg-[#faf9f6] border border-stone-200 space-y-3 text-xs">
+            <div class="font-bold text-[#1c1917]">录入年报分部营收（自动同步前台图表）</div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-stone-600 mb-1">出版商 *</label>
+                <select id="adm-fin-pub" required class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white"></select>
+              </div>
+              <div>
+                <label class="block text-stone-600 mb-1">财年 *</label>
+                <input id="adm-fin-year" type="text" required value="FY2025" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">板块名称 *</label>
+              <input id="adm-fin-seg" type="text" required placeholder="如 Scientific, Technical & Medical" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-stone-600 mb-1">折算营收（百万美元）*</label>
+                <input id="adm-fin-rev" type="number" step="0.1" required class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+              </div>
+              <div>
+                <label class="block text-stone-600 mb-1">利润率（%，可选）</label>
+                <input id="adm-fin-margin" type="number" step="0.1" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="adm-fin-note" type="text" placeholder="备注（如年报原文口径）" class="flex-1 px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+              <button type="submit" class="px-4 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white font-semibold shrink-0 transition">保存财报</button>
+            </div>
+          </form>
+
+          <form id="adm-form-seg" class="p-4 rounded bg-[#faf9f6] border border-stone-200 space-y-3 text-xs">
+            <div class="font-bold text-[#1c1917]">新增出版商业务板块映射</div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-stone-600 mb-1">所属出版商 *</label>
+                <select id="adm-seg-pub" required class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white"></select>
+              </div>
+              <div>
+                <label class="block text-stone-600 mb-1">标准行业分类 *</label>
+                <select id="adm-seg-std" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white">
+                  <option value="学术期刊与科研分析">学术期刊与科研分析</option>
+                  <option value="科研评价与基础设施">科研评价与基础设施</option>
+                  <option value="专业信息与决策分析">专业信息与决策分析</option>
+                  <option value="大众图书与有声书">大众图书与有声书</option>
+                  <option value="教育出版与测评">教育出版与测评</option>
+                  <option value="会展与B2B服务">会展与B2B服务</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">原始财报板块名称 *</label>
+              <input id="adm-seg-raw" type="text" required placeholder="如 Research Publishing & Platforms" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">核心产品（可选）</label>
+              <input id="adm-seg-products" type="text" placeholder="如 ScienceDirect, Scopus, Pure" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="adm-seg-focus" type="text" placeholder="战略定位简述" class="flex-1 px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+              <button type="submit" class="px-4 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white font-semibold shrink-0 transition">保存板块</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="font-semibold text-stone-700">已录入分部财报列表</span>
+            <select id="adm-fin-filter-pub" class="px-2.5 py-1 border border-stone-300 rounded bg-white text-xs">
+              <option value="">全部出版商</option>
+            </select>
+          </div>
+          <div class="overflow-x-auto max-h-72 overflow-y-auto border border-stone-200 rounded">
+            <table class="w-full text-xs border-collapse">
+              <thead>
+                <tr class="bg-[#f8f7f4] border-b border-stone-200 text-stone-600">
+                  <th class="text-left py-2 px-3">出版商</th>
+                  <th class="text-left py-2 px-3">财年</th>
+                  <th class="text-left py-2 px-3">业务板块</th>
+                  <th class="text-right py-2 px-3">营收 ($M)</th>
+                  <th class="text-right py-2 px-3">利润率</th>
+                  <th class="text-left py-2 px-3">备注</th>
+                  <th class="text-right py-2 px-3">操作</th>
+                </tr>
+              </thead>
+              <tbody id="adm-fin-tbody"></tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -256,7 +525,7 @@
       </section>
 
       <!-- 2. Registered Users -->
-      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
+      <section id="sec-users" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 class="font-editorial text-base font-bold text-[#1c1917]">前台注册用户列表</h2>
           <div class="flex items-center gap-2">
@@ -398,15 +667,24 @@
       </section>
 
       <!-- 4. RSS Control -->
-      <section class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <section id="sec-rss" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="font-editorial text-base font-bold text-[#1c1917]">每日自动抓取日志（每 24 小时同步）</h2>
-            <p class="text-xs text-stone-500">追踪国际出版商与科研评价信源的最新抓取结果。</p>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">RSS 自动抓取信源管理与日志（每 24 小时同步）</h2>
+            <p class="text-xs text-stone-500">管理国际出版商与科研评价信源列表并查看同步结果。</p>
           </div>
-          <button id="btn-admin-fetch" class="px-4 py-2 rounded bg-[#1c1917] hover:bg-stone-800 text-white text-xs font-medium">立即执行全量抓取</button>
+          <button id="btn-admin-fetch" class="px-4 py-2 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-xs font-medium transition">立即执行全量抓取</button>
         </div>
-        <div id="admin-logs" class="space-y-1.5 text-xs"></div>
+        <form id="adm-rss-add-form" class="grid grid-cols-1 md:grid-cols-4 gap-2.5 p-3 rounded bg-[#faf9f6] border border-stone-200 text-xs">
+          <input id="adm-rss-name" type="text" required placeholder="信源名称（如 Wiley Newsroom）" class="px-3 py-2 border border-stone-300 rounded bg-white" />
+          <input id="adm-rss-url" type="url" required placeholder="RSS Feed URL" class="md:col-span-2 px-3 py-2 border border-stone-300 rounded bg-white" />
+          <button type="submit" class="px-4 py-2 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">添加信源</button>
+        </form>
+        <div id="adm-rss-list" class="divide-y divide-stone-200 text-xs max-h-64 overflow-y-auto border border-stone-200 rounded px-3 bg-white"></div>
+        <div>
+          <div class="text-xs font-semibold text-stone-600 mb-2">近期抓取日志</div>
+          <div id="admin-logs" class="space-y-1.5 text-xs"></div>
+        </div>
       </section>
 
     </main>
@@ -440,6 +718,237 @@
 
     let userTrendChart = null;
     let cachedUsers = [];
+    let cachedPublishers = [];
+    let cachedIntel = [];
+    let cachedFinancials = [];
+    let currentAdmDocId = null;
+    let currentAdmDocMeta = null;
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function loadBackups() {
+      try {
+        const res = await api("/api/admin/backups");
+        const list = res.backups || [];
+        const box = document.getElementById("admin-backups-list");
+        box.innerHTML = list.length
+          ? list.slice(0, 8).map(b => `
+              <a href="/api/admin/backups/${encodeURIComponent(b.filename)}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#f8f7f4] border border-stone-200 hover:border-[#1c1917] text-stone-700 transition">
+                <span class="font-mono text-[11px]">${esc(b.filename)}</span>
+                <span class="text-[10px] text-stone-400">${b.size_kb} KB</span>
+              </a>`).join("")
+          : `<span class="text-stone-400">暂无备份快照，点击右侧「立即备份数据库」创建首份备份。</span>`;
+      } catch {}
+    }
+
+    async function loadAdminPublishers() {
+      cachedPublishers = await api("/api/publishers");
+      const opts = cachedPublishers.map(p => `<option value="${esc(p.id)}">${esc(p.name)}（${esc(p.name_zh)}）</option>`).join("");
+      ["adm-in-publisher", "adm-pdf-publisher", "adm-fin-pub", "adm-seg-pub"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = opts;
+      });
+      const fp = document.getElementById("adm-fin-filter-pub");
+      if (fp) fp.innerHTML = `<option value="">全部出版商</option>${opts}`;
+      syncAdminSegments();
+      const dateEl = document.getElementById("adm-in-date");
+      if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
+    }
+
+    function syncAdminSegments() {
+      const pubId = document.getElementById("adm-in-publisher")?.value || "";
+      const pub = cachedPublishers.find(p => p.id === pubId);
+      const segs = (pub && pub.segments) || [];
+      const el = document.getElementById("adm-in-segment");
+      if (el) {
+        el.innerHTML = `<option value="">（不指定具体板块）</option>` + segs.map(s => `<option value="${esc(s.id)}">${esc(s.raw_name)}</option>`).join("");
+      }
+    }
+
+    function renderAdminIntel() {
+      const q = (document.getElementById("adm-intel-q")?.value || "").trim().toLowerCase();
+      const rows = q
+        ? cachedIntel.filter(it => (it.title + " " + it.publisher_name + " " + it.summary).toLowerCase().includes(q))
+        : cachedIntel;
+      const meta = document.getElementById("adm-intel-meta");
+      if (meta) meta.textContent = `共 ${rows.length} 条情报记录`;
+      const box = document.getElementById("adm-intel-list");
+      box.innerHTML = rows.length
+        ? rows.slice(0, 80).map(it => `
+            <div class="p-3 flex flex-wrap items-start justify-between gap-2 text-xs hover:bg-[#faf9f6]">
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-semibold text-[#1c1917]">${esc(it.publisher_name)}</span>
+                  <span class="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 text-[10px]">${esc(it.category)}</span>
+                  <span class="font-mono text-stone-400 text-[11px]">${esc(it.event_date)}</span>
+                  <span class="text-stone-400 text-[11px]">${esc(it.source_type)}</span>
+                </div>
+                <div class="font-medium text-[#1c1917] leading-snug">${esc(it.title)}</div>
+                <div class="text-stone-500 line-clamp-2">${esc(it.summary)}</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="toggleAdminVerify(${it.id}, ${it.verified ? 0 : 1})" class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-300 bg-white text-stone-600"}">${it.verified ? "已核验" : "待核验"}</button>
+                <button type="button" onclick="deleteAdminIntel(${it.id})" class="px-2 py-1 rounded border border-stone-300 text-[#9c351e] hover:bg-red-50">删除</button>
+              </div>
+            </div>`).join("")
+        : `<div class="p-8 text-center text-stone-400 text-xs">暂无匹配情报条目</div>`;
+    }
+
+    window.loadAdminIntel = async () => {
+      cachedIntel = await api("/api/intelligence?limit=200");
+      renderAdminIntel();
+    };
+
+    window.toggleAdminVerify = async (id, val) => {
+      await api(`/api/intelligence/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ verified: val }),
+      });
+      toast(val ? "已标记核验" : "已设为待核验");
+      loadAdminIntel();
+    };
+
+    window.deleteAdminIntel = async (id) => {
+      if (!confirm("确定永久删除该条情报吗？")) return;
+      await api(`/api/intelligence/${id}`, { method: "DELETE" });
+      toast("情报条目已删除");
+      loadAdminIntel();
+    };
+
+    window.loadAdminDocs = async () => {
+      const docs = await api("/api/documents");
+      const box = document.getElementById("adm-doc-list");
+      box.innerHTML = docs.length
+        ? docs.map(d => `
+            <div onclick="openAdminDoc(${d.id})" class="p-2.5 rounded border cursor-pointer transition ${currentAdmDocId === d.id ? "border-[#bf462b] bg-[#faf0ec]" : "border-stone-200 bg-white hover:border-stone-400"}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="font-semibold text-[#1c1917] leading-snug">${esc(d.title)}</div>
+                <button type="button" onclick="event.stopPropagation(); deleteAdminDoc(${d.id})" class="text-[11px] text-stone-400 hover:text-[#9c351e] shrink-0">删除</button>
+              </div>
+              <div class="text-[11px] text-stone-500 mt-1">${esc(d.publisher_name)} · FY${esc(d.fiscal_year || "-")} · ${d.page_count} 页</div>
+            </div>`).join("")
+        : `<div class="text-stone-400 text-center py-8">尚未上传任何年报 PDF</div>`;
+    };
+
+    window.openAdminDoc = async (docId) => {
+      currentAdmDocId = docId;
+      await loadAdminDocs();
+      await loadAdminDocPages();
+    };
+
+    async function loadAdminDocPages() {
+      if (!currentAdmDocId) return;
+      const topic = document.getElementById("adm-pdf-topic")?.value || "";
+      const q = document.getElementById("adm-pdf-q")?.value.trim() || "";
+      const params = new URLSearchParams();
+      if (topic) params.set("topic", topic);
+      if (q) params.set("q", q);
+      const data = await api(`/api/documents/${currentAdmDocId}/pages?${params.toString()}`);
+      currentAdmDocMeta = data.document;
+      document.getElementById("adm-doc-viewer-title").textContent = `${data.document.title} (${data.document.publisher_name})`;
+      document.getElementById("adm-doc-viewer-meta").textContent = `共 ${data.document.page_count} 页 · 当前命中 ${data.pages.length} 页`;
+      const dl = document.getElementById("adm-btn-download-cleaned");
+      dl.href = `/api/documents/${currentAdmDocId}/download-cleaned`;
+      dl.classList.remove("hidden");
+      const box = document.getElementById("adm-doc-pages");
+      box.innerHTML = data.pages.length
+        ? data.pages.slice(0, 60).map(p => `
+            <div class="p-3 rounded border border-stone-200 bg-[#faf9f6] space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded bg-[#1c1917] text-white font-mono text-[11px]">Page ${p.page_number}</span>
+                  ${p.detected_topics ? `<span class="text-[11px] text-[#bf462b] font-medium">${esc(p.detected_topics)}</span>` : ""}
+                </div>
+                <button type="button" onclick="pageToAdminIntel(${p.page_number}, ${esc(JSON.stringify((p.cleaned_text || "").slice(0, 400)))})" class="px-2 py-0.5 rounded border border-[#bf462b] text-[#bf462b] hover:bg-[#bf462b] hover:text-white text-[11px] transition">转为情报条目 →</button>
+              </div>
+              <pre class="whitespace-pre-wrap font-sans text-stone-700 leading-relaxed max-h-40 overflow-y-auto">${esc(p.cleaned_text)}</pre>
+            </div>`).join("")
+        : `<div class="text-stone-400 text-center py-8">当前筛选条件下无匹配页</div>`;
+    }
+
+    window.deleteAdminDoc = async (docId) => {
+      if (!confirm("确定删除该年报文档及其精洗页面？")) return;
+      await api(`/api/documents/${docId}`, { method: "DELETE" });
+      if (currentAdmDocId === docId) {
+        currentAdmDocId = null;
+        document.getElementById("adm-doc-pages").innerHTML = `<div class="text-stone-400 text-center py-12">已删除文档</div>`;
+        document.getElementById("adm-btn-download-cleaned").classList.add("hidden");
+      }
+      toast("年报文档已删除");
+      loadAdminDocs();
+    };
+
+    window.pageToAdminIntel = (pageNum, excerpt) => {
+      if (!currentAdmDocMeta) return;
+      document.getElementById("adm-in-doc-id").value = currentAdmDocMeta.id;
+      document.getElementById("adm-in-publisher").value = currentAdmDocMeta.publisher_id;
+      syncAdminSegments();
+      document.getElementById("adm-in-page").value = pageNum;
+      document.getElementById("adm-in-source").value = `${currentAdmDocMeta.title} (FY${currentAdmDocMeta.fiscal_year || ""})`;
+      document.getElementById("adm-in-quote").value = excerpt || "";
+      document.getElementById("sec-intel").scrollIntoView({ behavior: "smooth" });
+      document.getElementById("adm-in-title").focus();
+      toast(`已带入第 ${pageNum} 页证据摘录，请补全标题与摘要后发布`);
+    };
+
+    function renderAdminFinancials() {
+      const pubId = document.getElementById("adm-fin-filter-pub")?.value || "";
+      const rows = pubId ? cachedFinancials.filter(f => f.publisher_id === pubId) : cachedFinancials;
+      const tbody = document.getElementById("adm-fin-tbody");
+      tbody.innerHTML = rows.length
+        ? rows.map(f => `
+            <tr class="border-b border-stone-100 hover:bg-[#faf9f6]">
+              <td class="py-2 px-3 font-medium text-[#1c1917]">${esc(f.publisher_name)}</td>
+              <td class="py-2 px-3 font-mono text-stone-500">${esc(f.fiscal_year)}</td>
+              <td class="py-2 px-3 text-stone-700">${esc(f.segment_name)}</td>
+              <td class="py-2 px-3 text-right font-mono font-semibold text-[#1c1917]">${f.revenue_usd_m}</td>
+              <td class="py-2 px-3 text-right font-mono text-stone-500">${f.margin_pct != null ? f.margin_pct + "%" : "-"}</td>
+              <td class="py-2 px-3 text-stone-500 max-w-[180px] truncate">${esc(f.note || "-")}</td>
+              <td class="py-2 px-3 text-right"><button type="button" onclick="deleteAdminFin(${f.id})" class="text-[#9c351e] hover:underline">删除</button></td>
+            </tr>`).join("")
+        : `<tr><td colspan="7" class="py-6 text-center text-stone-400">暂无财报记录</td></tr>`;
+    }
+
+    window.loadAdminFinancials = async () => {
+      cachedFinancials = await api("/api/financials");
+      renderAdminFinancials();
+    };
+
+    window.deleteAdminFin = async (id) => {
+      if (!confirm("确定删除该条分部财报记录？")) return;
+      await api(`/api/financials/${id}`, { method: "DELETE" });
+      toast("财报记录已删除");
+      loadAdminFinancials();
+    };
+
+    window.loadAdminRss = async () => {
+      const sources = await api("/api/rss");
+      const box = document.getElementById("adm-rss-list");
+      box.innerHTML = sources.length
+        ? sources.map(s => `
+            <div class="py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-medium text-[#1c1917]">${esc(s.name)} <span class="text-stone-400 text-[11px]">[${esc(s.default_sector)}]</span></div>
+                <div class="text-[11px] text-stone-500 break-all">${esc(s.url)}</div>
+              </div>
+              <button type="button" onclick="deleteAdminRss(${s.id})" class="px-2 py-1 rounded border border-stone-300 text-[#9c351e] hover:bg-red-50 shrink-0">删除</button>
+            </div>`).join("")
+        : `<div class="py-4 text-center text-stone-400">暂无 RSS 信源</div>`;
+    };
+
+    window.deleteAdminRss = async (id) => {
+      if (!confirm("确定删除该 RSS 信源？")) return;
+      await api(`/api/rss/${id}`, { method: "DELETE" });
+      toast("信源已删除");
+      loadAdminRss();
+    };
 
     function toggleProviderFields() {
       const p = document.getElementById("em-provider").value;
@@ -612,7 +1121,21 @@
     async function loadDashboard() {
       document.getElementById("login-view").classList.add("hidden");
       document.getElementById("dashboard-view").classList.remove("hidden");
-      await Promise.all([loadSystemHealth(), loadUserStats(), loadEmailCfg(), loadUsers(), loadLlmCfg(), loadTranslateCfg(), loadLogs()]);
+      await Promise.all([
+        loadSystemHealth(),
+        loadBackups(),
+        loadAdminPublishers(),
+        loadAdminIntel(),
+        loadAdminDocs(),
+        loadAdminFinancials(),
+        loadAdminRss(),
+        loadUserStats(),
+        loadEmailCfg(),
+        loadUsers(),
+        loadLlmCfg(),
+        loadTranslateCfg(),
+        loadLogs(),
+      ]);
     }
 
     async function loadEmailCfg() {
@@ -809,12 +1332,148 @@
       } catch (err) { toast(err.message, true); }
     });
 
+    document.getElementById("btn-run-backup").addEventListener("click", async () => {
+      const btn = document.getElementById("btn-run-backup");
+      btn.disabled = true;
+      btn.textContent = "备份中...";
+      try {
+        const res = await api("/api/admin/backups/run", { method: "POST" });
+        toast(`备份完成：${res.filename}（${res.size_kb} KB）`);
+        loadBackups();
+      } catch (err) { toast(err.message, true); }
+      finally { btn.disabled = false; btn.textContent = "立即备份数据库"; }
+    });
+
+    document.getElementById("adm-in-publisher").addEventListener("change", syncAdminSegments);
+    document.getElementById("adm-intel-q").addEventListener("input", renderAdminIntel);
+    document.getElementById("adm-fin-filter-pub").addEventListener("change", renderAdminFinancials);
+    document.getElementById("adm-pdf-topic").addEventListener("change", loadAdminDocPages);
+    let admPdfTimer;
+    document.getElementById("adm-pdf-q").addEventListener("input", () => {
+      clearTimeout(admPdfTimer);
+      admPdfTimer = setTimeout(loadAdminDocPages, 250);
+    });
+
+    document.getElementById("adm-form-intel").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const docIdVal = document.getElementById("adm-in-doc-id").value;
+        const pageVal = document.getElementById("adm-in-page").value;
+        await api("/api/intelligence", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            publisher_id: document.getElementById("adm-in-publisher").value,
+            segment_id: document.getElementById("adm-in-segment").value,
+            category: document.getElementById("adm-in-category").value,
+            event_date: document.getElementById("adm-in-date").value,
+            title: document.getElementById("adm-in-title").value,
+            summary: document.getElementById("adm-in-summary").value,
+            evidence_quote: document.getElementById("adm-in-quote").value,
+            source_title: document.getElementById("adm-in-source").value,
+            source_url: document.getElementById("adm-in-url").value,
+            tags: document.getElementById("adm-in-tags").value,
+            source_type: docIdVal ? "ANNUAL_REPORT" : "MANUAL",
+            document_id: docIdVal ? Number(docIdVal) : null,
+            page_number: pageVal ? Number(pageVal) : null,
+            verified: 1,
+          }),
+        });
+        document.getElementById("adm-form-intel").reset();
+        document.getElementById("adm-in-doc-id").value = "";
+        document.getElementById("adm-in-date").value = new Date().toISOString().slice(0, 10);
+        toast("情报条目已发布入库");
+        loadAdminIntel();
+      } catch (err) { toast(err.message, true); }
+    });
+
+    document.getElementById("adm-pdf-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("adm-btn-pdf-upload");
+      btn.disabled = true;
+      btn.textContent = "精洗解析中...";
+      try {
+        const fd = new FormData();
+        fd.append("publisher_id", document.getElementById("adm-pdf-publisher").value);
+        fd.append("title", document.getElementById("adm-pdf-title").value);
+        fd.append("fiscal_year", document.getElementById("adm-pdf-year").value);
+        fd.append("file", document.getElementById("adm-pdf-file").files[0]);
+        const res = await api("/api/documents/upload", { method: "POST", body: fd });
+        toast(`解析完成：共 ${res.page_count} 页，识别 ${res.high_value_pages} 个高价值页`);
+        document.getElementById("adm-pdf-form").reset();
+        await openAdminDoc(res.id);
+      } catch (err) { toast("上传失败：" + err.message, true); }
+      finally { btn.disabled = false; btn.textContent = "上传并精洗解析"; }
+    });
+
+    document.getElementById("adm-form-fin").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const mv = document.getElementById("adm-fin-margin").value;
+        await api("/api/financials", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            publisher_id: document.getElementById("adm-fin-pub").value,
+            fiscal_year: document.getElementById("adm-fin-year").value,
+            segment_name: document.getElementById("adm-fin-seg").value,
+            revenue_usd_m: Number(document.getElementById("adm-fin-rev").value),
+            margin_pct: mv ? Number(mv) : null,
+            is_estimate: 0,
+            note: document.getElementById("adm-fin-note").value,
+          }),
+        });
+        document.getElementById("adm-form-fin").reset();
+        document.getElementById("adm-fin-year").value = "FY2025";
+        toast("年报分部营收已保存");
+        loadAdminFinancials();
+      } catch (err) { toast(err.message, true); }
+    });
+
+    document.getElementById("adm-form-seg").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/segments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            publisher_id: document.getElementById("adm-seg-pub").value,
+            raw_name: document.getElementById("adm-seg-raw").value,
+            standard_category: document.getElementById("adm-seg-std").value,
+            core_products: document.getElementById("adm-seg-products").value,
+            strategic_focus: document.getElementById("adm-seg-focus").value,
+          }),
+        });
+        document.getElementById("adm-form-seg").reset();
+        toast("新业务板块已保存");
+        loadAdminPublishers();
+      } catch (err) { toast(err.message, true); }
+    });
+
+    document.getElementById("adm-rss-add-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/rss", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("adm-rss-name").value,
+            url: document.getElementById("adm-rss-url").value,
+          }),
+        });
+        document.getElementById("adm-rss-add-form").reset();
+        toast("已添加新 RSS 信源");
+        loadAdminRss();
+      } catch (err) { toast(err.message, true); }
+    });
+
     document.getElementById("btn-admin-fetch").addEventListener("click", async () => {
       toast("正在触发全量抓取...");
       try {
         const r = await api("/api/rss/fetch", { method: "POST" });
         toast(r.message);
         loadLogs();
+        loadAdminIntel();
       } catch (err) { toast(err.message, true); }
     });
 

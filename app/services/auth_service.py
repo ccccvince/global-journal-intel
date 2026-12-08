@@ -11,7 +11,8 @@ from ..database import get_db
 
 
 def _get_secret_key() -> str:
-    env_secret = os.getenv("SESSION_SECRET", "").strip() or os.getenv("APP_PASSWORD", "").strip()
+    """Return independent HMAC signing key (never reuse APP_PASSWORD)."""
+    env_secret = os.getenv("SESSION_SECRET", "").strip()
     if env_secret:
         return env_secret
     with get_db() as conn:
@@ -71,7 +72,7 @@ def verify_admin_password(input_password: str) -> bool:
         with get_db() as conn:
             row = conn.execute("SELECT value FROM app_settings WHERE key = 'admin_password'").fetchone()
             configured = (row["value"] if row else "").strip()
-    # Local fallback if neither APP_PASSWORD nor DB admin_password is set
+    # Never allow a hardcoded default admin password in production!
     if not configured:
-        configured = "admin123"
+        return False
     return hmac.compare_digest(input_password.strip(), configured)
