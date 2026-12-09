@@ -310,6 +310,7 @@ def _upsert_work(conn, item: Dict[str, Any], journal: Dict[str, Any], raw_path: 
             "title": title,
             "abstract": abstract,
             "type": item.get("type") or "article",
+            "journal_name": journal_name,
         },
         journal["layer"],
     )
@@ -681,13 +682,14 @@ def persist_prisma(snapshot_id: Optional[int] = None) -> List[Dict[str, Any]]:
 
 
 def reclassify_all_works() -> Dict[str, Any]:
-    """Re-run rule classification, topics, theories, and study countries on all stored works."""
+    """Re-run rule classification, 9 domains, topics, theories, and study countries on all stored works."""
     from .analytics import clear_analysis_cache
 
     with get_frontier_db() as conn:
         rows = conn.execute(
             """
-            SELECT w.id, w.title, w.abstract, w.type, COALESCE(j.layer, 'core_seed') AS layer
+            SELECT w.id, w.title, w.abstract, w.type, COALESCE(w.journal_name, j.name, '') AS journal_name,
+                   COALESCE(j.layer, 'core_seed') AS layer
             FROM frontier_works w
             LEFT JOIN frontier_journals j ON j.id = w.journal_id
             """
@@ -696,7 +698,12 @@ def reclassify_all_works() -> Dict[str, Any]:
             persist_work_classification(
                 conn,
                 int(r["id"]),
-                {"title": r["title"], "abstract": r["abstract"], "type": r["type"]},
+                {
+                    "title": r["title"],
+                    "abstract": r["abstract"],
+                    "type": r["type"],
+                    "journal_name": r["journal_name"],
+                },
                 r["layer"],
             )
     clear_analysis_cache()

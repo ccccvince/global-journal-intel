@@ -41,7 +41,10 @@
     });
     const orientation = $("frontier-orientation")?.value || "";
     if (orientation) p.set("orientation", orientation);
+    const domain = $("frontier-domain")?.value || "";
+    if (domain) p.set("domain_code", domain);
     if ($("frontier-exclude-pub")?.checked) p.set("exclude_publications", "true");
+    if ($("frontier-exclude-bh")?.checked) p.set("exclude_book_history", "true");
     Object.entries(extra).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
     });
@@ -158,6 +161,26 @@
         </div>`;
       })
       .join("");
+
+    // 9 Core Publishing Studies Domains
+    const domRows = data.domains || [];
+    const maxDom = Math.max(1, ...domRows.map((d) => d.works || 0));
+    const domBox = $("frontier-domains");
+    if (domBox) {
+      domBox.innerHTML = domRows
+        .map((d) => {
+          const w = Math.max(3, ((d.works || 0) / maxDom) * 100);
+          return `<button type="button" class="text-left rounded border border-[#e5e2dc] hover:border-[#bf462b] bg-[#faf9f6] p-3 transition group" data-drill-domain="${esc(d.code)}" data-drill-title="出版学核心领域：${esc(d.name)}">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="font-semibold text-[#1c1917] group-hover:text-[#bf462b]">${esc(d.code)} ${esc(d.name)}</span>
+              <span class="font-mono text-[#bf462b] font-semibold">${fmt(d.works)} <span class="text-[10px] text-stone-400 font-normal">(${pct(d.share)})</span></span>
+            </div>
+            <div class="h-1.5 rounded bg-stone-200 overflow-hidden mt-2"><div class="h-full bg-[#bf462b]" style="width:${w}%"></div></div>
+            <div class="text-[10px] text-stone-400 mt-1.5 line-clamp-1">${esc(d.desc || "")}</div>
+          </button>`;
+        })
+        .join("");
+    }
 
     // Orientations (clickable)
     const oriRows = data.orientations || [];
@@ -922,6 +945,9 @@
     window.cacheFrontierPaper?.(paperPayload(w));
 
     const oid = w.openalex_id;
+    const domainHtml = (w.domains || [])
+      .map((d) => `<span class="px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[11px] font-medium">${esc(d.domain_code)} ${esc(d.domain_name)}</span>`)
+      .join(" ");
     const topicHtml = (w.topics || [])
       .map((t) => `<span class="px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[11px]">${esc(t.topic_name)}</span>`)
       .join(" ");
@@ -974,6 +1000,7 @@
           <div class="text-[11px] text-stone-500 mt-1">有效口径：<b>${esc(w.effective_scope || "")}</b> · 规则建议：${esc(w.rule_suggested_scope || "")} · 人工覆写：${esc(w.human_final_scope || "无")}</div>
           <div class="text-[11px] text-stone-400 mt-1">A 命中：${esc(ruleA.slice(0, 6).join(", ") || "—")} ｜ B 命中：${esc(ruleB.slice(0, 6).join(", ") || "—")} ｜ C 命中：${esc(ruleC.slice(0, 4).join(", ") || "—")}</div>
         </div>
+        <div><div class="font-semibold text-stone-700 mb-1">出版学 9 大核心领域</div><div class="flex flex-wrap gap-1">${domainHtml || '<span class="text-stone-400">未归入显式领域词</span>'}</div></div>
         <div><div class="font-semibold text-stone-700 mb-1">出版学主题</div><div class="flex flex-wrap gap-1">${topicHtml || '<span class="text-stone-400">未命中</span>'}</div></div>
         <div><div class="font-semibold text-stone-700 mb-1">理论与分析框架</div><div class="flex flex-wrap gap-1">${theoryHtml || '<span class="text-stone-400">未显式命中</span>'}</div></div>
         <div><div class="font-semibold text-stone-700 mb-1">识别到的研究对象国/区域</div><div class="flex flex-wrap gap-1">${studyHtml || '<span class="text-stone-400">未在标题/摘要显式点名具体国别</span>'}</div></div>
@@ -1075,6 +1102,11 @@
         openWorksList(topEl.dataset.drillTitle || "主题文献", params({ topic_code: topEl.dataset.drillTopic, per_page: 100 }).toString());
         return;
       }
+      const domEl = e.target.closest("[data-drill-domain]");
+      if (domEl) {
+        openWorksList(domEl.dataset.drillTitle || "核心领域文献", params({ domain_code: domEl.dataset.drillDomain, per_page: 100 }).toString());
+        return;
+      }
       const thEl = e.target.closest("[data-drill-theory]");
       if (thEl) {
         openWorksList(thEl.dataset.drillTitle || "理论框架文献", params({ theory_code: thEl.dataset.drillTheory, per_page: 100 }).toString());
@@ -1121,6 +1153,8 @@
       bindDelegatedClicks();
       $("frontier-apply")?.addEventListener("click", () => switchView(state.view));
       $("frontier-exclude-pub")?.addEventListener("change", () => switchView(state.view));
+      $("frontier-exclude-bh")?.addEventListener("change", () => switchView(state.view));
+      $("frontier-domain")?.addEventListener("change", () => switchView(state.view));
       document.querySelectorAll(".frontier-year-preset").forEach((btn) => {
         btn.addEventListener("click", () => {
           const [fy, ty] = (btn.dataset.yearPreset || "2016-2026").split("-");

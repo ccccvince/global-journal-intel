@@ -184,10 +184,12 @@ def frontier_overview(
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
     orientation: str = Query(""),
+    domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation)
-    return get_overview(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications)
+    return get_overview(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code)
 
 
 @router.get("/journals")
@@ -196,10 +198,12 @@ def frontier_journals(
     from_year: int = Query(2016, ge=1980, le=2100),
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
+    domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    return {"items": get_journal_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications)}
+    return {"items": get_journal_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code)}
 
 
 @router.get("/topics")
@@ -208,10 +212,12 @@ def frontier_topics(
     from_year: int = Query(2016, ge=1980, le=2100),
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
+    domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    return {"items": get_topic_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications)}
+    return {"items": get_topic_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code)}
 
 
 @router.get("/countries")
@@ -221,10 +227,12 @@ def frontier_countries(
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
     orientation: str = Query(""),
+    domain_code: str = Query(""),
     perspective: str = Query("producer", pattern="^(producer|subject)$"),
     counting: str = Query("full", pattern="^(full|fractional)$"),
     geography_scheme: str = Query("china_separate"),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation, geography_scheme)
     return get_country_analytics(
@@ -237,6 +245,8 @@ def frontier_countries(
         counting=counting,
         geography_scheme=geography_scheme,
         exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
     )
 
 
@@ -246,14 +256,16 @@ def frontier_authors(
     from_year: int = Query(2016, ge=1980, le=2100),
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
+    domain_code: str = Query(""),
     sort_by: str = Query("prolific", pattern="^(prolific|local_impact|bridging)$"),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
     limit: int = Query(50, ge=1, le=200),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
     return {
         "items": get_author_stats(
-            scope_mode, from_year, to_year, _parse_types(types), sort_by, exclude_publications, limit
+            scope_mode, from_year, to_year, _parse_types(types), sort_by, exclude_publications, exclude_book_history, domain_code, limit
         )
     }
 
@@ -280,11 +292,13 @@ def frontier_highly_cited(
     from_year: int = Query(2016, ge=1980, le=2100),
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
+    domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
     limit: int = Query(50, ge=1, le=200),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    return get_highly_cited(metric, scope_mode, from_year, to_year, _parse_types(types), exclude_publications, limit)
+    return get_highly_cited(metric, scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code, limit)
 
 
 @router.get("/knowledge-flow")
@@ -294,10 +308,12 @@ def frontier_knowledge_flow(
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
     orientation: str = Query(""),
+    domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation)
-    return get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications)
+    return get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code)
 
 
 @router.get("/north-south")
@@ -307,8 +323,10 @@ def frontier_north_south(
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
     orientation: str = Query(""),
+    domain_code: str = Query(""),
     geography_scheme: str = Query("china_separate"),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation, geography_scheme)
     return get_north_south_comparison(
@@ -319,6 +337,8 @@ def frontier_north_south(
         orientation=orientation,
         geography_scheme=geography_scheme,
         exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
     )
 
 
@@ -334,11 +354,13 @@ def frontier_works(
     source_id: str = Query(""),
     topic_code: str = Query(""),
     theory_code: str = Query(""),
+    domain_code: str = Query(""),
     author_id: Optional[int] = Query(None, ge=1),
     analytical_group: str = Query(""),
     geography_scheme: str = Query("china_separate"),
     m49_region: str = Query(""),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
     q: str = Query(""),
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=1, le=100),
@@ -355,11 +377,13 @@ def frontier_works(
         source_id=source_id,
         topic_code=topic_code,
         theory_code=theory_code,
+        domain_code=domain_code,
         author_id=author_id,
         analytical_group=analytical_group,
         geography_scheme=geography_scheme,
         m49_region=m49_region,
         exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
         q=q,
         page=page,
         per_page=per_page,
@@ -390,13 +414,16 @@ def export_works_csv(
     source_id: str = Query(""),
     topic_code: str = Query(""),
     theory_code: str = Query(""),
+    domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
     q: str = Query(""),
     limit: int = Query(10000, ge=1, le=25000),
 ) -> Response:
     _validate_slice(scope_mode, from_year, to_year, orientation)
     where, params = _filters(
-        scope_mode, from_year, to_year, _parse_types(types), orientation, country, study_country, source_id, exclude_publications
+        scope_mode, from_year, to_year, _parse_types(types), orientation, country, study_country, source_id,
+        exclude_publications=exclude_publications, exclude_book_history=exclude_book_history, domain_code=domain_code,
     )
     if topic_code:
         where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"
@@ -422,6 +449,8 @@ def export_works_csv(
                     FROM frontier_work_authors wa WHERE wa.work_id = w.id) AS author_countries,
                    (SELECT GROUP_CONCAT(DISTINCT sc.country_code)
                     FROM frontier_work_study_countries sc WHERE sc.work_id = w.id) AS study_countries,
+                   (SELECT GROUP_CONCAT(DISTINCT d.domain_name)
+                    FROM frontier_work_domains d WHERE d.work_id = w.id) AS domains,
                    (SELECT GROUP_CONCAT(DISTINCT t.topic_name)
                     FROM frontier_work_topics t WHERE t.work_id = w.id) AS topics,
                    (SELECT GROUP_CONCAT(DISTINCT th.theory_name)
@@ -467,12 +496,15 @@ def export_bibtex(
     source_id: str = Query(""),
     topic_code: str = Query(""),
     theory_code: str = Query(""),
+    domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
     limit: int = Query(200, ge=1, le=1000),
 ) -> Response:
     _validate_slice(scope_mode, from_year, to_year, orientation)
     where, params = _filters(
-        scope_mode, from_year, to_year, _parse_types(types), orientation, country, study_country, source_id, exclude_publications
+        scope_mode, from_year, to_year, _parse_types(types), orientation, country, study_country, source_id,
+        exclude_publications=exclude_publications, exclude_book_history=exclude_book_history, domain_code=domain_code,
     )
     if topic_code:
         where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"

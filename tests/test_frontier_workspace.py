@@ -40,7 +40,7 @@ def run_all_tests() -> None:
         assert _annualized_growth(4, 2, 6, 3) == 0.0
         assert _annualized_growth(8, 2, 6, 3) == 1.0
 
-        # 3. Verify Bug #9 fix: tightened A×B−C & word-boundary topic matching
+        # 3. Verify v0.4.0 disciplinary boundary gates & no-abstract L2 recovery
         sci_false_pos = classify_work(
             {
                 "title": "Citation distribution of physics journals in 2024",
@@ -50,6 +50,34 @@ def run_all_tests() -> None:
             "adjacent_filtered",
         )
         assert sci_false_pos["rule_suggested_scope"] == "likely_excluded", sci_false_pos
+
+        placeholder = classify_work({"title": "Title Pending 11239", "abstract": "", "type": "article"}, "core_seed")
+        assert placeholder["rule_suggested_scope"] == "likely_excluded", placeholder
+
+        lib_only = classify_work(
+            {"title": "The pivotal relationship between librarians and postgraduate researchers: a case study", "abstract": "", "type": "article"},
+            "adjacent_filtered",
+        )
+        assert lib_only["rule_suggested_scope"] == "likely_excluded", lib_only
+
+        grant_pr = classify_work(
+            {"title": "Individual perception of bias in grant peer review", "abstract": "", "type": "article"},
+            "adjacent_filtered",
+        )
+        assert grant_pr["rule_suggested_scope"] == "likely_excluded", grant_pr
+
+        # Recovered L2 publishing practice papers even WITHOUT abstracts!
+        ese_pr = classify_work(
+            {"title": "Structured peer review: implementation and checklist development", "abstract": "", "type": "article"},
+            "adjacent_filtered",
+        )
+        assert ese_pr["rule_suggested_scope"] == "core_candidate", ese_pr
+
+        jlsc_edu = classify_work(
+            {"title": "Diversifying the Publishing Academy: Increasing Access to Scholarly Publishing Education", "abstract": "", "type": "article"},
+            "adjacent_filtered",
+        )
+        assert jlsc_edu["rule_suggested_scope"] == "core_candidate", jlsc_edu
 
         topics_noise = classify_topics({"title": "Capacity building and spreading knowledge", "abstract": "Doing well without publishing terms"})
         topic_codes = {t[0] for t in topics_noise}
@@ -261,9 +289,14 @@ def run_all_tests() -> None:
             # Authenticate client as authorized owner vinceyuan@gmail.com for workspace assertions
             client.cookies.set("gji_user_token", owner_cookie["gji_user_token"])
 
-            # Overview: Bug #4 (Book History disabled -> W7 excluded) & Bug #7 (US distinct works = 1, not 3!)
+            # Overview: Book History enabled by default (W1,W2,W3,W4,W7=5), and exclude_book_history=true -> 4!
             ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
-            assert ov["totals"]["works"] == 4, ov["totals"]  # W1, W2, W3, W4 (W5 excluded, W6 borderline, W7 disabled)
+            assert ov["totals"]["works"] == 5, ov["totals"]
+            assert len(ov["domains"]) == 9, ov["domains"]
+            ov_nobh = client.get("/api/frontier/overview?scope_mode=filtered&exclude_book_history=true").json()
+            assert ov_nobh["totals"]["works"] == 4, ov_nobh["totals"]
+            ov_d06 = client.get("/api/frontier/overview?scope_mode=filtered&domain_code=D06").json()
+            assert ov_d06["totals"]["works"] >= 1, ov_d06["totals"]
             us_entry = next((c for c in ov["countries"] if c["country"] == "US"), None)
             assert us_entry is not None and us_entry["works"] == 1, ov["countries"]
 

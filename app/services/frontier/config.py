@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
-WORKSPACE_VERSION = "0.3.0"
-BOUNDARY_RULES_VERSION = "0.3.0"
-QUERY_PACK_VERSION = "0.3.0"
+WORKSPACE_VERSION = "0.4.0"
+BOUNDARY_RULES_VERSION = "0.4.0"
+QUERY_PACK_VERSION = "0.4.0"
 
 # OpenAlex source IDs and ISSNs verified against OpenAlex API.
 JOURNALS: List[Dict[str, Any]] = [
@@ -42,9 +42,9 @@ JOURNALS: List[Dict[str, Any]] = [
         "issn": "2048-7754",
         "name": "Insights: The UKSG Journal",
         "name_zh": "UKSG 学术信息洞察",
-        "layer": "core_seed",
+        "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "图书馆、学术交流与出版治理",
+        "note": "出版商与图书馆双边刊，经非图书馆学门控严筛出版实践文",
     },
     {
         "openalex_source_id": "S105231406",
@@ -60,9 +60,9 @@ JOURNALS: List[Dict[str, Any]] = [
         "issn": "2304-6775",
         "name": "Publications",
         "name_zh": "出版学开放期刊",
-        "layer": "core_seed",
+        "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "开启但加强单学科计量综述排除",
+        "note": "跨界开放刊，严筛排除纯文献计量综述与图书馆编目服务",
     },
     {
         "openalex_source_id": "S4210214616",
@@ -79,8 +79,8 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Book History",
         "name_zh": "书籍史",
         "layer": "core_seed",
-        "enabled": 0,
-        "note": "当代前沿默认关闭，可在后台开启",
+        "enabled": 1,
+        "note": "出版史与出版文化核心刊（前台可一键排除看纯当代前沿）",
     },
     {
         "openalex_source_id": "S148561398",
@@ -342,13 +342,13 @@ RULE_C_PATTERNS = [
 # 28 explainable publishing-studies topics (ASCII tokens are compiled with word boundaries in scope.py).
 TOPICS: List[Tuple[str, str, List[str]]] = [
     ("T01", "学术出版与学术交流", ["academic publishing", "scholarly communication", "scholarly publishing", "学术出版", "学术交流"]),
-    ("T02", "期刊运营与编辑实践", ["journal management", "editorial practice", "editorial board", "journal editor", "managing editor", "期刊管理", "编辑实践", "办刊"]),
-    ("T03", "同行评审与审稿治理", ["peer review", "open peer review", "peer reviewer", "refereeing", "同行评审", "审稿"]),
+    ("T02", "期刊运营与编辑实践", ["journal management", "editorial practice", "editorial board", "journal editor", "managing editor", "copyediting", "proofreading", "editorial office", "期刊管理", "编辑实践", "办刊", "编校"]),
+    ("T03", "同行评审与审稿治理", ["peer review", "open peer review", "peer reviewer", "refereeing", "reviewer recognition", "同行评审", "审稿"]),
     ("T04", "开放获取与转换协议", ["open access", "diamond open access", "transformative agreement", "subscribe to open", "plan s", "开放获取", "转换协议"]),
     ("T05", "APC、BPC 与出版经济", ["apc", "apcs", "bpc", "article processing charge", "book processing charge", "publishing economics", "subscription pricing", "出版经济", "论文处理费"]),
     ("T06", "大学出版社与专著出版", ["university press", "monograph", "scholarly book", "open monograph", "大学出版社", "专著出版"]),
-    ("T07", "图书市场、发行与营销", ["book market", "book distribution", "bookseller", "bookstore", "book marketing", "booktok", "图书市场", "图书发行", "图书营销"]),
-    ("T08", "有声书、数字出版与平台", ["audiobook", "e-book", "ebook", "digital publishing", "publishing platform", "electronic publishing", "有声书", "数字出版", "电子书", "出版平台"]),
+    ("T07", "图书市场、发行与营销", ["book market", "book distribution", "bookseller", "bookstore", "book marketing", "booktok", "book trade", "图书市场", "图书发行", "图书营销"]),
+    ("T08", "制作技术、电子书与数字平台", ["audiobook", "e-book", "ebook", "digital publishing", "publishing platform", "electronic publishing", "typesetting", "jats", "epub", "print-on-demand", "book design", "有声书", "数字出版", "电子书", "出版平台", "数字排版"]),
     ("T09", "AI 与出版工作流", ["artificial intelligence", "generative ai", "large language model", "chatgpt", "llm", "machine learning", "人工智能", "生成式", "大模型"]),
     ("T10", "AI 版权、授权与披露", ["ai licensing", "ai disclosure", "text and data mining", "training data", "ai policy", "ai guidelines", "人工智能版权", "语料授权", "AI披露"]),
     ("T11", "学术诚信、撤稿与论文工厂", ["research integrity", "publication ethics", "retraction", "paper mill", "predatory journal", "predatory publishing", "plagiarism", "学术诚信", "撤稿", "论文工厂", "掠夺性期刊"]),
@@ -364,12 +364,121 @@ TOPICS: List[Tuple[str, str, List[str]]] = [
     ("T21", "教育出版与教材治理", ["educational publishing", "textbook", "open educational resources", "oer", "教育出版", "教材"]),
     ("T22", "阅读、读者与图书文化", ["reading culture", "book culture", "readership", "book club", "literary market", "reading habits", "阅读文化", "读者", "图书文化"]),
     ("T23", "出版史与书籍史", ["book history", "publishing history", "print culture", "history of the book", "printing press", "出版史", "书籍史", "印刷文化"]),
-    ("T24", "编辑劳动与出版职业", ["editorial labor", "editorial labour", "publishing labor", "freelance editor", "publishing workforce", "diversity in publishing", "编辑劳动", "出版职业"]),
+    ("T24", "编辑劳动、出版教育与职业", ["editorial labor", "editorial labour", "publishing labor", "freelance editor", "publishing workforce", "diversity in publishing", "publishing education", "editorial training", "editor training", "编辑劳动", "出版职业", "出版教育", "编辑培训"]),
     ("T25", "图书馆、馆藏与学术交流", ["academic library", "research library", "collection management", "library publishing", "consortium", "图书馆出版", "馆藏", "联盟采购"]),
     ("T26", "预印本、仓储与开放基础设施", ["preprint", "institutional repository", "open infrastructure", "open science", "arxiv", "biorxiv", "预印本", "机构知识库", "开放基础设施"]),
     ("T27", "跨国出版与知识流动", ["international publishing", "transnational publishing", "knowledge flow", "internationalization", "global circulation", "国际出版", "知识流动", "国际化"]),
     ("T28", "出版学研究方法与元研究", ["publishing studies", "meta-research", "research methods", "systematic review", "scoping review", "出版学", "元研究", "研究方法"]),
 ]
+
+# 9 Core Publishing Studies Domains (aligned with canonical disciplinary definition).
+PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
+    (
+        "D01",
+        "出版基础理论",
+        "概念、功能、要素、发展规律及出版与社会政治经济文化技术关系",
+        [
+            "publishing theory", "publishing studies", "scholarly communication", "publishing ecosystem",
+            "publishing system", "bibliodiversity", "knowledge sovereignty", "knowledge commons",
+            "political economy of publishing", "gatekeeping", "communications circuit", "field theory",
+            "epistemic injustice", "publishing industry", "出版基础理论", "出版规律", "出版生态", "知识传播",
+        ],
+    ),
+    (
+        "D02",
+        "编辑与内容生产",
+        "选题策划、组稿、审读与同行评审、编辑加工、校对、装帧设计",
+        [
+            "peer review", "open peer review", "reviewer", "editorial board", "editorial practice",
+            "editorial office", "editorial workflow", "journal editor", "managing editor", "copyediting",
+            "proofreading", "manuscript", "commissioning", "acquisition editor", "book design",
+            "cover design", "editing", "审稿", "同行评审", "选题", "组稿", "编校", "校对", "装帧",
+        ],
+    ),
+    (
+        "D03",
+        "出版物制作与复制",
+        "印刷、装订、复制技术、数字排版、XML/JATS、按需出版、电子书与有声书制作",
+        [
+            "typesetting", "printing", "printing press", "print-on-demand", "print on demand", "binding",
+            "typography", "jats", "xml", "epub", "production workflow", "ebook production",
+            "audiobook production", "crossref", "crossmark", "metadata", "doi", "排版", "印刷", "装订", "按需出版",
+        ],
+    ),
+    (
+        "D04",
+        "发行与市场营销",
+        "流通渠道、书店与电商发行、读者需求、市场调查、营销策略、品牌与公关",
+        [
+            "bookseller", "bookstore", "book market", "book marketing", "book distribution",
+            "distribution channel", "book trade", "booktok", "readership", "reading culture",
+            "book culture", "book club", "discoverability", "retail", "book export", "sales",
+            "subscription pricing", "market survey", "发行", "书店", "图书市场", "营销", "读者需求",
+        ],
+    ),
+    (
+        "D05",
+        "出版经营与管理",
+        "出版社组织、战略、成本核算、质量管理、版权贸易、集团化经营、产业政策与期刊管理",
+        [
+            "university press", "academic publisher", "publishing house", "publishing group",
+            "business model", "transformative agreement", "read-and-publish", "subscribe to open",
+            "apc", "bpc", "article processing charge", "book processing charge", "oligopoly",
+            "market concentration", "merger", "journal management", "journal strategy", "publishing policy",
+            "public funding", "copyright trade", "translation rights", "sustainability",
+            "出版经营", "出版管理", "版权贸易", "商业模式", "转换协议", "集团化", "产业政策",
+        ],
+    ),
+    (
+        "D06",
+        "出版史与出版文化",
+        "书籍史、出版机构史、编辑家与出版家、阅读史及出版在文明发展中的作用",
+        [
+            "book history", "publishing history", "print culture", "history of the book",
+            "history of publishing", "history of reading", "literary agent", "early modern",
+            "nineteenth century", "eighteenth century", "twentieth century", "historical press",
+            "manuscript culture", "periodical history", "出版史", "书籍史", "阅读史", "印刷文化",
+        ],
+    ),
+    (
+        "D07",
+        "出版法规与伦理",
+        "著作权法、出版管理条例、内容规范、合同制度、版权保护、出版职业道德与撤稿治理",
+        [
+            "copyright", "licensing", "creative commons", "rights retention", "fair use",
+            "publishing regulation", "censorship", "freedom to publish", "contract",
+            "publication ethics", "research integrity", "retraction", "paper mill", "plagiarism",
+            "predatory journal", "predatory publishing", "ai disclosure", "ai policy", "cope",
+            "著作权", "版权", "出版法规", "出版伦理", "撤稿", "论文工厂", "掠夺性期刊",
+        ],
+    ),
+    (
+        "D08",
+        "数字出版与融合出版",
+        "电子书、数据库、网络文学、有声出版、数字阅读平台、AI 辅助出版与媒体融合",
+        [
+            "digital publishing", "electronic publishing", "e-book", "ebook", "audiobook",
+            "web fiction", "online fiction", "publishing platform", "digital reading",
+            "open access", "diamond open access", "preprint", "generative ai", "large language model",
+            "artificial intelligence", "chatgpt", "platformization", "media convergence",
+            "数字出版", "融合出版", "电子书", "有声书", "网络文学", "开放获取", "人工智能",
+        ],
+    ),
+    (
+        "D09",
+        "出版教育与人才培养",
+        "编辑出版专业教育、职业能力、继续教育、编辑劳动与行业人才发展",
+        [
+            "publishing education", "publishing program", "editorial training", "editor training",
+            "reviewer training", "publishing workforce", "editorial labor", "editorial labour",
+            "publishing labor", "freelance editor", "career in publishing", "publishing professionals",
+            "publishing academy", "curriculum", "professional development",
+            "出版教育", "人才培养", "编辑培训", "出版职业", "编辑劳动",
+        ],
+    ),
+]
+
+PUBLISHING_DOMAIN_LABELS: Dict[str, str] = {code: name for code, name, _, _ in PUBLISHING_DOMAINS}
 
 # 24 core theoretical frameworks tracked in Module 6 (Knowledge Flow).
 # Tuple: (code, name_zh, name_en, source_discipline, patterns)

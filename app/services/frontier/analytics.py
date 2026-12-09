@@ -11,6 +11,8 @@ from .config import (
     DOCUMENT_TYPES,
     GEOGRAPHY_SCHEMES,
     PUBLISHER_GROUP_LABELS,
+    PUBLISHING_DOMAINS,
+    PUBLISHING_DOMAIN_LABELS,
     RESEARCH_ORIENTATIONS,
     SCOPE_MODES,
     TOPICS,
@@ -83,6 +85,8 @@ def _filters(
     study_country: str = "",
     source_id: str = "",
     exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
     include_disabled: bool = False,
 ) -> Tuple[str, List[Any]]:
     clauses = ["w.publication_year BETWEEN ? AND ?"]
@@ -93,6 +97,8 @@ def _filters(
 
     if exclude_publications:
         clauses.append("w.source_id != 'S2738007992'")
+    if exclude_book_history:
+        clauses.append("w.source_id != 'S149807985'")
 
     if document_types is None:
         document_types = ["article", "review"]
@@ -115,6 +121,11 @@ def _filters(
             "EXISTS (SELECT 1 FROM frontier_research_orientations o WHERE o.work_id = w.id AND o.orientation = ?)"
         )
         params.append(orientation)
+    if domain_code:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM frontier_work_domains d WHERE d.work_id = w.id AND d.domain_code = ?)"
+        )
+        params.append(domain_code.upper())
     if country:
         clauses.append(
             """
@@ -176,6 +187,7 @@ def get_meta() -> Dict[str, Any]:
         "scope_modes": SCOPE_MODES,
         "document_types": DOCUMENT_TYPES,
         "research_orientations": RESEARCH_ORIENTATIONS,
+        "publishing_domains": PUBLISHING_DOMAIN_LABELS,
         "geography_schemes": GEOGRAPHY_SCHEMES,
         "analytical_groups": ANALYTICAL_GROUPS,
         "m49_regions": M49_REGION_LABELS,
@@ -197,12 +209,23 @@ def get_overview(
     document_types: Optional[Sequence[str]] = None,
     orientation: str = "",
     exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
 ) -> Dict[str, Any]:
-    key = f"overview|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}"
+    key = f"overview|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}"
     cached = _cache_get(key)
     if cached:
         return cached
-    where, params = _filters(scope_mode, from_year, to_year, document_types, orientation, exclude_publications=exclude_publications)
+    where, params = _filters(
+        scope_mode,
+        from_year,
+        to_year,
+        document_types,
+        orientation,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+    )
     with get_frontier_db() as conn:
         totals = conn.execute(
             f"""
@@ -253,6 +276,16 @@ def get_overview(
             JOIN frontier_research_orientations o ON o.work_id = w.id AND o.is_primary = 1
             WHERE {where}
             GROUP BY o.orientation ORDER BY works DESC
+            """,
+            params,
+        ).fetchall()
+        domain_rows = conn.execute(
+            f"""
+            SELECT d.domain_code, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_work_domains d ON d.work_id = w.id
+            WHERE {where}
+            GROUP BY d.domain_code
             """,
             params,
         ).fetchall()
@@ -316,10 +349,24 @@ def get_overview(
             }
         )
 
+    domain_map = {r["domain_code"]: int(r["works"]) for r in domain_rows}
+    total_w = totals_dict["works"] or 1
+    domains_out = [
+        {
+            "code": code,
+            "name": name,
+            "desc": desc,
+            "works": domain_map.get(code, 0),
+            "share": round(domain_map.get(code, 0) / total_w, 4) if totals_dict["works"] else 0.0,
+        }
+        for code, name, desc, _ in PUBLISHING_DOMAINS
+    ]
+
     payload = {
         "totals": totals_dict,
         "annual": [dict(r) for r in annual],
         "orientations": [dict(r) for r in orientations],
+        "domains": domains_out,
         "countries": countries,
         "languages": [dict(r) for r in languages],
         "prisma": prisma,
@@ -344,8 +391,15 @@ def get_journal_stats(
     to_year: int = 2026,
     document_types: Optional[Sequence[str]] = None,
     exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
 ) -> List[Dict[str, Any]]:
-    where, params = _filters(scope_mode, from_year, to_year, document_types, exclude_publications=exclude_publications)
+    where, params = _filters(
+        scope_mode, from_year, to_year, document_types,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+    )
     recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
     with get_frontier_db() as conn:
         rows = conn.execute(
@@ -365,7 +419,11 @@ def get_journal_stats(
             [recent_start, base_start, recent_start - 1] + params,
         ).fetchall()
         # Denominator matched to same time window & document types
-        raw_where, raw_params = _filters("reference", from_year, to_year, document_types, exclude_publications=exclude_publications)
+        raw_where, raw_params = _filters(
+            "reference", from_year, to_year, document_types,
+            exclude_publications=exclude_publications,
+            exclude_book_history=exclude_book_history,
+        )
         raw = conn.execute(
             f"""
             SELECT j.id, COUNT(w.id) AS raw_works
@@ -396,8 +454,15 @@ def get_topic_stats(
     to_year: int = 2026,
     document_types: Optional[Sequence[str]] = None,
     exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
 ) -> List[Dict[str, Any]]:
-    where, params = _filters(scope_mode, from_year, to_year, document_types, exclude_publications=exclude_publications)
+    where, params = _filters(
+        scope_mode, from_year, to_year, document_types,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+    )
     recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
     with get_frontier_db() as conn:
         total_works = conn.execute(f"SELECT COUNT(*) {_base_joins()} WHERE {where}", params).fetchone()[0]
@@ -462,9 +527,16 @@ def get_author_stats(
     document_types: Optional[Sequence[str]] = None,
     sort_by: str = "prolific",
     exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
-    where, params = _filters(scope_mode, from_year, to_year, document_types, exclude_publications=exclude_publications)
+    where, params = _filters(
+        scope_mode, from_year, to_year, document_types,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+    )
     order_sql = {
         "prolific": "works DESC, local_citations DESC, global_citations DESC",
         "local_impact": "local_citations DESC, works DESC, global_citations DESC",
@@ -592,9 +664,16 @@ def get_highly_cited(
     to_year: int = 2026,
     document_types: Optional[Sequence[str]] = None,
     exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
     limit: int = 50,
 ) -> Dict[str, Any]:
-    where, params = _filters(scope_mode, from_year, to_year, document_types, exclude_publications=exclude_publications)
+    where, params = _filters(
+        scope_mode, from_year, to_year, document_types,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+    )
     if metric == "external_seminal":
         with get_frontier_db() as conn:
             rows = conn.execute(
@@ -678,11 +757,13 @@ def list_works(
     source_id: str = "",
     topic_code: str = "",
     theory_code: str = "",
+    domain_code: str = "",
     author_id: Optional[int] = None,
     analytical_group: str = "",
     geography_scheme: str = "china_separate",
     m49_region: str = "",
     exclude_publications: bool = False,
+    exclude_book_history: bool = False,
     q: str = "",
     page: int = 1,
     per_page: int = 25,
@@ -697,6 +778,8 @@ def list_works(
         study_country,
         source_id,
         exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
     )
     if topic_code:
         where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"
@@ -785,6 +868,10 @@ def get_work_detail(work_id: int) -> Optional[Dict[str, Any]]:
             "SELECT topic_code, topic_name, confidence FROM frontier_work_topics WHERE work_id = ? ORDER BY confidence DESC",
             (work_id,),
         ).fetchall()
+        domains = conn.execute(
+            "SELECT domain_code, domain_name, confidence FROM frontier_work_domains WHERE work_id = ? ORDER BY domain_code",
+            (work_id,),
+        ).fetchall()
         theories = conn.execute(
             "SELECT theory_code, theory_name, source_discipline, matched_terms_json, confidence FROM frontier_work_theories WHERE work_id = ? ORDER BY confidence DESC",
             (work_id,),
@@ -799,6 +886,7 @@ def get_work_detail(work_id: int) -> Optional[Dict[str, Any]]:
         ).fetchone()
     result = dict(row)
     result["authors"] = [dict(r) for r in authors]
+    result["domains"] = [dict(r) for r in domains]
     result["topics"] = [dict(r) for r in topics]
     result["theories"] = [dict(r) for r in theories]
     result["study_countries"] = [

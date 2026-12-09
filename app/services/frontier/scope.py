@@ -1,4 +1,4 @@
-"""Explainable boundary rules, topics, theories, and study-country extraction for publishing studies."""
+"""Explainable boundary rules (9 publishing domains + 4 disciplinary negative gates), topics, theories, and study countries."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Tuple
 
 from .config import (
     BOUNDARY_RULES_VERSION,
+    PUBLISHING_DOMAINS,
     RULE_A_BROAD_PATTERNS,
     RULE_A_STRONG_PATTERNS,
     RULE_B_PATTERNS,
@@ -23,11 +24,93 @@ _A_BROAD_RE = re.compile("|".join(f"(?:{p})" for p in RULE_A_BROAD_PATTERNS), re
 _B_RE = re.compile("|".join(f"(?:{p})" for p in RULE_B_PATTERNS), re.IGNORECASE)
 _C_RE = re.compile("|".join(f"(?:{p})" for p in RULE_C_PATTERNS), re.IGNORECASE)
 
-_STRONG_C_TITLE_RE = re.compile(
-    r"(?:bibliometric|scientometric|bibliometrics|scientometrics)\s+(?:analysis|study|review|survey|mapping|overview)\s+of\b|"
-    r"\bh-?index\b|\bg-?index\b|\bcitation\s+(?:normalization|weighting|distribution)\b|\buniversity\s+rankings?\b|"
-    r"\bpatent\s+(?:bibliometric|citation|analysis)\b|"
-    r"文献计量.*(?:分析|研究|综述|图谱)|科学计量.*(?:分析|研究|综述|图谱)|高校排名|专利计量",
+# 0. Placeholder / paratext garbage titles that OpenAlex mislabels as type='article'
+_PLACEHOLDER_TITLE_RE = re.compile(
+    r"^(?:title\s+pending\b|\(untitled\)|untitled\b|front\s+matter\b|back\s+matter\b|"
+    r"issue\s+information\b|table\s+of\s+contents\b|editorial\s+board\b|cover\s+image\b|"
+    r"masthead\b|erratum\b|corrigendum\b|books\s+received\b|acknowledg?ments?\s+of\s+reviewers\b|"
+    r"list\s+of\s+reviewers\b|index\s+to\s+volume\b)",
+    re.IGNORECASE,
+)
+
+# Negative Gate C1: Pure Library Science (collections, cataloging, reference, literacy, space, repo migration)
+_LIB_ONLY_RE = re.compile(
+    r"\b(?:academic\s+librar(?:y|ies)|university\s+librar(?:y|ies)|further\s+education\s+librar(?:y|ies)|"
+    r"research\s+librar(?:y|ies)|public\s+librar(?:y|ies)|librarians?|catalogu?ing|cnmarc|marc21|rda\s+catalog|"
+    r"information\s+literacy|library\s+(?:instruction|services?|space|collections?|acquisitions?|discovery|"
+    r"management|staff|budget|data\s+services?|linked\s+data|digital\s+transformation)|"
+    r"interlibrary\s+loan|reference\s+services?|data\s+management\s+plans?|institutional\s+repositor(?:y|ies)\s+migration|"
+    r"digital\s+commons\s+to\s+hyku|library\s+2\.0|personal\s+library)\b|"
+    r"图书馆服务|馆藏建设|编目|信息素养",
+    re.IGNORECASE,
+)
+
+# Publishing-side escape hatch so genuine library-publishing / publisher-library trade papers stay IN
+_PUB_INTERFACE_ANCHOR_RE = re.compile(
+    r"\b(?:library\s+publishing|university\s+press|academic\s+publisher|publishers?|book\s+publishing|"
+    r"journal\s+publishing|transformative\s+agreements?|read-?and-?publish|subscribe\s+to\s+open|\bapc(?:s)?\b|\bbpc(?:s)?\b|"
+    r"diamond\s+open\s+access|open\s+textbook|open\s+monograph|fine\s+press|publishing\s+platform|"
+    r"peer\s+review|editorial\s+(?:board|policy|workflow)|retraction|predatory\s+journal|copyright\s+(?:law|trade|retention)|"
+    r"publishing\s+education|book\s+history|print\s+culture)\b",
+    re.IGNORECASE,
+)
+
+# Negative Gate C2: Grant peer review, national/university research assessment, pure bibliometrics of other fields
+_GRANT_OR_EVAL_TITLE_RE = re.compile(
+    r"\b(?:grant\s+peer\s+review|funding\s+peer\s+review|panel\s+peer\s+review|grant\s+(?:review|funding|allocation)|"
+    r"funding\s+agenc(?:y|ies)|national\s+research\s+assessment|\bref\s*20\d\d\b|\bvqr\b|\barwu\b|"
+    r"university\s+rankings?|research\s+(?:performance|productivity|evaluation\s+in\s+|assessment\s+system)|"
+    r"bibliometric\s+(?:analysis|study|review|mapping|overview|survey|methods?|software|data|standardization)\b|"
+    r"scientometric\s+(?:analysis|study|review|mapping|overview|survey|indicators?|representation)\b|"
+    r"a\s+(?:pair-?wise\s+)?(?:bibliometric|scientometric)\s+(?:analysis|study)\b|"
+    r"\bh-?index\b|\bg-?index\b|citation\s+(?:normalization|weighting|distribution|network\s+clustering)|"
+    r"patent\s+(?:bibliometric|citation|analysis)|altmetric\.com\s+or\s+plumx|"
+    r"co-?authorship\s+networks?\s+in\s+(?!publishing|journal|editorial)|"
+    r"knowledge\s+production\s+in\s+.*bibliometric)\b|"
+    r"文献计量.*(?:分析|研究|综述|图谱)|科学计量.*(?:分析|研究|综述|图谱)|高校排名|基金评审|科研绩效",
+    re.IGNORECASE,
+)
+
+# Negative Gate C3: Pure clinical/biomedical/lab methodology unrelated to publishing workflow
+_CLINICAL_ONLY_TITLE_RE = re.compile(
+    r"\b(?:randomized\s+controlled\s+trial|clinical\s+trials?\s+in\b|animal\s+(?:research|experiment|welfare)|"
+    r"informed\s+consent\s+guidelines|biobank|patient\s+recruitment|sample\s+size\s+calculation|"
+    r"circular\s+bioeconomy|oncology\s+in\s+spain|dental\s+implant)\b",
+    re.IGNORECASE,
+)
+
+# Negative Gate C4: Non-publishing journalism / social-media NLP / general ontology engineering
+_NON_PUB_TECH_NEWS_TITLE_RE = re.compile(
+    r"\b(?:sentiment\s+analysis\s+on\s+twitter|agent\s+skill\s+invocation|ontology\s+collaboration|"
+    r"ontology\s+model\s+for\s+semantic|roberta\s+transformer\s+in|journalism\s+articles\s+achieving|"
+    r"dialnet\s+plus\s+in\s+systematic\s+reviews|traditional\s+chinese\s+architectural\s+books)\b",
+    re.IGNORECASE,
+)
+
+# High-precision direct publishing-practice title signal for L2 journals (recovers valid papers lacking abstracts!)
+_STRONG_L2_PUB_TITLE_RE = re.compile(
+    r"\b(?:"
+    r"(?:journal|manuscript|open|double-?blind|single-?blind|structured|scientific|editorial|academic|scholarly|transparent|post-?publication|distributed)\s+peer\s+review|"
+    r"peer\s+review\s+(?:process|reports?|comments?|labou?r|time|quality|checklist|bias|recognition|system|continuity|training|in\s+[\w\s]+journals?)|"
+    r"(?:peer\s+)?reviewer\s+(?:recognition|participation|fatigue|selection|training|pool|continuity|disagreement|labou?r|workload|incentives?)|"
+    r"retraction\s+(?:notices?|lag|rates?|patterns?|citations?|watch|guidelines?)|"
+    r"retracted\s+(?:papers?|articles?|publications?)|time\s+to\s+retraction|"
+    r"paper\s+mills?|predatory\s+(?:journals?|publishers?|publishing)|hijacked\s+journals?|"
+    r"publication\s+(?:ethics|integrity|misconduct)|editorial\s+(?:board|office|polic(?:y|ies)|workflow|practice|process|labou?r|training|standards?)|"
+    r"copyedit(?:ing|ors?)?|proofread(?:ing|ers?)?|typeset(?:ting)?|jats\s*xml|crossmark|crossref|"
+    r"manuscript\s+(?:submission|rejection|handling|editing|processing|screening)|"
+    r"journal\s+(?:management|editors?|indexing|discontinuation|quality|publishing|pricing|subscriptions?|internationalization|business\s+model|publishing\s+practice)|"
+    r"open\s+access\s+(?:journals?|books?|monographs?|publishing|models?|initiatives?)|"
+    r"diamond\s+(?:open\s+access|oa)|transformative\s+agreements?|read-?and-?publish|subscribe\s+to\s+open|"
+    r"article\s+processing\s+charges?|book\s+processing\s+charges?|\bapcs?\b|\bbpcs?\b|"
+    r"university\s+press(?:es)?|academic\s+publishers?|scholarly\s+publishers?|scholarly\s+publishing|academic\s+publishing|"
+    r"book\s+(?:publishing|market|marketing|distribution|history|design|trade)|"
+    r"publishing\s+(?:education|academy|industry|houses?|platforms?|strateg(?:y|ies)|polic(?:y|ies)|studies|ecosystems?|models?|workforce)|"
+    r"preprint\s+(?:servers?|platforms?|posting|policies?)|"
+    r"copyright\s+(?:law|licensing|retention|trade)|rights\s+retention|"
+    r"bibliodiversity|multilingual\s+publishing|digital\s+scholarly\s+journals?"
+    r")\b|"
+    r"期刊管理|编辑实践|稿件审稿|同行评审|撤稿|论文工厂|掠夺性期刊|开放获取期刊|转换协议|出版教育|图书出版|大学出版社",
     re.IGNORECASE,
 )
 
@@ -40,7 +123,6 @@ def _compile_phrase_patterns(phrases: List[str]) -> List[re.Pattern]:
             continue
         escaped = re.escape(p)
         if p.isascii():
-            # Enforce word boundaries for ASCII tokens so "apc"/"doi"/"reading" never match inside unrelated words.
             compiled.append(re.compile(rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])", re.IGNORECASE))
         else:
             compiled.append(re.compile(escaped, re.IGNORECASE))
@@ -49,6 +131,10 @@ def _compile_phrase_patterns(phrases: List[str]) -> List[re.Pattern]:
 
 _COMPILED_TOPICS: List[Tuple[str, str, List[re.Pattern]]] = [
     (code, name, _compile_phrase_patterns(phrases)) for code, name, phrases in TOPICS
+]
+
+_COMPILED_DOMAINS: List[Tuple[str, str, List[re.Pattern]]] = [
+    (code, name, _compile_phrase_patterns(phrases)) for code, name, _desc, phrases in PUBLISHING_DOMAINS
 ]
 
 _COMPILED_THEORIES: List[Tuple[str, str, str, str, List[re.Pattern]]] = [
@@ -81,7 +167,7 @@ def _infer_primary_object(text: str) -> str:
         return "book"
     if re.search(r"\bplatforms?\b|\brepositor(?:y|ies)\b|\bpreprints?\b|平台|仓储|预印本", text, re.I):
         return "platform"
-    if re.search(r"\bpeer\s+review|\beditorial\b|\bworkflow\b|同行评审|编辑|流程", text, re.I):
+    if re.search(r"\bpeer\s+review|\beditorial\b|\bworkflow\b|\bcopyedit|\btypeset|同行评审|编辑|流程", text, re.I):
         return "workflow"
     if re.search(r"\bauthors?\b|\beditors?\b|\breviewers?\b|作者|审稿人", text, re.I):
         return "author_editor_reviewer"
@@ -95,7 +181,7 @@ def _infer_primary_object(text: str) -> str:
 def _infer_evaluation(text: str) -> Tuple[str, str]:
     if not re.search(r"evaluat|ranking|impact\s+factor|\bh-?index\b|research\s+assessment|评价|排名|影响因子|指标", text, re.I):
         return "none", "other"
-    if re.search(r"\bjournal\s+(?:evaluation|ranking|management|selection|indexing|quality|impact|prestige)|期刊评价|期刊管理|期刊排名", text, re.I):
+    if re.search(r"\bjournal\s+(?:evaluation|ranking|management|selection|indexing|quality|impact|prestige|discontinuation)|期刊评价|期刊管理|期刊排名", text, re.I):
         return "journal", "journal_management"
     if re.search(r"\bpublisher|publishing\s+house|出版社|出版商", text, re.I):
         return "publisher", "publishing_policy"
@@ -115,7 +201,7 @@ def _infer_evaluation(text: str) -> Tuple[str, str]:
 def _infer_orientation(text: str) -> str:
     if re.search(r"\bpolic(?:y|ies)\b|\bregulation\b|\bgovernance\b|\bfreedom\s+to\s+publish|\bcensorship\b|\btransformative\s+agreement|\bplan\s+s\b|政策|监管|治理|自由|审查", text, re.I):
         return "policy_industry_governance"
-    if re.search(r"\bcase\s+study\b|\bworkflow\b|\beditorial\s+practice|\binterview|\bsurvey\b|\bjournal\s+management|\bpeer\s+review\s+process|案例|实务|流程|访谈|调查|办刊", text, re.I):
+    if re.search(r"\bcase\s+study\b|\bworkflow\b|\beditorial\s+practice|\binterview|\bsurvey\b|\bjournal\s+management|\bpeer\s+review\s+process|\bcopyedit|\btypeset|案例|实务|流程|访谈|调查|办刊", text, re.I):
         return "practice_workflow"
     if re.search(r"\btheory\b|\btheoretical\b|\bconceptual\b|\bcritical\b|\bframework\b|\bepistemic|\bpolitical\s+economy|\bbourdieu\b|理论|概念|批判|框架", text, re.I):
         return "theory_critique"
@@ -123,11 +209,7 @@ def _infer_orientation(text: str) -> str:
 
 
 def classify_work(work: Dict[str, Any], journal_layer: str = "core_seed") -> Dict[str, Any]:
-    """Return a conservative, explainable boundary classification.
-
-    - ``core_seed`` journals use broad Dimension A matching + C guard.
-    - ``adjacent_filtered`` journals require strong publishing-entity Dimension A AND concrete practice Dimension B.
-    """
+    """Classify a work against the 9-domain publishing studies definition and 4 disciplinary boundaries."""
     title = (work.get("title") or "").strip()
     abstract = (work.get("abstract") or "").strip()
     text = f"{title}\n{abstract}"
@@ -144,9 +226,20 @@ def classify_work(work: Dict[str, Any], journal_layer: str = "core_seed") -> Dic
     a_hits = _hits(a_re, text)
     b_hits = _hits(_B_RE, text)
     c_hits = _hits(_C_RE, text)
-    strong_c_title = bool(_STRONG_C_TITLE_RE.search(title))
 
-    if type_gate == "excluded":
+    is_placeholder = bool(_PLACEHOLDER_TITLE_RE.search(title)) or not title
+    is_lib_only = bool(_LIB_ONLY_RE.search(title)) and not bool(_PUB_INTERFACE_ANCHOR_RE.search(title))
+    is_grant_or_eval = bool(_GRANT_OR_EVAL_TITLE_RE.search(title))
+    is_clinical_only = bool(_CLINICAL_ONLY_TITLE_RE.search(title)) and not bool(_PUB_INTERFACE_ANCHOR_RE.search(title))
+    is_non_pub_tech = bool(_NON_PUB_TECH_NEWS_TITLE_RE.search(title)) and not bool(_PUB_INTERFACE_ANCHOR_RE.search(title))
+    has_strong_l2_title = bool(_STRONG_L2_PUB_TITLE_RE.search(title))
+
+    if is_placeholder:
+        suggested = "likely_excluded"
+        scope_class = "exclude"
+        confidence = 0.99
+        reason = "占位符或刊物前附/勘误类脏标题，予以排除"
+    elif type_gate == "excluded":
         suggested = "likely_excluded"
         scope_class = "exclude"
         confidence = 0.95
@@ -156,22 +249,51 @@ def classify_work(work: Dict[str, Any], journal_layer: str = "core_seed") -> Dic
         scope_class = "policy_industry" if (a_hits or b_hits) else "exclude"
         confidence = 0.82
         reason = "社论、书评或刊物前附材料单独分流，不混入核心实证指标"
-    elif strong_c_title and not (journal_layer == "core_seed" and len(b_hits) >= 2):
+    elif is_lib_only:
+        suggested = "likely_excluded"
+        scope_class = "adjacent_theory_method"
+        confidence = 0.90
+        reason = "学科边界排除（≠图书馆学）：聚焦馆藏、编目或馆员信息服务，非出版内容生产与传播"
+    elif is_non_pub_tech:
+        suggested = "likely_excluded"
+        scope_class = "exclude"
+        confidence = 0.90
+        reason = "学科边界排除（≠泛新闻/泛算法工程）：与出版物和出版活动无直接关联"
+    elif is_clinical_only:
         suggested = "likely_excluded"
         scope_class = "adjacent_theory_method"
         confidence = 0.88
-        reason = "标题显示纯计量/指标/高校排名研究，未形成明确出版实践落点"
+        reason = "学科边界排除：属临床/医学实验规范研究，未落回出版编辑流程"
+    elif is_grant_or_eval and not (
+        re.search(r"\b(?:journal\s+(?:publishing|management|discontinuation|editor)|publisher|book\s+publishing|open\s+access\s+(?:model|journal)|predatory\s+journal)\b", title, re.I)
+    ):
+        suggested = "likely_excluded"
+        scope_class = "adjacent_theory_method"
+        confidence = 0.90
+        reason = "学科边界排除（≠科研评价/基金评审/他学科计量）：未以出版物或出版实践为核心对象"
     elif journal_layer == "core_seed":
         if c_hits and not (a_hits and b_hits):
             suggested = "borderline"
             scope_class = "borderline"
             confidence = 0.62
-            reason = "核心刊但出现负向计量/评价信号且缺少出版实践证据，转边界复核"
+            reason = "核心刊但出现计量/科研评价负向信号且缺少出版实践证据，转边界复核"
         else:
             suggested = "core_candidate"
             scope_class = "core_publishing"
-            confidence = 0.82 if not c_hits else 0.68
-            reason = "核心实践刊研究论文，通过文献类型门与边界门"
+            confidence = 0.85 if not c_hits else 0.70
+            reason = "L1 核心出版学期刊论文，通过文献类型门与 4 条学科边界门"
+    elif has_strong_l2_title and not is_grant_or_eval:
+        # High-precision direct publishing-practice signal in title (works cleanly even when OpenAlex lacks abstract)
+        if c_hits and not re.search(r"\b(?:peer\s+review|retract|predatory|publisher|university\s+press|copyedit|typeset|jats|diamond|transformative|book\s+publishing|publishing\s+education|editorial)\b", title, re.I):
+            suggested = "borderline"
+            scope_class = "borderline"
+            confidence = 0.60
+            reason = "交叉刊标题含出版词但伴随科研评价/计量信号，转边界复核"
+        else:
+            suggested = "core_candidate"
+            scope_class = "core_publishing"
+            confidence = 0.82
+            reason = "交叉刊标题明确命中出版学核心实践（稿件审稿/撤稿/编校制作/出版商业或出版教育）"
     elif a_hits and b_hits and not c_hits:
         suggested = "core_candidate"
         scope_class = "core_publishing"
@@ -185,19 +307,20 @@ def classify_work(work: Dict[str, Any], journal_layer: str = "core_seed") -> Dic
     elif c_hits:
         suggested = "likely_excluded"
         scope_class = "adjacent_theory_method"
-        confidence = 0.85
-        reason = "交叉刊中的纯科研评价/科学计量方法研究，归入相邻层"
+        confidence = 0.86
+        reason = "交叉刊中的科研评价/科学计量方法研究，归入相邻层"
     else:
         suggested = "likely_excluded"
         scope_class = "exclude"
-        confidence = 0.72
-        reason = "交叉刊未同时命中明确出版形态/行动者（A）与出版实践环节（B）"
+        confidence = 0.74
+        reason = "交叉刊未命中明确出版形态/行动者与出版实践环节"
 
     evaluation_target, evaluation_use = _infer_evaluation(text)
     if (
         journal_layer != "core_seed"
         and evaluation_target in {"researcher", "institution", "discipline", "country"}
         and suggested == "core_candidate"
+        and not re.search(r"\b(?:peer\s+review|retract|predatory|publisher|university\s+press|copyedit|book\s+publishing|open\s+access\s+journal)\b", title, re.I)
     ):
         suggested = "borderline"
         scope_class = "borderline"
@@ -238,6 +361,22 @@ def classify_topics(work: Dict[str, Any]) -> List[Tuple[str, str, float]]:
     return out
 
 
+def classify_domains(work: Dict[str, Any], journal_name: str = "") -> List[Tuple[str, str, float]]:
+    """Map work to the 9 canonical publishing-studies domains (multi-label)."""
+    text = f"{work.get('title') or ''}\n{work.get('abstract') or ''}"
+    out: List[Tuple[str, str, float]] = []
+    seen = set()
+    for code, name, patterns in _COMPILED_DOMAINS:
+        hit_count = sum(1 for pat in patterns if pat.search(text))
+        if hit_count:
+            out.append((code, name, min(0.95, 0.6 + 0.08 * hit_count)))
+            seen.add(code)
+    # Book History articles belong to D06 even when historical titles omit the word "history"
+    if (journal_name or "").strip().lower() == "book history" and "D06" not in seen:
+        out.append(("D06", "出版史与出版文化", 0.85))
+    return out
+
+
 def classify_theories(work: Dict[str, Any]) -> List[Dict[str, Any]]:
     text = f"{work.get('title') or ''}\n{work.get('abstract') or ''}"
     out: List[Dict[str, Any]] = []
@@ -263,7 +402,7 @@ def classify_theories(work: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def persist_work_classification(conn, work_id: int, work: Dict[str, Any], journal_layer: str) -> Dict[str, Any]:
-    """Persist rule boundary classification, topics, orientation, theories, and study countries.
+    """Persist rule boundary classification, 9 domains, topics, orientation, theories, and study countries.
 
     Preserves any existing ``human_final_scope`` override cleanly across re-syncs.
     """
@@ -325,6 +464,18 @@ def persist_work_classification(conn, work_id: int, work: Dict[str, Any], journa
         ),
     )
 
+    # 9 Core Publishing Studies Domains
+    domains = classify_domains(work, work.get("journal_name") or "")
+    conn.execute("DELETE FROM frontier_work_domains WHERE work_id = ?", (work_id,))
+    for code, name, confidence in domains:
+        conn.execute(
+            """
+            INSERT INTO frontier_work_domains (work_id, domain_code, domain_name, confidence, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (work_id, code, name, confidence, now),
+        )
+
     # Topics
     topics = classify_topics(work)
     conn.execute("DELETE FROM frontier_work_topics WHERE work_id = ?", (work_id,))
@@ -352,7 +503,7 @@ def persist_work_classification(conn, work_id: int, work: Dict[str, Any], journa
         (work_id, orientation, result["confidence"], result["evidence_quote"], now),
     )
 
-    # Phase 2: Theories
+    # Theories
     theories = classify_theories(work)
     conn.execute("DELETE FROM frontier_work_theories WHERE work_id = ?", (work_id,))
     for th in theories:
@@ -373,7 +524,7 @@ def persist_work_classification(conn, work_id: int, work: Dict[str, Any], journa
             ),
         )
 
-    # Phase 2: Study-object countries
+    # Study-object countries
     study_countries = extract_study_countries(work.get("title") or "", work.get("abstract") or "")
     conn.execute("DELETE FROM frontier_work_study_countries WHERE work_id = ?", (work_id,))
     for sc in study_countries:
