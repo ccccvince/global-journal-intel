@@ -77,6 +77,14 @@ CATEGORY_LABELS = {
     "MA_REORG": "并购与板块重组",
     "FINANCIAL": "财报与业绩",
     "SHORT_DRAMA": "短剧与IP转化",
+    "WEB_FICTION": "网文与数字阅读",
+    "GAMING": "游戏与版号/IP",
+}
+
+VERTICAL_TRACK_LABELS = {
+    "SHORT_DRAMA": "短剧业务",
+    "WEB_FICTION": "网文业务",
+    "GAMING": "游戏业务",
 }
 
 SHORT_DRAMA_GROUP_LABELS = {
@@ -84,6 +92,7 @@ SHORT_DRAMA_GROUP_LABELS = {
     "TRAD_PRESS": "传统出版社",
     "PRIVATE_BOOK": "民营头部书业",
     "DIGITAL_BENCHMARK": "数字出版标杆",
+    "GAME_BENCHMARK": "游戏厂商标杆",
 }
 
 SHORT_DRAMA_STAGE_LABELS = {
@@ -1702,7 +1711,7 @@ def list_public_media_sources():
     out = []
     for r in rows:
         name = r["name"]
-        is_cn = r.get("publisher_id") == "china_pub_industry" or bool(re.search(r"中国出版传媒商报|中国新闻出版广电报|中华读书报|澎湃|第一财经|光明日报|微短剧", name))
+        is_cn = r.get("publisher_id") == "china_pub_industry" or bool(re.search(r"中国出版传媒商报|中国新闻出版广电报|中华读书报|澎湃|第一财经|光明日报|微短剧|网络文学|游戏", name))
         cnt = sum(1 for st in source_titles if name in st or (name == "中国出版传媒商报" and "中国出版传媒商报" in st))
         out.append(
             {
@@ -2140,34 +2149,43 @@ def delete_financial(fin_id: int):
     return {"status": "deleted"}
 
 
-# ---------- China Domestic Publishers & Short-Drama Business Matrix ----------
+# ---------- Cross-Media Vertical Business Matrices (短剧 / 网文 / 游戏) ----------
 
-@app.get("/api/short-drama/profiles")
-def list_short_drama_profiles(group_type: str = "", stage: str = "", q: str = ""):
+def _normalize_track(track: str) -> str:
+    t = (track or "").strip().upper()
+    if t not in VERTICAL_TRACK_LABELS:
+        raise HTTPException(status_code=400, detail="无效的业务赛道（仅支持 SHORT_DRAMA / WEB_FICTION / GAMING）")
+    return t
+
+
+def _list_vertical_profiles(track: str, group_type: str = "", stage: str = "", q: str = "") -> Dict[str, Any]:
+    tk = _normalize_track(track)
     with get_db() as conn:
         all_rows = [
             dict(r)
             for r in conn.execute(
                 """
-                SELECT sd.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh,
+                SELECT vp.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh,
                        p.parent_group, p.sector, p.hq_country, p.ir_url,
                        COALESCE(ic.cnt, 0) AS intel_count
-                FROM short_drama_profiles sd
-                JOIN publishers p ON p.id = sd.publisher_id
+                FROM vertical_profiles vp
+                JOIN publishers p ON p.id = vp.publisher_id
                 LEFT JOIN (
                     SELECT publisher_id, COUNT(*) AS cnt
                     FROM intelligence_items
                     GROUP BY publisher_id
-                ) ic ON ic.publisher_id = sd.publisher_id
+                ) ic ON ic.publisher_id = vp.publisher_id
+                WHERE vp.track = ?
                 ORDER BY
-                    CASE sd.group_type
+                    CASE vp.group_type
                         WHEN 'TRAD_PRESS' THEN 1
                         WHEN 'STATE_GROUP' THEN 2
                         WHEN 'PRIVATE_BOOK' THEN 3
                         WHEN 'DIGITAL_BENCHMARK' THEN 4
+                        WHEN 'GAME_BENCHMARK' THEN 5
                         ELSE 9
                     END,
-                    CASE sd.stage
+                    CASE vp.stage
                         WHEN 'SCALED' THEN 1
                         WHEN 'PILOT' THEN 2
                         WHEN 'EXPLORING' THEN 3
@@ -2175,14 +2193,16 @@ def list_short_drama_profiles(group_type: str = "", stage: str = "", q: str = ""
                         ELSE 9
                     END,
                     p.name_zh
-                """
+                """,
+                (tk,),
             ).fetchall()
         ]
         china_pub_total = conn.execute(
             "SELECT COUNT(*) FROM publishers WHERE hq_country LIKE '%China%'"
         ).fetchone()[0]
-        sd_intel_count = conn.execute(
-            "SELECT COUNT(*) FROM intelligence_items WHERE category = 'SHORT_DRAMA'"
+        track_intel_count = conn.execute(
+            "SELECT COUNT(*) FROM intelligence_items WHERE category = ?",
+            (tk,),
         ).fetchone()[0]
 
     filtered = all_rows
@@ -2218,20 +2238,24 @@ def list_short_drama_profiles(group_type: str = "", stage: str = "", q: str = ""
         ]
 
     summary = {
+        "track": tk,
         "total": len(all_rows),
         "trad_count": sum(1 for r in all_rows if r["group_type"] in ("STATE_GROUP", "TRAD_PRESS")),
         "state_group_count": sum(1 for r in all_rows if r["group_type"] == "STATE_GROUP"),
         "trad_press_count": sum(1 for r in all_rows if r["group_type"] == "TRAD_PRESS"),
         "private_book_count": sum(1 for r in all_rows if r["group_type"] == "PRIVATE_BOOK"),
         "digital_benchmark_count": sum(1 for r in all_rows if r["group_type"] == "DIGITAL_BENCHMARK"),
+        "game_benchmark_count": sum(1 for r in all_rows if r["group_type"] == "GAME_BENCHMARK"),
         "scaled_count": sum(1 for r in all_rows if r["stage"] == "SCALED"),
         "pilot_count": sum(1 for r in all_rows if r["stage"] == "PILOT"),
         "exploring_count": sum(1 for r in all_rows if r["stage"] == "EXPLORING"),
         "watching_count": sum(1 for r in all_rows if r["stage"] == "WATCHING"),
         "china_publishers_total": china_pub_total,
-        "short_drama_intel_count": sd_intel_count,
+        "short_drama_intel_count": track_intel_count,
+        "track_intel_count": track_intel_count,
     }
     return {
+        "track": tk,
         "profiles": filtered,
         "summary": summary,
         "group_labels": SHORT_DRAMA_GROUP_LABELS,
@@ -2239,8 +2263,8 @@ def list_short_drama_profiles(group_type: str = "", stage: str = "", q: str = ""
     }
 
 
-@app.post("/api/short-drama/profiles", dependencies=[Depends(require_admin)])
-def upsert_short_drama_profile(payload: ShortDramaProfileUpsert):
+def _upsert_vertical_profile(track: str, payload: ShortDramaProfileUpsert) -> Dict[str, Any]:
+    tk = _normalize_track(track)
     pid = payload.publisher_id.strip()
     gt = payload.group_type.strip().upper()
     st = payload.stage.strip().upper()
@@ -2255,12 +2279,12 @@ def upsert_short_drama_profile(payload: ShortDramaProfileUpsert):
             raise HTTPException(status_code=404, detail="出版商不存在")
         conn.execute(
             """
-            INSERT INTO short_drama_profiles (
-                publisher_id, group_type, entry_mode, stage, representative_works,
+            INSERT INTO vertical_profiles (
+                track, publisher_id, group_type, entry_mode, stage, representative_works,
                 platforms, monetization, ai_usage, financial_note, source_note, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(publisher_id) DO UPDATE SET
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(track, publisher_id) DO UPDATE SET
                 group_type = excluded.group_type,
                 entry_mode = excluded.entry_mode,
                 stage = excluded.stage,
@@ -2273,6 +2297,7 @@ def upsert_short_drama_profile(payload: ShortDramaProfileUpsert):
                 updated_at = excluded.updated_at
             """,
             (
+                tk,
                 pid,
                 gt,
                 payload.entry_mode.strip(),
@@ -2286,14 +2311,46 @@ def upsert_short_drama_profile(payload: ShortDramaProfileUpsert):
                 now,
             ),
         )
-    return {"publisher_id": pid, "status": "saved"}
+    return {"track": tk, "publisher_id": pid, "status": "saved"}
+
+
+def _delete_vertical_profile(track: str, publisher_id: str) -> Dict[str, Any]:
+    tk = _normalize_track(track)
+    with get_db() as conn:
+        conn.execute("DELETE FROM vertical_profiles WHERE track = ? AND publisher_id = ?", (tk, publisher_id))
+        if tk == "SHORT_DRAMA":
+            conn.execute("DELETE FROM short_drama_profiles WHERE publisher_id = ?", (publisher_id,))
+    return {"status": "deleted"}
+
+
+@app.get("/api/verticals/{track}/profiles")
+def list_vertical_profiles(track: str, group_type: str = "", stage: str = "", q: str = ""):
+    return _list_vertical_profiles(track, group_type=group_type, stage=stage, q=q)
+
+
+@app.post("/api/verticals/{track}/profiles", dependencies=[Depends(require_admin)])
+def upsert_vertical_profile(track: str, payload: ShortDramaProfileUpsert):
+    return _upsert_vertical_profile(track, payload)
+
+
+@app.delete("/api/verticals/{track}/profiles/{publisher_id}", dependencies=[Depends(require_admin)])
+def delete_vertical_profile(track: str, publisher_id: str):
+    return _delete_vertical_profile(track, publisher_id)
+
+
+@app.get("/api/short-drama/profiles")
+def list_short_drama_profiles(group_type: str = "", stage: str = "", q: str = ""):
+    return _list_vertical_profiles("SHORT_DRAMA", group_type=group_type, stage=stage, q=q)
+
+
+@app.post("/api/short-drama/profiles", dependencies=[Depends(require_admin)])
+def upsert_short_drama_profile(payload: ShortDramaProfileUpsert):
+    return _upsert_vertical_profile("SHORT_DRAMA", payload)
 
 
 @app.delete("/api/short-drama/profiles/{publisher_id}", dependencies=[Depends(require_admin)])
 def delete_short_drama_profile(publisher_id: str):
-    with get_db() as conn:
-        conn.execute("DELETE FROM short_drama_profiles WHERE publisher_id = ?", (publisher_id,))
-    return {"status": "deleted"}
+    return _delete_vertical_profile("SHORT_DRAMA", publisher_id)
 
 
 @app.get("/api/settings/llm", dependencies=[Depends(require_admin)])

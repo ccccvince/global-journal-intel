@@ -23,7 +23,7 @@ MEDIA_NAME_ALIASES = {
 
 # Relevance gate for general-interest news aggregators (Google News RSS) so unrelated health/tech/local items never pollute the feed
 PUBLISHING_RELEVANCE_RE = re.compile(
-    r"(出版|图书|书业|书店|书展|书单|读书|阅读|期刊|知网|短剧|漫剧|网文|阅文|掌阅|中文在线|中信出版|凤凰传媒|中南传媒|博集天卷|长江传媒|新华文轩|浙版传媒|磨铁|果麦|读者传媒|三联书店|中华书局|商务印书馆|人教社|人民文学|科学出版社|版权|数字编辑|开卷|融媒体|稿酬|书号|"
+    r"(出版|图书|书业|书店|书展|书单|读书|阅读|期刊|知网|短剧|漫剧|网文|网络文学|阅文|掌阅|中文在线|番茄小说|晋江|七猫|咪咕|中信出版|凤凰传媒|凤凰游戏|中文传媒|智明星通|皖新传媒|方块游戏|中南传媒|博集天卷|天闻角川|长江传媒|新华文轩|浙版传媒|磨铁|果麦|读者传媒|三联书店|中华书局|商务印书馆|人教社|人民文学|科学出版社|游戏|版号|黑神话|米哈游|单机|设定集|版权|数字编辑|开卷|融媒体|稿酬|书号|"
     r"publish|publisher|journal|elsevier|springer|wiley|taylor|routledge|penguin|harpercollins|hachette|macmillan|pearson|clarivate|scopus|open access|preprint|peer review|retraction|monograph|scholarly|micro-drama|short drama)",
     re.I,
 )

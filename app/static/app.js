@@ -6,6 +6,8 @@ const CATEGORY_LABELS = {
   MA_REORG: "并购与板块重组",
   FINANCIAL: "财报与业绩",
   SHORT_DRAMA: "短剧与IP转化",
+  WEB_FICTION: "网文与数字阅读",
+  GAMING: "游戏与版号/IP",
 };
 
 const SHORT_DRAMA_GROUP_LABELS = {
@@ -13,6 +15,97 @@ const SHORT_DRAMA_GROUP_LABELS = {
   TRAD_PRESS: "传统出版社",
   PRIVATE_BOOK: "民营头部书业",
   DIGITAL_BENCHMARK: "数字出版标杆",
+  GAME_BENCHMARK: "游戏厂商标杆",
+};
+
+const VERTICAL_SUB_TO_TRACK = {
+  china_drama: "SHORT_DRAMA",
+  web_fiction: "WEB_FICTION",
+  gaming: "GAMING",
+};
+
+const VERTICAL_CONFIG = {
+  SHORT_DRAMA: {
+    eyebrow: "视听转型专题 · 传统出版社 × 数字出版对照",
+    heroTitle: "短剧业务格局",
+    heroDesc: "平行追踪国有出版集团、传统出版社、民营头部书业与数字出版短剧标杆，直观对比切入路径、代表短剧与平台渠道、商业化变现、AI 漫剧降本应用及公开财报损益。",
+    aiBtn: "生成短剧格局研判",
+    aiPrompt: "对比分析中国传统国有出版集团与出版社（广东人民、广西出版、中南、中信、长江、凤凰等）、民营头部书业（磨铁、果麦）与数字出版标杆（中文在线、掌阅、阅文）在微短剧与AI漫剧上的路径差异、买量亏损教训与出版机构可行切入策略",
+    matrixTitle: "短剧业务全景对比表",
+    searchPlaceholder: "检索出版社、剧名、红果/AI漫剧...",
+    streamTitle: "短剧业务动态流",
+    scopeLabel: "仅看短剧与IP转化",
+    colWorks: "代表短剧 / 项目与渠道",
+    colAi: "AI 短剧 / 漫剧应用",
+    cardWorksLabel: "代表项目",
+    cardAiLabel: "AI 漫剧/短剧",
+    kpi: [
+      { label: "短剧矩阵追踪主体" },
+      { label: "国有出版集团与大社", key: "trad_count", sub: "联合出品 / AI名著 / 文旅孵化" },
+      { label: "民营头部书业", key: "private_book_count", sub: "全版权书剧联动 / 短视频破圈" },
+      { label: "数字出版短剧标杆", key: "digital_benchmark_count" },
+    ],
+    groupTabs: [
+      { value: "", label: "全部主体" },
+      { value: "TRAD_ALL", label: "国有出版集团与大社" },
+      { value: "PRIVATE_BOOK", label: "民营头部书业" },
+      { value: "DIGITAL_BENCHMARK", label: "数字出版短剧标杆" },
+    ],
+  },
+  WEB_FICTION: {
+    eyebrow: "数字阅读与 IP 源头专题 · 出版机构 × 网文平台对照",
+    heroTitle: "网文业务格局",
+    heroDesc: "平行追踪阅文、番茄、晋江、七猫、中文在线、掌阅等头部网文平台，以及咪咕阅读、国有出版集团与磨铁/果麦在付费订阅、免费广告、纸电出版、AI 翻译出海与 IP 改编上的竞争格局。",
+    aiBtn: "生成网文格局研判",
+    aiPrompt: "对比分析2025-2026年中国网络文学格局：阅文付费精品与全产业链IP、番茄免费阅读与红果短剧闭环、晋江女频版权代理、七猫免费双轨、咪咕阅读以及传统出版集团（凤凰、中南、浙版、磨铁）在网文与实体出版联动上的差异与AI出海趋势",
+    matrixTitle: "网文业务全景对比表",
+    searchPlaceholder: "检索平台、出版社、付费/免费/出海...",
+    streamTitle: "网文业务动态流",
+    scopeLabel: "仅看网文与数字阅读",
+    colWorks: "核心平台 / 代表 IP 与渠道",
+    colAi: "AI 创作 / 翻译出海应用",
+    cardWorksLabel: "平台与IP",
+    cardAiLabel: "AI 创作/出海",
+    kpi: [
+      { label: "网文矩阵追踪主体" },
+      { label: "国资与传统出版", key: "trad_count", sub: "运营商阅读 / 网文精品实体化" },
+      { label: "民营头部书业", key: "private_book_count", sub: "自有网文源头 / 新媒体爆款" },
+      { label: "头部网文平台", key: "digital_benchmark_count" },
+    ],
+    groupTabs: [
+      { value: "", label: "全部主体" },
+      { value: "TRAD_ALL", label: "国资与传统出版" },
+      { value: "PRIVATE_BOOK", label: "民营头部书业" },
+      { value: "DIGITAL_BENCHMARK", label: "头部网文平台" },
+    ],
+  },
+  GAMING: {
+    eyebrow: "跨媒介互动娱乐专题 · 出版集团 × 游戏标杆对照",
+    heroTitle: "游戏业务格局",
+    heroDesc: "横向对照中文传媒（智明星通）、皖新传媒（方块游戏）、凤凰出版、浙版传媒（《黑神话：悟空》出版方）、中信出版与中南传媒等传统出版集团，以及数字出版跨界与腾讯/网易/米哈游/游戏科学等标杆厂商。",
+    aiBtn: "生成游戏格局研判",
+    aiPrompt: "对比分析中国传统国有出版集团切入游戏产业的四条路径——中文传媒并购出海手游（智明星通）、皖新传媒运营PC单机平台（方块游戏）、浙版传媒担任《黑神话：悟空》版号出版方（不参与流水分成）、中信出版与天闻角川做游戏衍生设定集画集，并与阅文IP授权及腾讯/网易/米哈游/游戏科学对照",
+    matrixTitle: "游戏业务全景对比表",
+    searchPlaceholder: "检索集团、游戏名、智明星通/方块/黑神话...",
+    streamTitle: "游戏业务动态流",
+    scopeLabel: "仅看游戏与版号/IP",
+    colWorks: "旗下平台 / 代表游戏与发行",
+    colAi: "AI 技术与出版 / 研发角色",
+    cardWorksLabel: "代表游戏/平台",
+    cardAiLabel: "AI 与角色定位",
+    kpi: [
+      { label: "游戏矩阵追踪主体" },
+      { label: "国有出版集团", key: "trad_count", sub: "出海手游 / 单机平台 / 版号 / 设定集" },
+      { label: "数字出版跨界", key: "digital_benchmark_count", sub: "网文IP授权 / 海外互动叙事" },
+      { label: "游戏厂商标杆", key: "game_benchmark_count" },
+    ],
+    groupTabs: [
+      { value: "", label: "全部主体" },
+      { value: "TRAD_ALL", label: "国有出版集团" },
+      { value: "DIGITAL_BENCHMARK", label: "数字出版跨界" },
+      { value: "GAME_BENCHMARK", label: "游戏厂商标杆" },
+    ],
+  },
 };
 
 const SHORT_DRAMA_STAGE_LABELS = {
@@ -47,6 +140,7 @@ const state = {
   pubSectorFilter: "",
   pubRegionFilter: "",
   radarMediaFilter: "",
+  activeVertical: "SHORT_DRAMA",
   cdGroupFilter: "",
   cdStageFilter: "",
   cdIntelScope: "SHORT_DRAMA",
@@ -182,7 +276,8 @@ window.switchMainTab = function switchMainTab(tabName) {
 function switchPubSub(subName) {
   state.currentPubSub = subName;
   document.querySelectorAll(".pub-sub-panel").forEach((p) => p.classList.add("hidden"));
-  const panel = document.getElementById(`pub-sub-${subName}`);
+  const verticalTrack = VERTICAL_SUB_TO_TRACK[subName];
+  const panel = document.getElementById(verticalTrack ? "pub-sub-china_drama" : `pub-sub-${subName}`);
   if (panel) panel.classList.remove("hidden");
 
   document.querySelectorAll(".pub-sub-btn").forEach((b) => {
@@ -191,7 +286,7 @@ function switchPubSub(subName) {
 
   if (subName === "radar") loadIntelligence();
   if (subName === "publishers") renderPublishers();
-  if (subName === "china_drama") loadChinaShortDrama();
+  if (verticalTrack) openVerticalTab(verticalTrack);
   if (subName === "ecosystem") loadEcosystemAndGovernance();
   if (subName === "matrix") loadMatrixAndFinancials();
   if (subName === "pdf") loadDocuments();
@@ -2389,7 +2484,7 @@ async function loadIntelligence() {
               <span class="px-2 py-0.5 rounded tag-ssci font-medium">${esc(SECTOR_LABELS[it.publisher_sector] || it.publisher_sector)}</span>
               <span class="font-semibold text-[#1c1917]">${esc(pubLabel)}</span>
               ${it.segment_name ? `<span class="text-stone-500">· ${esc(it.segment_name)}</span>` : ""}
-              <span class="px-2 py-0.5 rounded ${it.category === "SHORT_DRAMA" ? "bg-[#faf0ec] text-[#9c351e] border border-[#e6c8ba] font-medium" : "tag-esci"}">${esc(CATEGORY_LABELS[it.category] || it.category)}</span>
+              <span class="px-2 py-0.5 rounded ${getCategoryPillClass(it.category)}">${esc(CATEGORY_LABELS[it.category] || it.category)}</span>
               <span class="text-stone-400 font-mono">${esc(it.event_date)}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
@@ -2541,10 +2636,99 @@ window.jumpToPublisher = (pubId) => {
 
 // ---------- SUB 2.5: China Domestic Publishers & Short-Drama Module ----------
 function getCdGroupBadgeClass(gt) {
+  if (gt === "GAME_BENCHMARK") return "bg-[#eef2ff] text-[#312e81] border border-[#c7d2fe]";
   if (gt === "DIGITAL_BENCHMARK") return "bg-[#faf0ec] text-[#9c351e] border border-[#e6c8ba]";
   if (gt === "PRIVATE_BOOK") return "tag-esci";
   if (gt === "TRAD_PRESS") return "tag-oa";
   return "tag-ssci";
+}
+
+function getCategoryPillClass(cat) {
+  if (cat === "SHORT_DRAMA") return "bg-[#faf0ec] text-[#9c351e] border border-[#e6c8ba] font-medium";
+  if (cat === "WEB_FICTION") return "bg-[#e7f4ee] text-[#166534] border border-[#bbf7d0] font-medium";
+  if (cat === "GAMING") return "bg-[#eef2ff] text-[#312e81] border border-[#c7d2fe] font-medium";
+  return "tag-esci";
+}
+
+function renderVerticalGroupTabs(cfg) {
+  const host = document.getElementById("cd-group-tabs");
+  if (!host) return;
+  host.innerHTML = cfg.groupTabs
+    .map((t) => {
+      const active = (state.cdGroupFilter || "") === t.value;
+      const cls = active
+        ? "cd-group-btn sub-tab-active px-3 py-1.5 rounded text-xs border"
+        : "cd-group-btn px-3 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700 hover:border-stone-500";
+      return `<button type="button" data-cd-group="${esc(t.value)}" class="${cls}">${esc(t.label)}</button>`;
+    })
+    .join("");
+  host.querySelectorAll(".cd-group-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.cdGroupFilter = btn.dataset.cdGroup || "";
+      renderVerticalGroupTabs(VERTICAL_CONFIG[state.activeVertical] || VERTICAL_CONFIG.SHORT_DRAMA);
+      loadChinaShortDramaProfiles();
+    });
+  });
+}
+
+function openVerticalTab(track) {
+  const tk = VERTICAL_CONFIG[track] ? track : "SHORT_DRAMA";
+  const cfg = VERTICAL_CONFIG[tk];
+  state.activeVertical = tk;
+  state.cdGroupFilter = "";
+  state.cdStageFilter = "";
+  state.cdIntelScope = tk;
+  state.cdMediaFilter = "";
+
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = v;
+  };
+  setTxt("cd-eyebrow", cfg.eyebrow);
+  setTxt("cd-hero-title", cfg.heroTitle);
+  setTxt("cd-hero-desc", cfg.heroDesc);
+  setTxt("cd-matrix-title", cfg.matrixTitle);
+  setTxt("cd-stream-title", cfg.streamTitle);
+  setTxt("btn-cd-ai-prompt", cfg.aiBtn);
+  setTxt("cd-kpi-lbl-1", cfg.kpi[0].label);
+  setTxt("cd-kpi-lbl-2", cfg.kpi[1].label);
+  setTxt("cd-kpi-sub-2", cfg.kpi[1].sub);
+  setTxt("cd-kpi-lbl-3", cfg.kpi[2].label);
+  setTxt("cd-kpi-sub-3", cfg.kpi[2].sub);
+  setTxt("cd-kpi-lbl-4", cfg.kpi[3].label);
+
+  const profQ = document.getElementById("cd-profile-q");
+  if (profQ) {
+    profQ.value = "";
+    profQ.placeholder = cfg.searchPlaceholder;
+  }
+  const stageSel = document.getElementById("cd-stage-filter");
+  if (stageSel) stageSel.value = "";
+  const pubSel = document.getElementById("cd-intel-publisher");
+  if (pubSel) pubSel.value = "";
+  const intelQ = document.getElementById("cd-intel-q");
+  if (intelQ) intelQ.value = "";
+
+  const scopeTrackBtn = document.getElementById("btn-cd-scope-track");
+  if (scopeTrackBtn) {
+    scopeTrackBtn.dataset.cdScope = tk;
+    scopeTrackBtn.textContent = cfg.scopeLabel;
+  }
+  document.querySelectorAll(".cd-scope-btn").forEach((b) => {
+    const active = (b.dataset.cdScope || "") === tk;
+    b.className = active
+      ? "cd-scope-btn sub-tab-active px-2.5 py-1.5 rounded text-xs border"
+      : "cd-scope-btn px-2.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700";
+  });
+  document.querySelectorAll(".cd-media-btn").forEach((b) => {
+    const active = (b.dataset.cdMedia || "") === "";
+    b.className = active
+      ? "cd-media-btn sub-tab-active px-2 py-0.5 rounded border"
+      : "cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]";
+  });
+
+  renderVerticalGroupTabs(cfg);
+  loadChinaShortDrama();
 }
 
 function getCdStageBadgeClass(st) {
@@ -2567,13 +2751,15 @@ function getCdIntelParams() {
 }
 
 async function loadChinaShortDramaProfiles() {
+  const tk = state.activeVertical || "SHORT_DRAMA";
+  const cfg = VERTICAL_CONFIG[tk] || VERTICAL_CONFIG.SHORT_DRAMA;
   const params = new URLSearchParams();
   if (state.cdGroupFilter) params.set("group_type", state.cdGroupFilter);
   if (state.cdStageFilter) params.set("stage", state.cdStageFilter);
   const q = document.getElementById("cd-profile-q")?.value.trim() || "";
   if (q) params.set("q", q);
 
-  const data = await api(`/api/short-drama/profiles?${params.toString()}`);
+  const data = await api(`/api/verticals/${encodeURIComponent(tk)}/profiles?${params.toString()}`);
   const s = data.summary || {};
   const setTxt = (id, v) => {
     const el = document.getElementById(id);
@@ -2581,22 +2767,22 @@ async function loadChinaShortDramaProfiles() {
   };
   setTxt("cd-kpi-total", s.total ?? 0);
   setTxt("cd-kpi-cn-total", s.china_publishers_total ?? 0);
-  setTxt("cd-kpi-trad", s.trad_count ?? 0);
-  setTxt("cd-kpi-private", s.private_book_count ?? 0);
-  setTxt("cd-kpi-digital", s.digital_benchmark_count ?? 0);
+  setTxt("cd-kpi-trad", s[cfg.kpi[1].key] ?? 0);
+  setTxt("cd-kpi-private", s[cfg.kpi[2].key] ?? 0);
+  setTxt("cd-kpi-digital", s[cfg.kpi[3].key] ?? 0);
   setTxt("cd-kpi-active", (s.scaled_count || 0) + (s.pilot_count || 0));
 
   const rows = data.profiles || [];
-  setTxt("cd-matrix-meta", `当前显示 ${rows.length} / ${s.total ?? rows.length} 家出版主体`);
+  setTxt("cd-matrix-meta", `当前显示 ${rows.length} / ${s.total ?? rows.length} 家主体`);
 
   const tableEl = document.getElementById("cd-matrix-table");
   const cardsEl = document.getElementById("cd-matrix-cards");
   if (!rows.length) {
     if (tableEl) {
-      tableEl.innerHTML = `<tbody><tr><td class="py-10 text-center text-stone-400">当前筛选条件下暂无短剧业务档案。</td></tr></tbody>`;
+      tableEl.innerHTML = `<tbody><tr><td class="py-10 text-center text-stone-400">当前筛选条件下暂无该业务档案。</td></tr></tbody>`;
     }
     if (cardsEl) {
-      cardsEl.innerHTML = `<div class="p-8 text-center text-stone-400 text-xs border border-stone-200 rounded">当前筛选条件下暂无短剧业务档案。</div>`;
+      cardsEl.innerHTML = `<div class="p-8 text-center text-stone-400 text-xs border border-stone-200 rounded">当前筛选条件下暂无该业务档案。</div>`;
     }
     return;
   }
@@ -2605,11 +2791,11 @@ async function loadChinaShortDramaProfiles() {
     const thead = `
       <thead>
         <tr class="bg-[#1e1e1e] text-stone-100">
-          <th class="text-left py-2.5 px-3 font-semibold min-w-[165px]">出版主体与阶段</th>
+          <th class="text-left py-2.5 px-3 font-semibold min-w-[165px]">主体与推进阶段</th>
           <th class="text-left py-2.5 px-2.5 font-semibold min-w-[140px]">切入路径与模式</th>
-          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[180px]">代表短剧 / 项目与渠道</th>
+          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[180px]">${esc(cfg.colWorks)}</th>
           <th class="text-left py-2.5 px-2.5 font-semibold min-w-[155px]">商业化与变现</th>
-          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[155px]">AI 短剧 / 漫剧应用</th>
+          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[155px]">${esc(cfg.colAi)}</th>
           <th class="text-left py-2.5 px-2.5 font-semibold min-w-[180px]">财务表现与策略要点</th>
         </tr>
       </thead>
@@ -2677,9 +2863,9 @@ async function loadChinaShortDramaProfiles() {
             </div>
             <div class="space-y-1.5 leading-relaxed">
               <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">切入路径：</span><span class="text-stone-700">${esc(r.entry_mode || "-")}</span></div>
-              <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">代表项目：</span><span class="text-stone-700">${esc(r.representative_works || "-")}</span>${r.platforms ? `<div class="text-[11px] text-stone-500 mt-0.5">渠道：${esc(r.platforms)}</div>` : ""}</div>
+              <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">${esc(cfg.cardWorksLabel)}：</span><span class="text-stone-700">${esc(r.representative_works || "-")}</span>${r.platforms ? `<div class="text-[11px] text-stone-500 mt-0.5">渠道：${esc(r.platforms)}</div>` : ""}</div>
               <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">商业化：</span><span class="text-stone-700">${esc(r.monetization || "-")}</span></div>
-              <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">AI 漫剧/短剧：</span><span class="text-stone-700">${esc(r.ai_usage || "-")}</span></div>
+              <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">${esc(cfg.cardAiLabel)}：</span><span class="text-stone-700">${esc(r.ai_usage || "-")}</span></div>
               <div class="p-2 rounded bg-[#faf6f2] border border-[#e6c8ba]/80"><span class="font-semibold text-[#9c351e]">财报与策略：</span><span class="text-stone-800">${esc(r.financial_note || "-")}</span></div>
             </div>
             ${r.source_note ? `<div class="text-[10px] text-stone-400">来源：${esc(r.source_note)}</div>` : ""}
@@ -2716,7 +2902,7 @@ async function loadChinaShortDramaIntel() {
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-semibold text-[#1c1917]">${esc(it.publisher_name_zh || it.publisher_name)}</span>
               ${it.segment_name ? `<span class="text-stone-500">· ${esc(it.segment_name)}</span>` : ""}
-              <span class="px-2 py-0.5 rounded ${it.category === "SHORT_DRAMA" ? "bg-[#faf0ec] text-[#9c351e] border border-[#e6c8ba] font-medium" : "tag-esci"}">${esc(CATEGORY_LABELS[it.category] || it.category)}</span>
+              <span class="px-2 py-0.5 rounded ${getCategoryPillClass(it.category)}">${esc(CATEGORY_LABELS[it.category] || it.category)}</span>
               <span class="text-stone-400 font-mono">${esc(it.event_date)}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
@@ -2939,7 +3125,7 @@ async function loadMatrixAndFinancials() {
     type: "doughnut",
     data: {
       labels: catData.map((c) => CATEGORY_LABELS[c.category] || c.category),
-      datasets: [{ data: catData.map((c) => c.count), backgroundColor: ["#1b2a4a", "#bf462b", "#eab308", "#2f6f4e", "#78716c", "#a8a29e", "#9c351e"], borderWidth: 2, borderColor: "#ffffff" }],
+      datasets: [{ data: catData.map((c) => c.count), backgroundColor: ["#1b2a4a", "#bf462b", "#eab308", "#2f6f4e", "#78716c", "#a8a29e", "#9c351e", "#0f766e", "#4338ca"], borderWidth: 2, borderColor: "#ffffff" }],
     },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } } },
   });
@@ -3552,7 +3738,7 @@ async function refreshUserScopedViews() {
     switchSavedTab(state.savedTab);
   } else if (state.currentMainTab === "publisher_hub" && state.currentPubSub === "radar") {
     loadIntelligence();
-  } else if (state.currentMainTab === "publisher_hub" && state.currentPubSub === "china_drama") {
+  } else if (state.currentMainTab === "publisher_hub" && VERTICAL_SUB_TO_TRACK[state.currentPubSub]) {
     loadChinaShortDramaIntel();
   }
 }
@@ -3922,18 +4108,10 @@ function bindEvents() {
     });
   }
 
-  // China Domestic Publishers & Short-Drama Sub-Tab Filters
-  document.querySelectorAll(".cd-group-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.cdGroupFilter = btn.dataset.cdGroup || "";
-      document.querySelectorAll(".cd-group-btn").forEach((b) => {
-        b.className =
-          b === btn
-            ? "cd-group-btn sub-tab-active px-3 py-1.5 rounded text-xs border"
-            : "cd-group-btn px-3 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700 hover:border-stone-500";
-      });
-      loadChinaShortDramaProfiles();
-    });
+  // Cross-Media Vertical Sub-Tabs (短剧 / 网文 / 游戏) Filters
+  document.getElementById("btn-cd-ai-prompt")?.addEventListener("click", () => {
+    const cfg = VERTICAL_CONFIG[state.activeVertical] || VERTICAL_CONFIG.SHORT_DRAMA;
+    window.quickAiPrompt(cfg.aiPrompt);
   });
 
   document.getElementById("cd-stage-filter")?.addEventListener("change", (e) => {
@@ -3970,7 +4148,7 @@ function bindEvents() {
             : "cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]";
       });
       // When choosing a specific domestic media outlet, widen scope to all domestic news so users see full coverage
-      if (state.cdMediaFilter && state.cdIntelScope === "SHORT_DRAMA") {
+      if (state.cdMediaFilter && state.cdIntelScope) {
         state.cdIntelScope = "";
         document.querySelectorAll(".cd-scope-btn").forEach((b) => {
           const active = (b.dataset.cdScope || "") === "";

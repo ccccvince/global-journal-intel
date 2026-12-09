@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_04" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_05" />
   <script defer src="/static/chart.umd.min.js?v=4.4.3"></script>
   <style>
     html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
@@ -64,7 +64,7 @@
       <div class="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-xs">
         <a href="#sec-health" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">监控与备份</a>
         <a href="#sec-intel" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">情报条目管理</a>
-        <a href="#sec-short-drama" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">短剧矩阵管理</a>
+        <a href="#sec-short-drama" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">短剧/网文/游戏矩阵</a>
         <a href="#sec-pdf" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">年报 PDF 精洗</a>
         <a href="#sec-fin" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">财报与板块录入</a>
         <a href="#sec-rss" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">RSS 信源管理</a>
@@ -179,6 +179,8 @@
                 <option value="MA_REORG">并购与板块重组</option>
                 <option value="FINANCIAL">财报与业绩</option>
                 <option value="SHORT_DRAMA">短剧与IP转化</option>
+                <option value="WEB_FICTION">网文与数字阅读</option>
+                <option value="GAMING">游戏与版号/IP</option>
               </select>
             </div>
             <div>
@@ -235,17 +237,32 @@
       <section id="sec-short-drama" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div class="text-[11px] font-semibold tracking-wider text-[#bf462b] uppercase">CHINA SHORT-DRAMA MATRIX · 仅管理员可见</div>
-            <h2 class="font-editorial text-base font-bold text-[#1c1917]">中国出版商短剧业务矩阵管理（新增 / 更新 / 删除）</h2>
-            <p class="text-xs text-stone-500 mt-0.5">维护前台「出版商情报 → 中国出版与短剧」横向对比矩阵。点击下方列表中任意主体的「编辑」即可快速更新。</p>
+            <div class="text-[11px] font-semibold tracking-wider text-[#bf462b] uppercase">VERTICAL BUSINESS MATRICES · 仅管理员可见</div>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">短剧 / 网文 / 游戏业务矩阵管理（新增 / 更新 / 删除）</h2>
+            <p class="text-xs text-stone-500 mt-0.5">切换赛道即可维护前台「短剧业务」「网文业务」「游戏业务」三张全景对比表。点击列表中任意主体的「编辑」可快速更新。</p>
           </div>
-          <button type="button" onclick="loadAdminShortDrama()" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs text-stone-700">刷新矩阵</button>
+          <div class="flex items-center gap-2">
+            <select id="adm-sd-filter-track" onchange="onAdminTrackChange(this.value)" class="px-2.5 py-1.5 rounded border border-[#bf462b] bg-[#faf6f2] text-[#9c351e] text-xs font-semibold">
+              <option value="SHORT_DRAMA">当前赛道：短剧业务</option>
+              <option value="WEB_FICTION">当前赛道：网文业务</option>
+              <option value="GAMING">当前赛道：游戏业务</option>
+            </select>
+            <button type="button" onclick="loadAdminShortDrama()" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs text-stone-700">刷新矩阵</button>
+          </div>
         </div>
 
         <form id="adm-form-sd" class="p-4 rounded bg-[#faf9f6] border border-stone-200 space-y-3 text-xs">
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
-              <label class="block text-stone-600 mb-1">出版主体 *</label>
+              <label class="block text-stone-600 mb-1">业务赛道 *</label>
+              <select id="adm-sd-track" required class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white">
+                <option value="SHORT_DRAMA">短剧业务</option>
+                <option value="WEB_FICTION">网文业务</option>
+                <option value="GAMING">游戏业务</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">出版 / 标杆主体 *</label>
               <select id="adm-sd-pub" required class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white"></select>
             </div>
             <div>
@@ -255,6 +272,7 @@
                 <option value="TRAD_PRESS">传统出版社</option>
                 <option value="PRIVATE_BOOK">民营头部书业</option>
                 <option value="DIGITAL_BENCHMARK">数字出版标杆</option>
+                <option value="GAME_BENCHMARK">游戏厂商标杆</option>
               </select>
             </div>
             <div>
@@ -445,6 +463,8 @@
                   <option value="大众图书与有声书">大众图书与有声书</option>
                   <option value="大众图书与视听IP">大众图书与视听IP</option>
                   <option value="数字出版与微短剧">数字出版与微短剧</option>
+                  <option value="网文与数字阅读">网文与数字阅读</option>
+                  <option value="游戏与数字娱乐">游戏与数字娱乐</option>
                   <option value="教育出版与测评">教育出版与测评</option>
                   <option value="会展与B2B服务">会展与B2B服务</option>
                 </select>
@@ -940,6 +960,7 @@
       TRAD_PRESS: "传统出版社",
       PRIVATE_BOOK: "民营头部书业",
       DIGITAL_BENCHMARK: "数字出版标杆",
+      GAME_BENCHMARK: "游戏厂商标杆",
     };
     const SD_STAGE_MAP = {
       SCALED: "规模化量产",
@@ -948,8 +969,15 @@
       WATCHING: "审慎观望",
     };
 
+    window.onAdminTrackChange = (track) => {
+      const formSel = document.getElementById("adm-sd-track");
+      if (formSel) formSel.value = track;
+      loadAdminShortDrama();
+    };
+
     window.loadAdminShortDrama = async () => {
-      const res = await api("/api/short-drama/profiles");
+      const track = document.getElementById("adm-sd-filter-track")?.value || "SHORT_DRAMA";
+      const res = await api(`/api/verticals/${encodeURIComponent(track)}/profiles`);
       cachedShortDrama = res.profiles || [];
       const tbody = document.getElementById("adm-sd-tbody");
       if (!tbody) return;
@@ -966,12 +994,15 @@
                 <button type="button" onclick="deleteAdminShortDrama('${esc(r.publisher_id)}')" class="text-[#9c351e] hover:underline">删除</button>
               </td>
             </tr>`).join("")
-        : `<tr><td colspan="6" class="py-6 text-center text-stone-400">暂无短剧业务矩阵记录</td></tr>`;
+        : `<tr><td colspan="6" class="py-6 text-center text-stone-400">当前赛道暂无矩阵记录</td></tr>`;
     };
 
     window.editAdminShortDrama = (pubId) => {
       const row = cachedShortDrama.find(r => r.publisher_id === pubId);
       if (!row) return;
+      const track = document.getElementById("adm-sd-filter-track")?.value || "SHORT_DRAMA";
+      const tkEl = document.getElementById("adm-sd-track");
+      if (tkEl) tkEl.value = row.track || track;
       document.getElementById("adm-sd-pub").value = row.publisher_id;
       document.getElementById("adm-sd-group").value = row.group_type || "STATE_GROUP";
       document.getElementById("adm-sd-stage").value = row.stage || "EXPLORING";
@@ -983,17 +1014,21 @@
       document.getElementById("adm-sd-financial").value = row.financial_note || "";
       document.getElementById("adm-sd-source").value = row.source_note || "";
       document.getElementById("sec-short-drama").scrollIntoView({ behavior: "smooth" });
-      toast(`已载入「${row.publisher_name_zh || row.publisher_name}」短剧档案，修改后点击保存即可更新`);
+      toast(`已载入「${row.publisher_name_zh || row.publisher_name}」档案，修改后点击保存即可更新`);
     };
 
     window.resetAdminShortDramaForm = () => {
+      const track = document.getElementById("adm-sd-filter-track")?.value || "SHORT_DRAMA";
       document.getElementById("adm-form-sd")?.reset();
+      const tkEl = document.getElementById("adm-sd-track");
+      if (tkEl) tkEl.value = track;
     };
 
     window.deleteAdminShortDrama = async (pubId) => {
-      if (!confirm("确定从短剧对比矩阵中移除该出版主体？（不会删除出版商本身）")) return;
-      await api(`/api/short-drama/profiles/${encodeURIComponent(pubId)}`, { method: "DELETE" });
-      toast("已删除短剧矩阵记录");
+      const track = document.getElementById("adm-sd-filter-track")?.value || "SHORT_DRAMA";
+      if (!confirm("确定从当前赛道对比矩阵中移除该主体？（不会删除主体本身）")) return;
+      await api(`/api/verticals/${encodeURIComponent(track)}/profiles/${encodeURIComponent(pubId)}`, { method: "DELETE" });
+      toast("已删除矩阵记录");
       loadAdminShortDrama();
     };
 
@@ -1566,7 +1601,8 @@
     document.getElementById("adm-form-sd").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        await api("/api/short-drama/profiles", {
+        const track = document.getElementById("adm-sd-track").value || "SHORT_DRAMA";
+        await api(`/api/verticals/${encodeURIComponent(track)}/profiles`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1582,7 +1618,9 @@
             source_note: document.getElementById("adm-sd-source").value,
           }),
         });
-        toast("短剧矩阵档案已保存");
+        const fSel = document.getElementById("adm-sd-filter-track");
+        if (fSel) fSel.value = track;
+        toast("业务矩阵档案已保存");
         loadAdminShortDrama();
       } catch (err) { toast(err.message, true); }
     });

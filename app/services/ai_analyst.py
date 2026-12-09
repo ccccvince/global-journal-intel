@@ -59,9 +59,9 @@ def _retrieve_context(question: str, publisher_id: str = "", sector: str = "") -
             dict(r)
             for r in conn.execute(
                 """
-                SELECT sd.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector
-                FROM short_drama_profiles sd
-                JOIN publishers p ON p.id = sd.publisher_id
+                SELECT vp.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector
+                FROM vertical_profiles vp
+                JOIN publishers p ON p.id = vp.publisher_id
                 """
             ).fetchall()
         ]
@@ -99,10 +99,23 @@ def _retrieve_context(question: str, publisher_id: str = "", sector: str = "") -
     )[:6]
 
     q_low = question.lower()
-    drama_triggers = ("短剧", "微短剧", "漫剧", "国内", "中国出版", "出版社", "红果", "阅文", "掌阅", "中文在线", "磨铁", "中信", "广东人民", "广西出版", "ip转化")
+    drama_triggers = (
+        "短剧", "微短剧", "漫剧", "网文", "网络文学", "免费阅读", "付费阅读", "番茄", "晋江", "七猫", "咪咕",
+        "游戏", "版号", "单机", "智明星通", "方块游戏", "中文传媒", "皖新传媒", "黑神话", "米哈游", "腾讯游戏", "网易游戏",
+        "国内", "中国出版", "出版社", "红果", "阅文", "掌阅", "中文在线", "磨铁", "中信", "广东人民", "广西出版", "ip转化",
+    )
+    track_filter = ""
+    if any(k in q_low for k in ("游戏", "版号", "单机", "智明星通", "方块游戏", "黑神话", "米哈游")) and "短剧" not in q_low and "网文" not in q_low:
+        track_filter = "GAMING"
+    elif any(k in q_low for k in ("网文", "网络文学", "番茄小说", "晋江", "七猫", "咪咕", "免费阅读")) and "短剧" not in q_low and "游戏" not in q_low:
+        track_filter = "WEB_FICTION"
+    elif any(k in q_low for k in ("短剧", "微短剧", "漫剧")) and "网文" not in q_low and "游戏" not in q_low:
+        track_filter = "SHORT_DRAMA"
+
     if any(k in q_low for k in drama_triggers):
+        pool = [r for r in drama_rows if not track_filter or r.get("track") == track_filter]
         scored_drama = sorted(
-            drama_rows,
+            pool,
             key=lambda r: (
                 score_row(
                     f"{r['publisher_name_zh']} {r['entry_mode']} {r['representative_works']} {r['platforms']} {r['monetization']} {r['ai_usage']} {r['financial_note']}"

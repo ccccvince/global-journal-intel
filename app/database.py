@@ -165,6 +165,24 @@ def init_db() -> None:
                 FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS vertical_profiles (
+                track TEXT NOT NULL DEFAULT 'SHORT_DRAMA', -- SHORT_DRAMA, WEB_FICTION, GAMING
+                publisher_id TEXT NOT NULL,
+                group_type TEXT NOT NULL DEFAULT 'STATE_GROUP', -- STATE_GROUP, TRAD_PRESS, PRIVATE_BOOK, DIGITAL_BENCHMARK, GAME_BENCHMARK
+                entry_mode TEXT DEFAULT '',
+                stage TEXT NOT NULL DEFAULT 'EXPLORING', -- SCALED, PILOT, EXPLORING, WATCHING
+                representative_works TEXT DEFAULT '',
+                platforms TEXT DEFAULT '',
+                monetization TEXT DEFAULT '',
+                ai_usage TEXT DEFAULT '',
+                financial_note TEXT DEFAULT '',
+                source_note TEXT DEFAULT '',
+                updated_at TEXT DEFAULT '',
+                PRIMARY KEY (track, publisher_id),
+                FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_vertical_profiles_track ON vertical_profiles(track);
+
             CREATE TABLE IF NOT EXISTS segment_financials (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 publisher_id TEXT NOT NULL,
@@ -370,6 +388,26 @@ def init_db() -> None:
         ]:
             if col_name not in ac_cols:
                 conn.execute(f"ALTER TABLE article_cache ADD COLUMN {col_name} {col_def}")
+
+        # One-time migration of legacy short_drama_profiles into unified vertical_profiles
+        vp_migrated = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'migrated_vertical_profiles_v1'"
+        ).fetchone()
+        if not vp_migrated:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO vertical_profiles (
+                    track, publisher_id, group_type, entry_mode, stage, representative_works,
+                    platforms, monetization, ai_usage, financial_note, source_note, updated_at
+                )
+                SELECT 'SHORT_DRAMA', publisher_id, group_type, entry_mode, stage, representative_works,
+                       platforms, monetization, ai_usage, financial_note, source_note, updated_at
+                FROM short_drama_profiles
+                """
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('migrated_vertical_profiles_v1', '1')"
+            )
 
         # One-time migration of legacy global intelligence_items.starred=1 to owner account
         starred_migrated = conn.execute(

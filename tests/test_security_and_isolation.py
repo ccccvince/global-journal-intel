@@ -70,6 +70,10 @@ def run_all_tests() -> None:
                 ("DELETE", "/api/financials/1", None),
                 ("POST", "/api/short-drama/profiles", {"publisher_id": "gd_people_press", "group_type": "TRAD_PRESS", "stage": "PILOT"}),
                 ("DELETE", "/api/short-drama/profiles/gd_people_press", None),
+                ("POST", "/api/verticals/WEB_FICTION/profiles", {"publisher_id": "fanqie_novel", "group_type": "DIGITAL_BENCHMARK", "stage": "SCALED"}),
+                ("DELETE", "/api/verticals/WEB_FICTION/profiles/fanqie_novel", None),
+                ("POST", "/api/verticals/GAMING/profiles", {"publisher_id": "chinese_media", "group_type": "STATE_GROUP", "stage": "SCALED"}),
+                ("DELETE", "/api/verticals/GAMING/profiles/chinese_media", None),
                 ("POST", "/api/journals/curated", {"name": "Fake J", "index_type": "ESCI", "discipline": "PUBLISHING"}),
                 ("DELETE", "/api/journals/curated/1", None),
                 ("GET", "/api/admin/backups", None),
@@ -223,7 +227,15 @@ def run_all_tests() -> None:
             from app.seed_data import seed_database
             seed_database()
             assert client.get("/api/short-drama/profiles").json()["summary"]["total"] == 13
-            print("[PASS] China Publishing & Short-Drama profiles, CN region filter, admin CRUD & idempotent seeding verified")
+
+            # Verify WEB_FICTION & GAMING verticals (12 profiles + 5 seeded intel each)
+            wf = client.get("/api/verticals/WEB_FICTION/profiles").json()
+            assert wf["summary"]["total"] == 12 and wf["summary"]["digital_benchmark_count"] == 6, wf["summary"]
+            gm = client.get("/api/verticals/GAMING/profiles").json()
+            assert gm["summary"]["total"] == 12 and gm["summary"]["trad_count"] == 6 and gm["summary"]["game_benchmark_count"] == 4, gm["summary"]
+            assert len(client.get("/api/intelligence?region=CN&category=WEB_FICTION").json()) == 5
+            assert len(client.get("/api/intelligence?region=CN&category=GAMING").json()) == 5
+            print("[PASS] Short-Drama (14), Web-Fiction (12) & Gaming (12) vertical matrices, CN filter, admin CRUD & idempotent seeding verified")
 
             # 8.5 Media sources directory + source_q filter + Chinese classifier accuracy
             ms = client.get("/api/media-sources").json()
@@ -264,6 +276,7 @@ def run_all_tests() -> None:
             for forbidden in ["btn-quick-fetch", "btn-open-seg-modal", "btn-open-fin-modal", "pdf-upload-form", "rss-add-form", "modal-intel", "modal-seg", "modal-fin", "adm-form-sd"]:
                 assert forbidden not in fg_html, f"Admin control {forbidden} leaked into foreground index.html!"
             assert "pub-sub-china_drama" in fg_html and 'data-pub-sub="china_drama"' in fg_html
+            assert 'data-pub-sub="web_fiction"' in fg_html and 'data-pub-sub="gaming"' in fg_html
             assert "reader-tr-bar" in fg_html and "btn-reader-translate" in fg_html
             adm_html = client.get("/admin").text
             for required in ["adm-form-intel", "adm-form-sd", "adm-pdf-form", "adm-form-fin", "adm-form-seg", "adm-rss-add-form", "btn-run-backup"]:
