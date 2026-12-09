@@ -5,6 +5,21 @@ const CATEGORY_LABELS = {
   INTEGRITY: "学术诚信与治理",
   MA_REORG: "并购与板块重组",
   FINANCIAL: "财报与业绩",
+  SHORT_DRAMA: "短剧与IP转化",
+};
+
+const SHORT_DRAMA_GROUP_LABELS = {
+  STATE_GROUP: "国有出版集团",
+  TRAD_PRESS: "传统出版社",
+  PRIVATE_BOOK: "民营头部书业",
+  DIGITAL_BENCHMARK: "数字出版标杆",
+};
+
+const SHORT_DRAMA_STAGE_LABELS = {
+  SCALED: "规模化量产",
+  PILOT: "联合试点/破冰",
+  EXPLORING: "IP孵化/探索",
+  WATCHING: "审慎观望",
 };
 
 const SECTOR_LABELS = {
@@ -31,6 +46,9 @@ const state = {
   currentDocMeta: null,
   pubSectorFilter: "",
   pubRegionFilter: "",
+  cdGroupFilter: "",
+  cdStageFilter: "",
+  cdIntelScope: "SHORT_DRAMA",
   siteTranslateLabel: "本站内置免费翻译",
   charts: { financials: null, categories: null },
   journalCache: {},
@@ -171,6 +189,7 @@ function switchPubSub(subName) {
 
   if (subName === "radar") loadIntelligence();
   if (subName === "publishers") renderPublishers();
+  if (subName === "china_drama") loadChinaShortDrama();
   if (subName === "ecosystem") loadEcosystemAndGovernance();
   if (subName === "matrix") loadMatrixAndFinancials();
   if (subName === "pdf") loadDocuments();
@@ -243,6 +262,16 @@ function applyPublishersData(pubs) {
     .join("");
   const fp = document.getElementById("filter-publisher");
   if (fp) fp.innerHTML = `<option value="">全部出版商</option>${optionsHtml}`;
+  const cdPubSel = document.getElementById("cd-intel-publisher");
+  if (cdPubSel) {
+    const prevVal = cdPubSel.value;
+    const cnOptions = state.publishers
+      .filter((p) => (p.hq_country || "").toLowerCase().includes("china"))
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.name_zh || p.name)}</option>`)
+      .join("");
+    cdPubSel.innerHTML = `<option value="">全部中国出版商</option>${cnOptions}`;
+    if (prevVal) cdPubSel.value = prevVal;
+  }
   ["in-publisher", "pdf-publisher", "seg-publisher", "fin-publisher"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = optionsHtml;
@@ -2429,7 +2458,11 @@ const REGION_LABELS = { WEST: "欧美", EAST_ASIA: "东亚", LATAM: "拉美" };
 function renderPublishers() {
   let list = state.pubSectorFilter ? state.publishers.filter((p) => p.sector === state.pubSectorFilter) : state.publishers;
   if (state.pubRegionFilter) {
-    list = list.filter((p) => detectPubRegion(p.hq_country) === state.pubRegionFilter);
+    if (state.pubRegionFilter === "CHINA") {
+      list = list.filter((p) => (p.hq_country || "").toLowerCase().includes("china"));
+    } else {
+      list = list.filter((p) => detectPubRegion(p.hq_country) === state.pubRegionFilter);
+    }
   }
   if (!list.length) {
     document.getElementById("publisher-grid").innerHTML = `<div class="lg:col-span-2 bg-white border border-[#e5e2dc] rounded p-10 text-center text-stone-400 text-sm">当前筛选条件下暂无出版商记录。</div>`;
@@ -2487,6 +2520,235 @@ window.jumpToPublisher = (pubId) => {
   document.getElementById("filter-publisher").value = pubId;
   switchPubSub("radar");
 };
+
+// ---------- SUB 2.5: China Domestic Publishers & Short-Drama Module ----------
+function getCdGroupBadgeClass(gt) {
+  if (gt === "DIGITAL_BENCHMARK") return "bg-[#faf0ec] text-[#9c351e] border border-[#e6c8ba]";
+  if (gt === "PRIVATE_BOOK") return "tag-esci";
+  if (gt === "TRAD_PRESS") return "tag-oa";
+  return "tag-ssci";
+}
+
+function getCdStageBadgeClass(st) {
+  if (st === "SCALED") return "bg-[#1c1917] text-white";
+  if (st === "PILOT") return "bg-[#bf462b] text-white";
+  if (st === "EXPLORING") return "bg-[#f5f4f0] text-[#1b2a4a] border border-stone-300";
+  return "bg-stone-100 text-stone-500 border border-stone-200";
+}
+
+function getCdIntelParams() {
+  const params = new URLSearchParams();
+  params.set("region", "CN");
+  if (state.cdIntelScope) params.set("category", state.cdIntelScope);
+  const pub = document.getElementById("cd-intel-publisher")?.value || "";
+  const q = document.getElementById("cd-intel-q")?.value.trim() || "";
+  if (pub) params.set("publisher_id", pub);
+  if (q) params.set("q", q);
+  return params;
+}
+
+async function loadChinaShortDramaProfiles() {
+  const params = new URLSearchParams();
+  if (state.cdGroupFilter) params.set("group_type", state.cdGroupFilter);
+  if (state.cdStageFilter) params.set("stage", state.cdStageFilter);
+  const q = document.getElementById("cd-profile-q")?.value.trim() || "";
+  if (q) params.set("q", q);
+
+  const data = await api(`/api/short-drama/profiles?${params.toString()}`);
+  const s = data.summary || {};
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = v;
+  };
+  setTxt("cd-kpi-total", s.total ?? 0);
+  setTxt("cd-kpi-cn-total", s.china_publishers_total ?? 0);
+  setTxt("cd-kpi-trad", s.trad_count ?? 0);
+  setTxt("cd-kpi-private", s.private_book_count ?? 0);
+  setTxt("cd-kpi-digital", s.digital_benchmark_count ?? 0);
+  setTxt("cd-kpi-active", (s.scaled_count || 0) + (s.pilot_count || 0));
+
+  const rows = data.profiles || [];
+  setTxt("cd-matrix-meta", `当前显示 ${rows.length} / ${s.total ?? rows.length} 家出版主体`);
+
+  const tableEl = document.getElementById("cd-matrix-table");
+  const cardsEl = document.getElementById("cd-matrix-cards");
+  if (!rows.length) {
+    if (tableEl) {
+      tableEl.innerHTML = `<tbody><tr><td class="py-10 text-center text-stone-400">当前筛选条件下暂无短剧业务档案。</td></tr></tbody>`;
+    }
+    if (cardsEl) {
+      cardsEl.innerHTML = `<div class="p-8 text-center text-stone-400 text-xs border border-stone-200 rounded">当前筛选条件下暂无短剧业务档案。</div>`;
+    }
+    return;
+  }
+
+  if (tableEl) {
+    const thead = `
+      <thead>
+        <tr class="bg-[#1e1e1e] text-stone-100">
+          <th class="text-left py-2.5 px-3 font-semibold min-w-[165px]">出版主体与阶段</th>
+          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[140px]">切入路径与模式</th>
+          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[180px]">代表短剧 / 项目与渠道</th>
+          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[155px]">商业化与变现</th>
+          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[155px]">AI 短剧 / 漫剧应用</th>
+          <th class="text-left py-2.5 px-2.5 font-semibold min-w-[180px]">财务表现与策略要点</th>
+        </tr>
+      </thead>
+    `;
+    const tbody = rows
+      .map((r) => {
+        const gLabel = SHORT_DRAMA_GROUP_LABELS[r.group_type] || r.group_type;
+        const stLabel = SHORT_DRAMA_STAGE_LABELS[r.stage] || r.stage;
+        const platChips = (r.platforms || "")
+          .split(/[、,，]+/)
+          .map((x) => x.trim())
+          .filter(Boolean)
+          .slice(0, 4)
+          .map((x) => `<span class="px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-stone-600 text-[10px]">${esc(x)}</span>`)
+          .join("");
+        return `
+          <tr class="border-b border-stone-200 hover:bg-[#faf9f6] align-top">
+            <td class="py-3 px-3">
+              <div class="font-editorial font-bold text-sm text-[#1c1917] leading-snug">${esc(r.publisher_name_zh || r.publisher_name)}</div>
+              <div class="text-[11px] text-stone-500 mt-0.5">${esc(r.parent_group || r.publisher_name)}</div>
+              <div class="flex flex-wrap items-center gap-1 mt-1.5">
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${getCdGroupBadgeClass(r.group_type)}">${esc(gLabel)}</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${getCdStageBadgeClass(r.stage)}">${esc(stLabel)}</span>
+              </div>
+              <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                <button type="button" onclick="filterChinaDramaIntelByPub('${esc(r.publisher_id)}')" class="text-[#bf462b] hover:underline font-medium">查看动态 (${r.intel_count || 0})</button>
+                ${r.ir_url ? `<a href="${esc(r.ir_url)}" target="_blank" rel="noopener" class="text-stone-400 hover:text-stone-700 hover:underline">官网</a>` : ""}
+              </div>
+            </td>
+            <td class="py-3 px-2.5 text-stone-700 leading-relaxed font-medium">${esc(r.entry_mode || "-")}</td>
+            <td class="py-3 px-2.5 leading-relaxed">
+              <div class="text-[#1c1917]">${esc(r.representative_works || "-")}</div>
+              ${platChips ? `<div class="flex flex-wrap gap-1 mt-1.5">${platChips}</div>` : ""}
+            </td>
+            <td class="py-3 px-2.5 text-stone-700 leading-relaxed">${esc(r.monetization || "-")}</td>
+            <td class="py-3 px-2.5 text-stone-700 leading-relaxed">${esc(r.ai_usage || "-")}</td>
+            <td class="py-3 px-2.5 leading-relaxed">
+              <div class="p-2 rounded bg-[#faf6f2] border border-[#e6c8ba]/70 text-stone-800">${esc(r.financial_note || "-")}</div>
+              ${r.source_note ? `<div class="text-[10px] text-stone-400 mt-1">来源：${esc(r.source_note)}</div>` : ""}
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+    tableEl.innerHTML = `${thead}<tbody>${tbody}</tbody>`;
+  }
+
+  if (cardsEl) {
+    cardsEl.innerHTML = rows
+      .map((r) => {
+        const gLabel = SHORT_DRAMA_GROUP_LABELS[r.group_type] || r.group_type;
+        const stLabel = SHORT_DRAMA_STAGE_LABELS[r.stage] || r.stage;
+        return `
+          <div class="rounded border border-[#e5e2dc] bg-[#faf9f6] p-3.5 space-y-2.5 text-xs">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-editorial font-bold text-sm text-[#1c1917]">${esc(r.publisher_name_zh || r.publisher_name)}</div>
+                <div class="text-[11px] text-stone-500 mt-0.5 truncate">${esc(r.parent_group || r.publisher_name)}</div>
+              </div>
+              <button type="button" onclick="filterChinaDramaIntelByPub('${esc(r.publisher_id)}')" class="px-2 py-1 rounded border border-stone-300 bg-white text-[#bf462b] text-[11px] font-medium shrink-0">动态 (${r.intel_count || 0})</button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <span class="px-2 py-0.5 rounded text-[10px] font-medium ${getCdGroupBadgeClass(r.group_type)}">${esc(gLabel)}</span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-medium ${getCdStageBadgeClass(r.stage)}">${esc(stLabel)}</span>
+            </div>
+            <div class="space-y-1.5 leading-relaxed">
+              <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">切入路径：</span><span class="text-stone-700">${esc(r.entry_mode || "-")}</span></div>
+              <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">代表项目：</span><span class="text-stone-700">${esc(r.representative_works || "-")}</span>${r.platforms ? `<div class="text-[11px] text-stone-500 mt-0.5">渠道：${esc(r.platforms)}</div>` : ""}</div>
+              <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">商业化：</span><span class="text-stone-700">${esc(r.monetization || "-")}</span></div>
+              <div class="p-2 rounded bg-white border border-stone-200/70"><span class="font-semibold text-[#1c1917]">AI 漫剧/短剧：</span><span class="text-stone-700">${esc(r.ai_usage || "-")}</span></div>
+              <div class="p-2 rounded bg-[#faf6f2] border border-[#e6c8ba]/80"><span class="font-semibold text-[#9c351e]">财报与策略：</span><span class="text-stone-800">${esc(r.financial_note || "-")}</span></div>
+            </div>
+            ${r.source_note ? `<div class="text-[10px] text-stone-400">来源：${esc(r.source_note)}</div>` : ""}
+          </div>
+        `;
+      })
+      .join("");
+  }
+}
+
+async function loadChinaShortDramaIntel() {
+  const params = getCdIntelParams();
+  const items = await api(`/api/intelligence?${params.toString()}`);
+  const container = document.getElementById("cd-intel-list");
+  if (!container) return;
+
+  if (!items.length) {
+    container.innerHTML = `<div class="bg-white border border-[#e5e2dc] rounded p-10 text-center text-stone-400 text-sm">当前筛选条件下暂无国内出版与短剧动态。</div>`;
+    return;
+  }
+
+  container.innerHTML = items
+    .map((it) => {
+      const tags = (it.tags || "")
+        .split(",")
+        .filter((t) => t.trim())
+        .map((t) => `<span class="px-2 py-0.5 rounded tag-muted text-[11px]">${esc(t.trim())}</span>`)
+        .join("");
+      const cite = `${it.source_title || it.source_type}${it.page_number ? `, p.${it.page_number}` : ""}`;
+      const isEnglish = !/[\u4e00-\u9fff]/.test(it.title || "");
+      return `
+        <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-4 sm:p-5 transition">
+          <div class="flex flex-wrap items-start justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold text-[#1c1917]">${esc(it.publisher_name_zh || it.publisher_name)}</span>
+              ${it.segment_name ? `<span class="text-stone-500">· ${esc(it.segment_name)}</span>` : ""}
+              <span class="px-2 py-0.5 rounded ${it.category === "SHORT_DRAMA" ? "bg-[#faf0ec] text-[#9c351e] border border-[#e6c8ba] font-medium" : "tag-esci"}">${esc(CATEGORY_LABELS[it.category] || it.category)}</span>
+              <span class="text-stone-400 font-mono">${esc(it.event_date)}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${isEnglish ? `<button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>` : ""}
+              <button type="button" data-starred="${it.starred ? 1 : 0}" onclick="toggleStar(${it.id}, this)" class="btn-save-star ${it.starred ? "is-saved" : ""} px-2 py-1 rounded border border-stone-300 text-stone-600 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${it.starred ? "已标星" : "标星"}</span></button>
+              <span class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-200 bg-stone-50 text-stone-500"}">${it.verified ? "已核验" : "待核验"}</span>
+            </div>
+          </div>
+
+          <h3 class="font-editorial text-base font-bold text-[#1c1917] mt-2 leading-snug">
+            ${it.source_url ? `<a href="${esc(it.source_url)}" target="_blank" rel="noopener" class="hover:text-[#bf462b] hover:underline">${esc(it.title)}</a>` : esc(it.title)}
+          </h3>
+          <p class="text-sm text-stone-600 mt-1.5 leading-relaxed">${esc(it.summary)}</p>
+          <div id="intel-zh-${it.id}" class="hidden mt-2.5 p-3 rounded bg-[#f4f7fb] border border-slate-200 text-xs"></div>
+
+          ${
+            it.evidence_quote
+              ? `<div class="mt-2.5 p-2.5 rounded bg-[#f8f7f4] border-l-2 border-[#bf462b] text-xs text-stone-600">
+                   <span class="font-medium text-stone-800">研判要点 / 摘录：</span>${esc(it.evidence_quote)}
+                 </div>`
+              : ""
+          }
+
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5">${tags}</div>
+            <div class="text-xs text-stone-400">出处：<span class="text-stone-600 font-medium">${esc(cite)}</span></div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+window.filterChinaDramaIntelByPub = (pubId) => {
+  const sel = document.getElementById("cd-intel-publisher");
+  if (sel) sel.value = pubId;
+  // Switch to all domestic intel so publishers with non-SHORT_DRAMA items (e.g. CITIC AI corpus) also show up
+  state.cdIntelScope = "";
+  document.querySelectorAll(".cd-scope-btn").forEach((b) => {
+    const active = (b.dataset.cdScope || "") === "";
+    b.className = active
+      ? "cd-scope-btn sub-tab-active px-2.5 py-1.5 rounded text-xs border"
+      : "cd-scope-btn px-2.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700";
+  });
+  loadChinaShortDramaIntel();
+  document.getElementById("cd-intel-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+};
+
+async function loadChinaShortDrama() {
+  await Promise.all([loadChinaShortDramaProfiles(), loadChinaShortDramaIntel()]);
+}
 
 async function loadEcosystemAndGovernance() {
   const govSector = document.getElementById("gov-sector").value;
@@ -2656,7 +2918,7 @@ async function loadMatrixAndFinancials() {
     type: "doughnut",
     data: {
       labels: catData.map((c) => CATEGORY_LABELS[c.category] || c.category),
-      datasets: [{ data: catData.map((c) => c.count), backgroundColor: ["#1b2a4a", "#bf462b", "#eab308", "#2f6f4e", "#78716c", "#a8a29e"], borderWidth: 2, borderColor: "#ffffff" }],
+      datasets: [{ data: catData.map((c) => c.count), backgroundColor: ["#1b2a4a", "#bf462b", "#eab308", "#2f6f4e", "#78716c", "#a8a29e", "#9c351e"], borderWidth: 2, borderColor: "#ffffff" }],
     },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } } },
   });
@@ -2947,6 +3209,8 @@ async function refreshUserScopedViews() {
     switchSavedTab(state.savedTab);
   } else if (state.currentMainTab === "publisher_hub" && state.currentPubSub === "radar") {
     loadIntelligence();
+  } else if (state.currentMainTab === "publisher_hub" && state.currentPubSub === "china_drama") {
+    loadChinaShortDramaIntel();
   }
 }
 
@@ -3294,6 +3558,58 @@ function bindEvents() {
       renderPublishers();
     });
   }
+
+  // China Domestic Publishers & Short-Drama Sub-Tab Filters
+  document.querySelectorAll(".cd-group-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.cdGroupFilter = btn.dataset.cdGroup || "";
+      document.querySelectorAll(".cd-group-btn").forEach((b) => {
+        b.className =
+          b === btn
+            ? "cd-group-btn sub-tab-active px-3 py-1.5 rounded text-xs border"
+            : "cd-group-btn px-3 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700 hover:border-stone-500";
+      });
+      loadChinaShortDramaProfiles();
+    });
+  });
+
+  document.getElementById("cd-stage-filter")?.addEventListener("change", (e) => {
+    state.cdStageFilter = e.target.value;
+    loadChinaShortDramaProfiles();
+  });
+
+  let cdProfTimer;
+  document.getElementById("cd-profile-q")?.addEventListener("input", () => {
+    clearTimeout(cdProfTimer);
+    cdProfTimer = setTimeout(loadChinaShortDramaProfiles, 220);
+  });
+
+  document.querySelectorAll(".cd-scope-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.cdIntelScope = btn.dataset.cdScope || "";
+      document.querySelectorAll(".cd-scope-btn").forEach((b) => {
+        b.className =
+          b === btn
+            ? "cd-scope-btn sub-tab-active px-2.5 py-1.5 rounded text-xs border"
+            : "cd-scope-btn px-2.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700";
+      });
+      loadChinaShortDramaIntel();
+    });
+  });
+
+  document.getElementById("cd-intel-publisher")?.addEventListener("change", loadChinaShortDramaIntel);
+  let cdIntelTimer;
+  document.getElementById("cd-intel-q")?.addEventListener("input", () => {
+    clearTimeout(cdIntelTimer);
+    cdIntelTimer = setTimeout(loadChinaShortDramaIntel, 250);
+  });
+
+  document.getElementById("btn-cd-export-excel")?.addEventListener("click", () => {
+    window.location.href = `/api/export/excel?${getCdIntelParams().toString()}`;
+  });
+  document.getElementById("btn-cd-export-md")?.addEventListener("click", () => {
+    window.location.href = `/api/export/markdown?${getCdIntelParams().toString()}`;
+  });
 
   // User translation settings modal
   const openTrBtn = document.getElementById("btn-open-translate-modal");

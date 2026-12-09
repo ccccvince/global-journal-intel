@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261208_03" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_01" />
   <script defer src="/static/chart.umd.min.js?v=4.4.3"></script>
   <style>
     html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
@@ -64,6 +64,7 @@
       <div class="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-xs">
         <a href="#sec-health" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">监控与备份</a>
         <a href="#sec-intel" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">情报条目管理</a>
+        <a href="#sec-short-drama" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">短剧矩阵管理</a>
         <a href="#sec-pdf" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">年报 PDF 精洗</a>
         <a href="#sec-fin" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">财报与板块录入</a>
         <a href="#sec-rss" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">RSS 信源管理</a>
@@ -177,6 +178,7 @@
                 <option value="INTEGRITY">学术诚信与治理</option>
                 <option value="MA_REORG">并购与板块重组</option>
                 <option value="FINANCIAL">财报与业绩</option>
+                <option value="SHORT_DRAMA">短剧与IP转化</option>
               </select>
             </div>
             <div>
@@ -227,6 +229,102 @@
           <div id="adm-intel-meta" class="text-xs text-stone-400"></div>
         </div>
         <div id="adm-intel-list" class="divide-y divide-stone-200 max-h-96 overflow-y-auto border border-stone-200 rounded bg-white"></div>
+      </section>
+
+      <!-- E1.5. Editorial Workbench: China Publishers Short-Drama Matrix -->
+      <section id="sec-short-drama" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-semibold tracking-wider text-[#bf462b] uppercase">CHINA SHORT-DRAMA MATRIX · 仅管理员可见</div>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">中国出版商短剧业务矩阵管理（新增 / 更新 / 删除）</h2>
+            <p class="text-xs text-stone-500 mt-0.5">维护前台「出版商情报 → 中国出版与短剧」横向对比矩阵。点击下方列表中任意主体的「编辑」即可快速更新。</p>
+          </div>
+          <button type="button" onclick="loadAdminShortDrama()" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs text-stone-700">刷新矩阵</button>
+        </div>
+
+        <form id="adm-form-sd" class="p-4 rounded bg-[#faf9f6] border border-stone-200 space-y-3 text-xs">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-stone-600 mb-1">出版主体 *</label>
+              <select id="adm-sd-pub" required class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">主体分类 *</label>
+              <select id="adm-sd-group" required class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white">
+                <option value="STATE_GROUP">国有出版集团</option>
+                <option value="TRAD_PRESS">传统出版社</option>
+                <option value="PRIVATE_BOOK">民营头部书业</option>
+                <option value="DIGITAL_BENCHMARK">数字出版标杆</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">业务推进阶段 *</label>
+              <select id="adm-sd-stage" required class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white">
+                <option value="SCALED">规模化量产</option>
+                <option value="PILOT">联合试点/破冰</option>
+                <option value="EXPLORING" selected>IP孵化/探索</option>
+                <option value="WATCHING">审慎观望</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-stone-600 mb-1">切入路径与合作模式 *</label>
+              <input id="adm-sd-entry" type="text" required placeholder="如：与番茄/红果联合出品 + 芒果TV IP联创" class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white" />
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">主要分发渠道 / 平台（顿号或逗号分隔）</label>
+              <input id="adm-sd-platforms" type="text" placeholder="如：红果短剧、抖音、芒果TV、微信视频号" class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-stone-600 mb-1">代表短剧 / 重点项目</label>
+              <textarea id="adm-sd-works" rows="2" placeholder="如：《厌朱墙》（2025-12 红果独播）..." class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white"></textarea>
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">商业化与变现方式</label>
+              <textarea id="adm-sd-monetization" rows="2" placeholder="如：联合出品分账 + 纸书/有声联动..." class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white"></textarea>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-stone-600 mb-1">AI 短剧 / 漫剧应用情况</label>
+              <textarea id="adm-sd-ai" rows="2" placeholder="如：自建或接入 AI 漫剧平台降本增效..." class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white"></textarea>
+            </div>
+            <div>
+              <label class="block text-stone-600 mb-1">财报披露 / 投流损益与策略要点</label>
+              <textarea id="adm-sd-financial" rows="2" placeholder="如：营收体量、买量成本、风控纪律..." class="w-full px-2.5 py-2 border border-stone-300 rounded bg-white"></textarea>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <input id="adm-sd-source" type="text" placeholder="信息来源标注（如：2025年报 / 官方新闻稿）" class="flex-1 px-2.5 py-2 border border-stone-300 rounded bg-white" />
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="resetAdminShortDramaForm()" class="px-3 py-2 rounded border border-stone-300 bg-white text-stone-600 hover:text-[#1c1917]">重置表单</button>
+              <button type="submit" class="px-4 py-2 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white font-semibold transition">保存 / 更新短剧档案</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="overflow-x-auto max-h-80 overflow-y-auto border border-stone-200 rounded">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-[#f8f7f4] border-b border-stone-200 text-stone-600">
+                <th class="text-left py-2 px-3">出版主体</th>
+                <th class="text-left py-2 px-2.5">分类</th>
+                <th class="text-left py-2 px-2.5">阶段</th>
+                <th class="text-left py-2 px-2.5">切入路径</th>
+                <th class="text-left py-2 px-2.5">代表短剧/项目</th>
+                <th class="text-right py-2 px-3">操作</th>
+              </tr>
+            </thead>
+            <tbody id="adm-sd-tbody"></tbody>
+          </table>
+        </div>
       </section>
 
       <!-- E2. Editorial Workbench: Annual Report PDF Cleaner -->
@@ -345,6 +443,8 @@
                   <option value="科研评价与基础设施">科研评价与基础设施</option>
                   <option value="专业信息与决策分析">专业信息与决策分析</option>
                   <option value="大众图书与有声书">大众图书与有声书</option>
+                  <option value="大众图书与视听IP">大众图书与视听IP</option>
+                  <option value="数字出版与微短剧">数字出版与微短剧</option>
                   <option value="教育出版与测评">教育出版与测评</option>
                   <option value="会展与B2B服务">会展与B2B服务</option>
                 </select>
@@ -720,6 +820,7 @@
     let cachedUsers = [];
     let cachedPublishers = [];
     let cachedIntel = [];
+    let cachedShortDrama = [];
     let cachedFinancials = [];
     let currentAdmDocId = null;
     let currentAdmDocMeta = null;
@@ -756,6 +857,18 @@
       });
       const fp = document.getElementById("adm-fin-filter-pub");
       if (fp) fp.innerHTML = `<option value="">全部出版商</option>${opts}`;
+      const sdPub = document.getElementById("adm-sd-pub");
+      if (sdPub) {
+        const sorted = [...cachedPublishers].sort((a, b) => {
+          const aCn = (a.hq_country || "").toLowerCase().includes("china") ? 0 : 1;
+          const bCn = (b.hq_country || "").toLowerCase().includes("china") ? 0 : 1;
+          if (aCn !== bCn) return aCn - bCn;
+          return (a.name_zh || a.name).localeCompare(b.name_zh || b.name, "zh-CN");
+        });
+        sdPub.innerHTML = sorted
+          .map(p => `<option value="${esc(p.id)}">${esc(p.name_zh || p.name)}（${esc(p.hq_country || "")}）</option>`)
+          .join("");
+      }
       syncAdminSegments();
       const dateEl = document.getElementById("adm-in-date");
       if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
@@ -820,6 +933,68 @@
       await api(`/api/intelligence/${id}`, { method: "DELETE" });
       toast("情报条目已删除");
       loadAdminIntel();
+    };
+
+    const SD_GROUP_MAP = {
+      STATE_GROUP: "国有出版集团",
+      TRAD_PRESS: "传统出版社",
+      PRIVATE_BOOK: "民营头部书业",
+      DIGITAL_BENCHMARK: "数字出版标杆",
+    };
+    const SD_STAGE_MAP = {
+      SCALED: "规模化量产",
+      PILOT: "联合试点/破冰",
+      EXPLORING: "IP孵化/探索",
+      WATCHING: "审慎观望",
+    };
+
+    window.loadAdminShortDrama = async () => {
+      const res = await api("/api/short-drama/profiles");
+      cachedShortDrama = res.profiles || [];
+      const tbody = document.getElementById("adm-sd-tbody");
+      if (!tbody) return;
+      tbody.innerHTML = cachedShortDrama.length
+        ? cachedShortDrama.map(r => `
+            <tr class="border-b border-stone-100 hover:bg-[#faf9f6]">
+              <td class="py-2 px-3 font-medium text-[#1c1917] whitespace-nowrap">${esc(r.publisher_name_zh || r.publisher_name)}</td>
+              <td class="py-2 px-2.5 text-stone-600 whitespace-nowrap">${esc(SD_GROUP_MAP[r.group_type] || r.group_type)}</td>
+              <td class="py-2 px-2.5 text-stone-600 whitespace-nowrap">${esc(SD_STAGE_MAP[r.stage] || r.stage)}</td>
+              <td class="py-2 px-2.5 text-stone-600 max-w-[180px] truncate" title="${esc(r.entry_mode)}">${esc(r.entry_mode || "-")}</td>
+              <td class="py-2 px-2.5 text-stone-500 max-w-[200px] truncate" title="${esc(r.representative_works)}">${esc(r.representative_works || "-")}</td>
+              <td class="py-2 px-3 text-right space-x-2 whitespace-nowrap">
+                <button type="button" onclick="editAdminShortDrama('${esc(r.publisher_id)}')" class="text-[#1b2a4a] hover:underline font-medium">编辑</button>
+                <button type="button" onclick="deleteAdminShortDrama('${esc(r.publisher_id)}')" class="text-[#9c351e] hover:underline">删除</button>
+              </td>
+            </tr>`).join("")
+        : `<tr><td colspan="6" class="py-6 text-center text-stone-400">暂无短剧业务矩阵记录</td></tr>`;
+    };
+
+    window.editAdminShortDrama = (pubId) => {
+      const row = cachedShortDrama.find(r => r.publisher_id === pubId);
+      if (!row) return;
+      document.getElementById("adm-sd-pub").value = row.publisher_id;
+      document.getElementById("adm-sd-group").value = row.group_type || "STATE_GROUP";
+      document.getElementById("adm-sd-stage").value = row.stage || "EXPLORING";
+      document.getElementById("adm-sd-entry").value = row.entry_mode || "";
+      document.getElementById("adm-sd-platforms").value = row.platforms || "";
+      document.getElementById("adm-sd-works").value = row.representative_works || "";
+      document.getElementById("adm-sd-monetization").value = row.monetization || "";
+      document.getElementById("adm-sd-ai").value = row.ai_usage || "";
+      document.getElementById("adm-sd-financial").value = row.financial_note || "";
+      document.getElementById("adm-sd-source").value = row.source_note || "";
+      document.getElementById("sec-short-drama").scrollIntoView({ behavior: "smooth" });
+      toast(`已载入「${row.publisher_name_zh || row.publisher_name}」短剧档案，修改后点击保存即可更新`);
+    };
+
+    window.resetAdminShortDramaForm = () => {
+      document.getElementById("adm-form-sd")?.reset();
+    };
+
+    window.deleteAdminShortDrama = async (pubId) => {
+      if (!confirm("确定从短剧对比矩阵中移除该出版主体？（不会删除出版商本身）")) return;
+      await api(`/api/short-drama/profiles/${encodeURIComponent(pubId)}`, { method: "DELETE" });
+      toast("已删除短剧矩阵记录");
+      loadAdminShortDrama();
     };
 
     window.loadAdminDocs = async () => {
@@ -1126,6 +1301,7 @@
         loadBackups(),
         loadAdminPublishers(),
         loadAdminIntel(),
+        loadAdminShortDrama(),
         loadAdminDocs(),
         loadAdminFinancials(),
         loadAdminRss(),
@@ -1384,6 +1560,30 @@
         document.getElementById("adm-in-date").value = new Date().toISOString().slice(0, 10);
         toast("情报条目已发布入库");
         loadAdminIntel();
+      } catch (err) { toast(err.message, true); }
+    });
+
+    document.getElementById("adm-form-sd").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/short-drama/profiles", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            publisher_id: document.getElementById("adm-sd-pub").value,
+            group_type: document.getElementById("adm-sd-group").value,
+            stage: document.getElementById("adm-sd-stage").value,
+            entry_mode: document.getElementById("adm-sd-entry").value,
+            platforms: document.getElementById("adm-sd-platforms").value,
+            representative_works: document.getElementById("adm-sd-works").value,
+            monetization: document.getElementById("adm-sd-monetization").value,
+            ai_usage: document.getElementById("adm-sd-ai").value,
+            financial_note: document.getElementById("adm-sd-financial").value,
+            source_note: document.getElementById("adm-sd-source").value,
+          }),
+        });
+        toast("短剧矩阵档案已保存");
+        loadAdminShortDrama();
       } catch (err) { toast(err.message, true); }
     });
 

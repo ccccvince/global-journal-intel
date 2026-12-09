@@ -150,6 +150,21 @@ def init_db() -> None:
                 FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS short_drama_profiles (
+                publisher_id TEXT PRIMARY KEY,
+                group_type TEXT NOT NULL DEFAULT 'STATE_GROUP', -- STATE_GROUP, TRAD_PRESS, PRIVATE_BOOK, DIGITAL_BENCHMARK
+                entry_mode TEXT DEFAULT '',
+                stage TEXT NOT NULL DEFAULT 'EXPLORING', -- SCALED, PILOT, EXPLORING, WATCHING
+                representative_works TEXT DEFAULT '',
+                platforms TEXT DEFAULT '',
+                monetization TEXT DEFAULT '',
+                ai_usage TEXT DEFAULT '',
+                financial_note TEXT DEFAULT '',
+                source_note TEXT DEFAULT '',
+                updated_at TEXT DEFAULT '',
+                FOREIGN KEY (publisher_id) REFERENCES publishers(id) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS segment_financials (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 publisher_id TEXT NOT NULL,

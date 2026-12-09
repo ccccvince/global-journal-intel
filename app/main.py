@@ -70,6 +70,21 @@ CATEGORY_LABELS = {
     "INTEGRITY": "学术诚信与治理",
     "MA_REORG": "并购与板块重组",
     "FINANCIAL": "财报与业绩",
+    "SHORT_DRAMA": "短剧与IP转化",
+}
+
+SHORT_DRAMA_GROUP_LABELS = {
+    "STATE_GROUP": "国有出版集团",
+    "TRAD_PRESS": "传统出版社",
+    "PRIVATE_BOOK": "民营头部书业",
+    "DIGITAL_BENCHMARK": "数字出版标杆",
+}
+
+SHORT_DRAMA_STAGE_LABELS = {
+    "SCALED": "规模化量产",
+    "PILOT": "联合试点/破冰",
+    "EXPLORING": "IP孵化/探索",
+    "WATCHING": "审慎观望",
 }
 
 SECTOR_LABELS = {
@@ -421,6 +436,19 @@ class FinancialCreate(BaseModel):
     margin_pct: Optional[float] = None
     is_estimate: int = 0
     note: str = ""
+
+
+class ShortDramaProfileUpsert(BaseModel):
+    publisher_id: str
+    group_type: str = "STATE_GROUP"  # STATE_GROUP, TRAD_PRESS, PRIVATE_BOOK, DIGITAL_BENCHMARK
+    entry_mode: str = ""
+    stage: str = "EXPLORING"  # SCALED, PILOT, EXPLORING, WATCHING
+    representative_works: str = ""
+    platforms: str = ""
+    monetization: str = ""
+    ai_usage: str = ""
+    financial_note: str = ""
+    source_note: str = ""
 
 
 class LlmSettingsUpdate(BaseModel):
@@ -1534,6 +1562,7 @@ def _query_intelligence(
     source_type: str = "",
     limit: int = 200,
     user_id: Optional[int] = None,
+    region: str = "",
 ) -> List[Dict[str, Any]]:
     if starred == 1 and user_id is None:
         return []
@@ -1557,6 +1586,10 @@ def _query_intelligence(
     if category:
         clauses.append("i.category = ?")
         params.append(category)
+    if region:
+        reg = region.strip().upper()
+        if reg == "CN":
+            clauses.append("p.hq_country LIKE '%China%'")
     if starred is not None and user_id is not None:
         if starred == 1:
             clauses.append("usi.intel_id IS NOT NULL")
@@ -1581,6 +1614,7 @@ def _query_intelligence(
                i.tags, i.source_type, i.source_title, i.source_url, i.document_id, i.page_number,
                i.evidence_quote, i.verified, i.created_at, {star_select},
                p.name AS publisher_name, p.name_zh AS publisher_name_zh, p.sector AS publisher_sector,
+               p.hq_country AS publisher_country,
                COALESCE(s.raw_name, '') AS segment_name, COALESCE(s.standard_category, '') AS segment_standard
         FROM intelligence_items i
         JOIN publishers p ON p.id = i.publisher_id
@@ -1605,12 +1639,14 @@ def list_intelligence(
     starred: Optional[int] = None,
     verified: Optional[int] = None,
     source_type: str = "",
+    region: str = "",
     limit: int = Query(default=200, le=1000),
 ):
     user = get_current_user(request)
     return _query_intelligence(
         sector, publisher_id, category, q, starred, verified, source_type, limit,
         user_id=user["id"] if user else None,
+        region=region,
     )
 
 
@@ -1984,6 +2020,162 @@ def add_financial(payload: FinancialCreate):
 def delete_financial(fin_id: int):
     with get_db() as conn:
         conn.execute("DELETE FROM segment_financials WHERE id = ?", (fin_id,))
+    return {"status": "deleted"}
+
+
+# ---------- China Domestic Publishers & Short-Drama Business Matrix ----------
+
+@app.get("/api/short-drama/profiles")
+def list_short_drama_profiles(group_type: str = "", stage: str = "", q: str = ""):
+    with get_db() as conn:
+        all_rows = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT sd.*, p.name AS publisher_name, p.name_zh AS publisher_name_zh,
+                       p.parent_group, p.sector, p.hq_country, p.ir_url,
+                       COALESCE(ic.cnt, 0) AS intel_count
+                FROM short_drama_profiles sd
+                JOIN publishers p ON p.id = sd.publisher_id
+                LEFT JOIN (
+                    SELECT publisher_id, COUNT(*) AS cnt
+                    FROM intelligence_items
+                    GROUP BY publisher_id
+                ) ic ON ic.publisher_id = sd.publisher_id
+                ORDER BY
+                    CASE sd.group_type
+                        WHEN 'TRAD_PRESS' THEN 1
+                        WHEN 'STATE_GROUP' THEN 2
+                        WHEN 'PRIVATE_BOOK' THEN 3
+                        WHEN 'DIGITAL_BENCHMARK' THEN 4
+                        ELSE 9
+                    END,
+                    CASE sd.stage
+                        WHEN 'SCALED' THEN 1
+                        WHEN 'PILOT' THEN 2
+                        WHEN 'EXPLORING' THEN 3
+                        WHEN 'WATCHING' THEN 4
+                        ELSE 9
+                    END,
+                    p.name_zh
+                """
+            ).fetchall()
+        ]
+        china_pub_total = conn.execute(
+            "SELECT COUNT(*) FROM publishers WHERE hq_country LIKE '%China%'"
+        ).fetchone()[0]
+        sd_intel_count = conn.execute(
+            "SELECT COUNT(*) FROM intelligence_items WHERE category = 'SHORT_DRAMA'"
+        ).fetchone()[0]
+
+    filtered = all_rows
+    gt = group_type.strip().upper()
+    if gt == "TRAD_ALL":
+        filtered = [r for r in filtered if r["group_type"] in ("STATE_GROUP", "TRAD_PRESS")]
+    elif gt:
+        filtered = [r for r in filtered if r["group_type"] == gt]
+
+    st = stage.strip().upper()
+    if st:
+        filtered = [r for r in filtered if r["stage"] == st]
+
+    kw = q.strip().lower()
+    if kw:
+        filtered = [
+            r
+            for r in filtered
+            if kw
+            in " ".join(
+                [
+                    r.get("publisher_name") or "",
+                    r.get("publisher_name_zh") or "",
+                    r.get("parent_group") or "",
+                    r.get("entry_mode") or "",
+                    r.get("representative_works") or "",
+                    r.get("platforms") or "",
+                    r.get("monetization") or "",
+                    r.get("ai_usage") or "",
+                    r.get("financial_note") or "",
+                ]
+            ).lower()
+        ]
+
+    summary = {
+        "total": len(all_rows),
+        "trad_count": sum(1 for r in all_rows if r["group_type"] in ("STATE_GROUP", "TRAD_PRESS")),
+        "state_group_count": sum(1 for r in all_rows if r["group_type"] == "STATE_GROUP"),
+        "trad_press_count": sum(1 for r in all_rows if r["group_type"] == "TRAD_PRESS"),
+        "private_book_count": sum(1 for r in all_rows if r["group_type"] == "PRIVATE_BOOK"),
+        "digital_benchmark_count": sum(1 for r in all_rows if r["group_type"] == "DIGITAL_BENCHMARK"),
+        "scaled_count": sum(1 for r in all_rows if r["stage"] == "SCALED"),
+        "pilot_count": sum(1 for r in all_rows if r["stage"] == "PILOT"),
+        "exploring_count": sum(1 for r in all_rows if r["stage"] == "EXPLORING"),
+        "watching_count": sum(1 for r in all_rows if r["stage"] == "WATCHING"),
+        "china_publishers_total": china_pub_total,
+        "short_drama_intel_count": sd_intel_count,
+    }
+    return {
+        "profiles": filtered,
+        "summary": summary,
+        "group_labels": SHORT_DRAMA_GROUP_LABELS,
+        "stage_labels": SHORT_DRAMA_STAGE_LABELS,
+    }
+
+
+@app.post("/api/short-drama/profiles", dependencies=[Depends(require_admin)])
+def upsert_short_drama_profile(payload: ShortDramaProfileUpsert):
+    pid = payload.publisher_id.strip()
+    gt = payload.group_type.strip().upper()
+    st = payload.stage.strip().upper()
+    if gt not in SHORT_DRAMA_GROUP_LABELS:
+        raise HTTPException(status_code=400, detail="无效的主体分类（group_type）")
+    if st not in SHORT_DRAMA_STAGE_LABELS:
+        raise HTTPException(status_code=400, detail="无效的推进阶段（stage）")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        pub = conn.execute("SELECT id FROM publishers WHERE id = ?", (pid,)).fetchone()
+        if not pub:
+            raise HTTPException(status_code=404, detail="出版商不存在")
+        conn.execute(
+            """
+            INSERT INTO short_drama_profiles (
+                publisher_id, group_type, entry_mode, stage, representative_works,
+                platforms, monetization, ai_usage, financial_note, source_note, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(publisher_id) DO UPDATE SET
+                group_type = excluded.group_type,
+                entry_mode = excluded.entry_mode,
+                stage = excluded.stage,
+                representative_works = excluded.representative_works,
+                platforms = excluded.platforms,
+                monetization = excluded.monetization,
+                ai_usage = excluded.ai_usage,
+                financial_note = excluded.financial_note,
+                source_note = excluded.source_note,
+                updated_at = excluded.updated_at
+            """,
+            (
+                pid,
+                gt,
+                payload.entry_mode.strip(),
+                st,
+                payload.representative_works.strip(),
+                payload.platforms.strip(),
+                payload.monetization.strip(),
+                payload.ai_usage.strip(),
+                payload.financial_note.strip(),
+                payload.source_note.strip(),
+                now,
+            ),
+        )
+    return {"publisher_id": pid, "status": "saved"}
+
+
+@app.delete("/api/short-drama/profiles/{publisher_id}", dependencies=[Depends(require_admin)])
+def delete_short_drama_profile(publisher_id: str):
+    with get_db() as conn:
+        conn.execute("DELETE FROM short_drama_profiles WHERE publisher_id = ?", (publisher_id,))
     return {"status": "deleted"}
 
 
@@ -2798,9 +2990,9 @@ async def api_generate_review(payload: ReviewGenerateRequest, request: Request):
 # ---------- Exports ----------
 
 @app.get("/api/export/excel")
-def export_excel(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None):
+def export_excel(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None, region: str = ""):
     user = get_current_user(request)
-    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None)
+    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None, region=region)
 
     wb = Workbook()
     ws = wb.active
@@ -2852,9 +3044,9 @@ def export_excel(request: Request, sector: str = "", publisher_id: str = "", cat
 
 
 @app.get("/api/export/markdown")
-def export_markdown(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None):
+def export_markdown(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None, region: str = ""):
     user = get_current_user(request)
-    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None)
+    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None, region=region)
 
     lines = [
         "# 全球出版商业务板块与定性情报汇编",

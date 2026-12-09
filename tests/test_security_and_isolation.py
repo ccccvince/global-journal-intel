@@ -68,6 +68,8 @@ def run_all_tests() -> None:
                 ("DELETE", "/api/documents/1", None),
                 ("POST", "/api/financials", {"publisher_id": "elsevier", "fiscal_year": "FY2025", "segment_name": "x", "revenue_usd_m": 10}),
                 ("DELETE", "/api/financials/1", None),
+                ("POST", "/api/short-drama/profiles", {"publisher_id": "gd_people_press", "group_type": "TRAD_PRESS", "stage": "PILOT"}),
+                ("DELETE", "/api/short-drama/profiles/gd_people_press", None),
                 ("POST", "/api/journals/curated", {"name": "Fake J", "index_type": "ESCI", "discipline": "PUBLISHING"}),
                 ("DELETE", "/api/journals/curated/1", None),
                 ("GET", "/api/admin/backups", None),
@@ -78,7 +80,7 @@ def run_all_tests() -> None:
                 assert r_guest.status_code == 401, f"Guest should get 401 on {method} {url}, got {r_guest.status_code}"
                 r_user = client.request(method, url, json=body, cookies={"gji_user_token": tok_alice})
                 assert r_user.status_code == 401, f"User should get 401 on {method} {url}, got {r_user.status_code}"
-            print("[PASS] All 19 admin editorial/management endpoints reject guests & regular users (401)")
+            print("[PASS] All 21 admin editorial/management endpoints reject guests & regular users (401)")
 
             # 3. AI & translation endpoints require login (401 for guest)
             for url, body in [
@@ -175,12 +177,60 @@ def run_all_tests() -> None:
             assert client.get("/api/admin/backups/not_valid.db.gz", cookies=admin_cookie).status_code == 400
             print(f"[PASS] SQLite hot online backup verified ({bk_name}, {r_bk.json()['size_kb']} KB)")
 
-            # 8. Foreground vs Admin HTML separation check
+            # 8. China Publishing & Short-Drama Matrix APIs + Admin CRUD + Non-resurrection on re-seed
+            sd_all = client.get("/api/short-drama/profiles")
+            assert sd_all.status_code == 200, sd_all.text
+            sd_data = sd_all.json()
+            assert sd_data["summary"]["total"] == 14, f"Expected 14 seeded short-drama profiles, got {sd_data['summary']}"
+            assert sd_data["summary"]["trad_count"] == 9
+            assert sd_data["summary"]["private_book_count"] == 2
+            assert sd_data["summary"]["digital_benchmark_count"] == 3
+            assert sd_data["summary"]["china_publishers_total"] >= 16
+
+            sd_trad = client.get("/api/short-drama/profiles?group_type=TRAD_ALL").json()
+            assert len(sd_trad["profiles"]) == 9
+            sd_scaled = client.get("/api/short-drama/profiles?stage=SCALED").json()
+            assert len(sd_scaled["profiles"]) == 3
+            sd_q = client.get("/api/short-drama/profiles?q=厌朱墙").json()
+            assert len(sd_q["profiles"]) == 1 and sd_q["profiles"][0]["publisher_id"] == "gd_people_press"
+
+            cn_intel = client.get("/api/intelligence?region=CN").json()
+            assert len(cn_intel) >= 10, f"Expected >= 10 CN intelligence items, got {len(cn_intel)}"
+            assert all("China" in (it.get("publisher_country") or "") for it in cn_intel)
+            cn_sd = client.get("/api/intelligence?region=CN&category=SHORT_DRAMA").json()
+            assert len(cn_sd) == 9, f"Expected 9 SHORT_DRAMA CN items, got {len(cn_sd)}"
+
+            # Admin upsert & delete short-drama profile + ensure re-seeding does NOT resurrect deleted row
+            r_sd_up = client.post(
+                "/api/short-drama/profiles",
+                json={
+                    "publisher_id": "cnki",
+                    "group_type": "STATE_GROUP",
+                    "stage": "WATCHING",
+                    "entry_mode": "学术语料合规观望",
+                    "representative_works": "暂无短剧计划",
+                },
+                cookies=admin_cookie,
+            )
+            assert r_sd_up.status_code == 200, r_sd_up.text
+            assert client.get("/api/short-drama/profiles").json()["summary"]["total"] == 15
+            assert client.delete("/api/short-drama/profiles/cnki", cookies=admin_cookie).status_code == 200
+            assert client.get("/api/short-drama/profiles").json()["summary"]["total"] == 14
+
+            # Delete one seeded profile as admin, re-run seed_database(), confirm it stays deleted
+            assert client.delete("/api/short-drama/profiles/duzhe_media", cookies=admin_cookie).status_code == 200
+            from app.seed_data import seed_database
+            seed_database()
+            assert client.get("/api/short-drama/profiles").json()["summary"]["total"] == 13
+            print("[PASS] China Publishing & Short-Drama profiles, CN region filter, admin CRUD & idempotent seeding verified")
+
+            # 9. Foreground vs Admin HTML separation check
             fg_html = client.get("/").text
-            for forbidden in ["btn-quick-fetch", "btn-open-seg-modal", "btn-open-fin-modal", "pdf-upload-form", "rss-add-form", "modal-intel", "modal-seg", "modal-fin"]:
+            for forbidden in ["btn-quick-fetch", "btn-open-seg-modal", "btn-open-fin-modal", "pdf-upload-form", "rss-add-form", "modal-intel", "modal-seg", "modal-fin", "adm-form-sd"]:
                 assert forbidden not in fg_html, f"Admin control {forbidden} leaked into foreground index.html!"
+            assert "pub-sub-china_drama" in fg_html and 'data-pub-sub="china_drama"' in fg_html
             adm_html = client.get("/admin").text
-            for required in ["adm-form-intel", "adm-pdf-form", "adm-form-fin", "adm-form-seg", "adm-rss-add-form", "btn-run-backup"]:
+            for required in ["adm-form-intel", "adm-form-sd", "adm-pdf-form", "adm-form-fin", "adm-form-seg", "adm-rss-add-form", "btn-run-backup"]:
                 assert required in adm_html, f"Admin control {required} missing from admin.html!"
             print("[PASS] Foreground read-only separation & Admin editorial console HTML verified")
 
