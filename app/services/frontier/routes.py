@@ -484,8 +484,8 @@ def frontier_admin_status() -> Dict[str, Any]:
 async def frontier_admin_sync(
     background_tasks: BackgroundTasks,
     source_ids: str = Query(""),
-    max_per_source: int = Query(5000, ge=50, le=20000),
-    from_year: int = Query(2016, ge=1980, le=2100),
+    max_per_source: int = Query(50000, ge=50, le=100000),
+    from_year: int = Query(2000, ge=1980, le=2100),
     to_year: int = Query(2026, ge=1980, le=2100),
     resume: bool = Query(True),
     enrich_external: bool = Query(True),
@@ -510,11 +510,11 @@ async def frontier_admin_sync(
 async def frontier_admin_enrich_external(
     background_tasks: BackgroundTasks,
     min_cocite: int = Query(2, ge=1, le=20),
-    max_works: int = Query(800, ge=50, le=3000),
+    max_works: int = Query(10000, ge=50, le=25000),
 ) -> Dict[str, Any]:
     async def _run() -> None:
         await enrich_external_references(min_cocite=min_cocite, max_works=max_works)
-        await sample_knowledge_outflow(sample_size=60)
+        await sample_knowledge_outflow(sample_size=400)
 
     background_tasks.add_task(_run)
     return {"status": "scheduled", "min_cocite": min_cocite, "max_works": max_works}

@@ -1839,9 +1839,9 @@
     document.getElementById("btn-frontier-refresh").addEventListener("click", loadFrontierAdmin);
     document.getElementById("btn-frontier-borderline").addEventListener("click", loadFrontierBorderline);
     document.getElementById("btn-frontier-sync").addEventListener("click", async () => {
-      if (!confirm("启动 OpenAlex 同步（2016–2026，支持断点续传并自动补全外部参考文献）？")) return;
+      if (!confirm("启动 OpenAlex 全历史同步（2000–2026，支持断点续传并自动补全外部参考文献）？")) return;
       try {
-        await api("/api/admin/frontier/sync?max_per_source=5000", { method: "POST" });
+        await api("/api/admin/frontier/sync?from_year=2000&to_year=2026&max_per_source=50000", { method: "POST" });
         toast("同步任务已在后台启动，可点「刷新状态」观察进度");
         setTimeout(loadFrontierAdmin, 1200);
       } catch (err) { toast(err.message, true); }

@@ -857,10 +857,18 @@
           </div>
 
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer select-none">
-              <input id="frontier-exclude-pub" type="checkbox" class="rounded border-stone-300" />
-              <span>排除 <i>Publications</i>（稳健性对照）</span>
-            </label>
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="inline-flex items-center gap-1">
+                <span class="text-stone-400">时间窗：</span>
+                <button type="button" data-year-preset="2000-2026" class="frontier-year-preset px-2 py-0.5 rounded border border-stone-300 bg-white hover:border-[#bf462b] text-stone-600 transition">2000–2026 全历史</button>
+                <button type="button" data-year-preset="2016-2026" class="frontier-year-preset px-2 py-0.5 rounded border border-[#bf462b] bg-[#faf0ec] text-[#bf462b] font-medium transition">2016–2026 近十年</button>
+                <button type="button" data-year-preset="2021-2026" class="frontier-year-preset px-2 py-0.5 rounded border border-stone-300 bg-white hover:border-[#bf462b] text-stone-600 transition">2021–2026 近五年</button>
+              </div>
+              <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer select-none">
+                <input id="frontier-exclude-pub" type="checkbox" class="rounded border-stone-300" />
+                <span>排除 <i>Publications</i>（稳健性对照）</span>
+              </label>
+            </div>
             <div class="flex flex-wrap items-center gap-2">
               <button id="frontier-export-csv" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">导出切片 CSV</button>
               <button id="frontier-export-bib" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">导出 BibTeX</button>
@@ -1629,6 +1637,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261209_06"></script>
+  <script src="/static/app.js?v=20261209_07"></script>
 </body>
 </html>

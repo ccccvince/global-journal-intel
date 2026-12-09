@@ -92,30 +92,30 @@ def get_country_analytics(
             }
             return empty
 
-        ph = ",".join("?" for _ in work_ids)
+        work_subq = f"SELECT w.id {_base_joins()} WHERE {where}"
         prod_rows = conn.execute(
             f"""
             SELECT DISTINCT work_id, institution_country_code AS code
             FROM frontier_work_authors
-            WHERE work_id IN ({ph}) AND institution_country_code != ''
+            WHERE work_id IN ({work_subq}) AND institution_country_code != ''
             """,
-            work_ids,
+            params,
         ).fetchall()
         subj_rows = conn.execute(
             f"""
             SELECT DISTINCT work_id, country_code AS code
             FROM frontier_work_study_countries
-            WHERE work_id IN ({ph}) AND country_code != ''
+            WHERE work_id IN ({work_subq}) AND country_code != ''
             """,
-            work_ids,
+            params,
         ).fetchall()
         topic_rows = conn.execute(
             f"""
             SELECT work_id, topic_code, topic_name
             FROM frontier_work_topics
-            WHERE work_id IN ({ph})
+            WHERE work_id IN ({work_subq})
             """,
-            work_ids,
+            params,
         ).fetchall()
 
     prod_by_work: Dict[int, Set[str]] = defaultdict(set)
@@ -565,39 +565,39 @@ def get_north_south_comparison(
                 "regional_slices": [],
             }
 
-        ph = ",".join("?" for _ in work_ids)
+        work_subq = f"SELECT w.id {_base_joins()} WHERE {where}"
         auth_rows = conn.execute(
             f"""
             SELECT work_id, author_position, is_corresponding, institution_country_code AS code
             FROM frontier_work_authors
-            WHERE work_id IN ({ph}) AND institution_country_code != ''
+            WHERE work_id IN ({work_subq}) AND institution_country_code != ''
             ORDER BY id
             """,
-            work_ids,
+            params,
         ).fetchall()
         subj_rows = conn.execute(
             f"""
             SELECT work_id, country_code
             FROM frontier_work_study_countries
-            WHERE work_id IN ({ph})
+            WHERE work_id IN ({work_subq})
             """,
-            work_ids,
+            params,
         ).fetchall()
         topic_rows = conn.execute(
             f"""
             SELECT work_id, topic_code, topic_name
             FROM frontier_work_topics
-            WHERE work_id IN ({ph})
+            WHERE work_id IN ({work_subq})
             """,
-            work_ids,
+            params,
         ).fetchall()
         cite_rows = conn.execute(
             f"""
             SELECT citing_work_id, cited_work_id
             FROM frontier_citation_edges
-            WHERE citing_work_id IN ({ph}) AND cited_work_id IN ({ph})
+            WHERE citing_work_id IN ({work_subq}) AND cited_work_id IN ({work_subq})
             """,
-            work_ids + work_ids,
+            params + params,
         ).fetchall()
 
     # Map authors -> per-work groups, lead (first) group, corresponding group, and M49 regions

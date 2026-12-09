@@ -1121,6 +1121,24 @@
       bindDelegatedClicks();
       $("frontier-apply")?.addEventListener("click", () => switchView(state.view));
       $("frontier-exclude-pub")?.addEventListener("change", () => switchView(state.view));
+      document.querySelectorAll(".frontier-year-preset").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const [fy, ty] = (btn.dataset.yearPreset || "2016-2026").split("-");
+          if ($("frontier-from")) $("frontier-from").value = fy;
+          if ($("frontier-to")) $("frontier-to").value = ty;
+          document.querySelectorAll(".frontier-year-preset").forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle("border-[#bf462b]", on);
+            b.classList.toggle("bg-[#faf0ec]", on);
+            b.classList.toggle("text-[#bf462b]", on);
+            b.classList.toggle("font-medium", on);
+            b.classList.toggle("border-stone-300", !on);
+            b.classList.toggle("bg-white", !on);
+            b.classList.toggle("text-stone-600", !on);
+          });
+          switchView(state.view);
+        });
+      });
       $("frontier-export-csv")?.addEventListener("click", () => {
         window.location.href = `/api/frontier/export/works.csv?${params()}`;
       });
