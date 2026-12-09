@@ -141,7 +141,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-访问 http://127.0.0.1:8000（前台）与 http://127.0.0.1:8000/admin（后台）。
+
 
 ### 3. 运行自动化测试
 
@@ -159,7 +159,7 @@ python tests/test_security_and_isolation.py
 
 1. 在 4 核云端 runner 上构建不可变镜像 `ghcr.io/ccccvince/global-journal-intel:<sha7>` 并推送至 GHCR（具备并发控制 `concurrency`，避免连续 push 冲突）。
 2. SSH 登录 GCP 实例拉取该 SHA 镜像，启动空闲蓝绿槽位容器并执行内部健康检查。
-3. 校验 `nginx -t` 并等待 Nginx worker 收敛后平滑切换流量，停用旧槽位容器；整个流程约 **2 分钟**。
+3. 校验 `nginx -t` 并等待 Nginx worker 收敛后平滑切换流量，停用旧槽位容器；
 
 ---
 
