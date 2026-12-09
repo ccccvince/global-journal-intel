@@ -11,7 +11,7 @@ services:
       - GPI_SLOT=publisher-blue
     volumes:
       - ./data:/app/data
-    mem_limit: 420m
+    mem_limit: 1024m
 
   publisher-green:
     image: ${GREEN_IMAGE:-global-journal-intel:latest}
@@ -26,7 +26,7 @@ services:
       - GPI_SLOT=publisher-green
     volumes:
       - ./data:/app/data
-    mem_limit: 420m
+    mem_limit: 1024m
 
   router:
     image: nginx:alpine
