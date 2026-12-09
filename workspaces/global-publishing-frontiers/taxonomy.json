@@ -1,0 +1,167 @@
+{
+  "version": "0.2.0",
+  "workspace": "global-publishing-frontiers",
+  "updated_at": "2026-12-09",
+  "principles": [
+    "核心出版学、相邻学科、政策行业情报三层语料分开统计",
+    "核心出版学只纳入直接研究出版实践、出版实体、出版流程或出版制度，并具有实践意义的文献",
+    "评价类文献只有在评价对象是期刊、出版商或出版系统且服务出版实践时才进入核心",
+    "每篇论文允许多个议题、方法和理论标签",
+    "作者机构国、研究对象国、期刊国、出版商国、语言分列",
+    "AI 只生成候选编码，关键结论必须人工复核并保留证据片段"
+  ],
+  "boundary_rules_file": "boundary_rules.md",
+  "corpus_protocol_file": "corpus_protocol.md",
+  "source_layers": {
+    "core_seed_journals": {
+      "default_enabled": ["0953-1513", "1053-8801", "1198-9742", "0957-9656", "1080-2711", "2048-7754"],
+      "optional_switches": {"1098-7371": "Book History：当代前沿默认关闭", "2304-6775": "Publications：开启后加强单学科计量综述排除"},
+      "article_gate_required": true
+    },
+    "adjacent_filtered": {
+      "default_enabled": ["0958-2029", "0138-9130", "2641-3337", "1751-1577", "0258-3127", "2287-7835", "2162-3309", "2058-8615"],
+      "phase_2_candidates": ["2330-1635", "0048-7333", "1461-4448", "2167-0811"],
+      "full_ingest_allowed": false
+    },
+    "external_manual": {
+      "examples": ["全球南方本地出版实践", "中文出版学期刊题录", "网文/微短剧/有声书/平台化专题", "访谈与档案"]
+    }
+  },
+  "admission_rules": {
+    "type_gate": ["research_article", "review", "conceptual_theory"],
+    "separate_types": ["editorial", "introduction", "book_review", "industry_news"],
+    "rule_a": "出版具体形态或行动者至少命中一项",
+    "rule_b": "出版实践或制度环节至少命中一项",
+    "rule_c": "负向排除信号，触发后优先复核或排除",
+    "outputs": ["core_candidate", "borderline", "likely_excluded"],
+    "mechanical_inclusion_allowed": false
+  },
+  "research_orientation": {
+    "cardinality": "single_primary",
+    "values": ["practice_workflow", "policy_industry_governance", "empirical_publishing_system", "theory_critique"],
+    "note": "研究方法单独多选，不把实证与计量分析当作研究取向"
+  },
+  "scope_classification": {
+    "values": ["core_publishing", "adjacent_theory_method", "policy_industry", "exclude"],
+    "required_fields": ["primary_object", "practice_problem", "evaluation_target", "evaluation_use", "practical_contribution", "boundary_evidence_quote", "boundary_confidence", "boundary_review_status"],
+    "core_examples": ["期刊定位与编辑部运营", "期刊评价用于期刊管理", "开放获取期刊商业模式", "AI 辅助同行评审流程", "全球南方本地出版社与语言生态"],
+    "adjacent_or_exclude_examples": ["期刊排名用于高校科研评价", "影响因子指标构建", "作者合著网络与科研评价", "某学科文献计量与主题演化"]
+  },
+  "modules": [
+    {
+      "id": "M01",
+      "name_zh": "出版学期刊图谱",
+      "name_en": "Publishing studies journal atlas",
+      "unit_of_analysis": "journal",
+      "subthemes": [
+        {"code": "M01.01", "name_zh": "核心出版学期刊", "name_en": "core publishing studies journals"},
+        {"code": "M01.02", "name_zh": "学术交流与图书馆学相邻期刊", "name_en": "scholarly communication and LIS"},
+        {"code": "M01.03", "name_zh": "媒介、文化与书籍史相邻期刊", "name_en": "media, culture and book history"},
+        {"code": "M01.04", "name_zh": "政策、科研评价与高等教育期刊", "name_en": "policy, research evaluation and higher education"},
+        {"code": "M01.05", "name_zh": "专刊、编辑委员会与出版商生态", "name_en": "special issues, editorial boards and publishers"}
+      ],
+      "fields": ["journal_id", "issn", "publisher", "country", "language", "oa_model", "indexing", "scope", "article_types", "special_issues"],
+      "exclusions": ["泛行业新闻", "非研究型广告", "与出版研究无关的泛传播论文"]
+    },
+    {
+      "id": "M02",
+      "name_zh": "国家与地区出版议题分布",
+      "name_en": "National and regional publishing issue distribution",
+      "unit_of_analysis": "paper-policy-event",
+      "subthemes": [
+        {"code": "M02.01", "name_zh": "国家出版政策与监管", "name_en": "national publishing policy and regulation"},
+        {"code": "M02.02", "name_zh": "出版自由、审查与自我审查", "name_en": "freedom to publish, censorship and self-censorship"},
+        {"code": "M02.03", "name_zh": "公共资助、补贴与能力建设", "name_en": "public funding, subsidies and capacity building"},
+        {"code": "M02.04", "name_zh": "教育出版与教材治理", "name_en": "educational publishing and textbook governance"},
+        {"code": "M02.05", "name_zh": "版权、翻译与跨文化流通", "name_en": "copyright, translation and intercultural circulation"},
+        {"code": "M02.06", "name_zh": "平台监管、AI 与数据主权", "name_en": "platform regulation, AI and data sovereignty"}
+      ],
+      "fields": ["author_affiliation_country", "study_object_country", "journal_country", "publisher_country", "funding_country", "policy_event_country", "policy_event_date", "policy_instrument", "language"],
+      "exclusions": ["将作者所在国直接当作研究对象国", "用原始发文量替代研究议题分布"]
+    },
+    {
+      "id": "M03",
+      "name_zh": "作者信息与学术网络",
+      "name_en": "Authors and academic networks",
+      "unit_of_analysis": "author-authorship-institution",
+      "subthemes": [
+        {"code": "M03.01", "name_zh": "作者身份消歧与 ORCID", "name_en": "author disambiguation and ORCID"},
+        {"code": "M03.02", "name_zh": "机构、职业阶段与流动", "name_en": "institutions, career stage and mobility"},
+        {"code": "M03.03", "name_zh": "合著、跨国合作与通信作者", "name_en": "coauthorship, international collaboration and corresponding authors"},
+        {"code": "M03.04", "name_zh": "资助、可见性与引文优势", "name_en": "funding, visibility and citation advantage"},
+        {"code": "M03.05", "name_zh": "编委、审稿人与学术守门", "name_en": "editorial boards, reviewers and gatekeeping"}
+      ],
+      "fields": ["openalex_author_id", "orcid", "raw_author_name", "institution_id", "institution_country", "author_position", "is_corresponding", "funding_ids", "career_stage_if_verified"],
+      "exclusions": ["从姓名推断性别、族裔或种族", "将同名作者自动合并"]
+    },
+    {
+      "id": "M04",
+      "name_zh": "高被引经典与引文前沿",
+      "name_en": "Highly cited classics and citation frontiers",
+      "unit_of_analysis": "work-citation-context",
+      "subthemes": [
+        {"code": "M04.01", "name_zh": "经典 foundational works", "name_en": "foundational works"},
+        {"code": "M04.02", "name_zh": "近期引文动量与 Burst", "name_en": "recent citation momentum and bursts"},
+        {"code": "M04.03", "name_zh": "共引与文献耦合社区", "name_en": "co-citation and bibliographic coupling"},
+        {"code": "M04.04", "name_zh": "领域归一化与年龄校正", "name_en": "field normalization and age correction"},
+        {"code": "M04.05", "name_zh": "引文上下文与理论引用", "name_en": "citation contexts and theoretical citation"}
+      ],
+      "fields": ["cited_by_count", "citation_by_year", "field_normalized_citation_percentile", "co_citation_strength", "bibliographic_coupling_strength", "citation_context", "citation_sentiment_or_function_if_coded"],
+      "exclusions": ["用期刊影响因子替代论文影响力", "将社论和行业新闻与研究论文混合排名"]
+    },
+    {
+      "id": "M05",
+      "name_zh": "出版学理论的信息流动",
+      "name_en": "Theoretical information flows in publishing studies",
+      "unit_of_analysis": "concept-theory-reference-translation",
+      "subthemes": [
+        {"code": "M05.01", "name_zh": "守门理论与算法守门", "name_en": "gatekeeping and algorithmic gatekeeping"},
+        {"code": "M05.02", "name_zh": "平台化与基础设施权力", "name_en": "platformization and infrastructural power"},
+        {"code": "M05.03", "name_zh": "中心—边缘、依附与知识正义", "name_en": "center-periphery, dependency and epistemic justice"},
+        {"code": "M05.04", "name_zh": "公共品、公地与知识共有", "name_en": "public goods, commons and knowledge commons"},
+        {"code": "M05.05", "name_zh": "信息不平等与数字鸿沟", "name_en": "information inequality and digital divide"},
+        {"code": "M05.06", "name_zh": "跨语言概念旅行与翻译", "name_en": "cross-language concept travel and translation"}
+      ],
+      "fields": ["theory_name", "concept_name_original", "concept_name_translated", "source_language", "target_language", "cited_reference_id", "citation_context", "explicit_or_implicit_theory_use"],
+      "exclusions": ["把共现词直接当作理论谱系", "没有引文上下文却推断理论继承关系"]
+    },
+    {
+      "id": "M06",
+      "name_zh": "全球南方出版业",
+      "name_en": "Publishing in the Global South",
+      "unit_of_analysis": "institution-country-language-ecosystem",
+      "subthemes": [
+        {"code": "M06.01", "name_zh": "本地出版社、大学出版社与学会出版", "name_en": "local presses, university presses and society publishing"},
+        {"code": "M06.02", "name_zh": "多语种出版与翻译主权", "name_en": "multilingual publishing and translation sovereignty"},
+        {"code": "M06.03", "name_zh": "钻石 OA、公共平台与社区驱动模式", "name_en": "diamond OA, public platforms and community-led models"},
+        {"code": "M06.04", "name_zh": "基础设施、发行与可负担性", "name_en": "infrastructure, distribution and affordability"},
+        {"code": "M06.05", "name_zh": "教育出版、扫盲与公共文化", "name_en": "educational publishing, literacy and public culture"},
+        {"code": "M06.06", "name_zh": "南北合作、依附与能力建设", "name_en": "North-South cooperation, dependency and capacity building"}
+      ],
+      "fields": ["institution_name", "country", "region_group", "language", "ownership", "funding_model", "oa_model", "distribution_channels", "infrastructure_constraints", "evidence_type"],
+      "exclusions": ["把全球南方视为同质实体", "只依赖北方机构关于南方的二手研究"]
+    },
+    {
+      "id": "M07",
+      "name_zh": "全球北方出版业",
+      "name_en": "Publishing in the Global North",
+      "unit_of_analysis": "institution-country-market-policy",
+      "subthemes": [
+        {"code": "M07.01", "name_zh": "大型集团、集中度与垂直整合", "name_en": "large groups, concentration and vertical integration"},
+        {"code": "M07.02", "name_zh": "大学出版社与人文专著危机", "name_en": "university presses and humanities monograph crisis"},
+        {"code": "M07.03", "name_zh": "小型出版社、独立出版与公共平台", "name_en": "small presses, independent publishing and public platforms"},
+        {"code": "M07.04", "name_zh": "有声书、D2C 与平台发现", "name_en": "audiobooks, D2C and platform discovery"},
+        {"code": "M07.05", "name_zh": "AI 授权、版权与编辑劳动", "name_en": "AI licensing, copyright and editorial labor"},
+        {"code": "M07.06", "name_zh": "北方内部差异与去集中化", "name_en": "internal Northern differences and deconcentration"}
+      ],
+      "fields": ["institution_name", "country", "market_segment", "revenue_model", "ownership", "labor_structure", "oa_policy", "ai_policy", "distribution_channels"],
+      "exclusions": ["把全球北方等同于五大出版商", "忽略大学出版社、小型出版社和公共基础设施"]
+    }
+  ],
+  "cross_cutting_layers": {
+    "object": ["academic_journal", "academic_book", "educational_publishing", "trade_publishing", "digital_publishing", "publishing_history", "policy_governance"],
+    "method": ["bibliometrics", "scientometrics", "citation_analysis", "content_analysis", "discourse_analysis", "case_study", "interview", "ethnography", "policy_analysis", "network_analysis", "survey_experiment", "historical_archive", "conceptual_theory"],
+    "theory": ["sociology_of_knowledge", "political_economy", "platform_studies", "sts_infrastructure", "gatekeeping", "center_periphery", "dependency_world_systems", "field_theory", "information_inequality", "decolonial_epistemic_justice", "public_goods_commons"],
+    "geography": ["author_affiliation_country", "study_object_country", "journal_country", "publisher_country", "funding_country", "research_language", "translation_source_language", "translation_target_language"]
+  }
+}

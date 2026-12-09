@@ -7,8 +7,13 @@ data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+data/*.lock
 data/active_upstream.inc
 data/router/
 data/pdfs/*
 !data/pdfs/.gitkeep
+data/frontier_raw/
+data/backups/
+data/frontier_test_*/
+data/tmp/
 .DS_Store

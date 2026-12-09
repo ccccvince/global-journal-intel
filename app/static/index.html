@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_05" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_06" />
   <style>
     :root {
       --ink: #1c1917;
@@ -328,6 +328,9 @@
         </button>
         <button data-main-tab="publisher_hub" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
           出版商情报
+        </button>
+        <button data-main-tab="frontier" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
+          出版学前沿
         </button>
         <button data-main-tab="saved" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
           我的收藏 (<span id="nav-saved-total">0</span>)
@@ -805,6 +808,317 @@
       </div>
     </section>
 
+    <!-- ==================== TAB 5: 出版学前沿 (Global Publishing Studies Frontier) ==================== -->
+    <section id="panel-frontier" class="main-panel hidden">
+      <div class="bg-white border-b border-[#e5e2dc]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-7">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div class="text-xs font-semibold tracking-[0.14em] text-[#bf462b] uppercase">PUBLISHING STUDIES · FRONTIER OBSERVATORY</div>
+              <h2 class="font-editorial text-2xl sm:text-3xl font-bold text-[#1c1917] mt-1">全球出版学研究前沿工作区</h2>
+              <p class="text-xs sm:text-sm text-stone-500 mt-1.5 max-w-3xl">以可界定、可审计的三层出版学语料为基础，贯通期刊前沿、国家议题、作者共同体、双口径高被引、理论知识流动与南北比较；点击任意图表/条目均可下钻证据论文。</p>
+            </div>
+            <div class="text-xs text-stone-500 font-mono" id="frontier-snapshot-label">尚未同步文献</div>
+          </div>
+
+          <!-- Global Slice Ribbon -->
+          <div class="mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 items-end" id="frontier-filters">
+            <label class="text-[11px] text-stone-500">语料口径
+              <select id="frontier-scope" class="mt-1 w-full px-2.5 py-2 rounded border border-stone-300 bg-white text-xs text-stone-700">
+                <option value="filtered">L1 + L2 过滤（推荐）</option>
+                <option value="strict">严格 L1 核心刊</option>
+                <option value="reference">全量 L1 + L2 参照</option>
+              </select>
+            </label>
+            <label class="text-[11px] text-stone-500">起始年
+              <input id="frontier-from" type="number" min="1980" max="2100" value="2016" class="mt-1 w-full px-2.5 py-2 rounded border border-stone-300 bg-white text-xs text-stone-700" />
+            </label>
+            <label class="text-[11px] text-stone-500">结束年
+              <input id="frontier-to" type="number" min="1980" max="2100" value="2026" class="mt-1 w-full px-2.5 py-2 rounded border border-stone-300 bg-white text-xs text-stone-700" />
+            </label>
+            <label class="text-[11px] text-stone-500">文献类型
+              <select id="frontier-types" class="mt-1 w-full px-2.5 py-2 rounded border border-stone-300 bg-white text-xs text-stone-700">
+                <option value="article,review">研究论文 + 综述（默认）</option>
+                <option value="article,review,editorial,book-review">含社论与书评</option>
+              </select>
+            </label>
+            <label class="text-[11px] text-stone-500">研究取向
+              <select id="frontier-orientation" class="mt-1 w-full px-2.5 py-2 rounded border border-stone-300 bg-white text-xs text-stone-700">
+                <option value="">全部研究取向</option>
+                <option value="practice_workflow">实践案例与工作流</option>
+                <option value="policy_industry_governance">政策与行业治理</option>
+                <option value="empirical_publishing_system">出版系统实证</option>
+                <option value="theory_critique">理论建构与批判</option>
+              </select>
+            </label>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="frontier-apply" class="flex-1 px-3 py-2 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-xs font-medium transition">应用切片</button>
+            </div>
+          </div>
+
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer select-none">
+              <input id="frontier-exclude-pub" type="checkbox" class="rounded border-stone-300" />
+              <span>排除 <i>Publications</i>（稳健性对照）</span>
+            </label>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="frontier-export-csv" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">导出切片 CSV</button>
+              <button id="frontier-export-bib" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">导出 BibTeX</button>
+              <button id="frontier-export-prisma" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">PRISMA 审计表</button>
+            </div>
+          </div>
+
+          <!-- 7 Sub-View Navigation -->
+          <div class="mt-5 flex items-center gap-2 overflow-x-auto no-scrollbar border-t border-[#e5e2dc] pt-4 text-xs">
+            <button data-frontier-view="overview" class="frontier-sub-btn sub-tab-active px-3 py-1.5 rounded border whitespace-nowrap">总览与界定</button>
+            <button data-frontier-view="journals" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap">期刊与前沿</button>
+            <button data-frontier-view="countries" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap">国家与议题</button>
+            <button data-frontier-view="authors" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap">作者共同体</button>
+            <button data-frontier-view="cited" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap">双口径高被引</button>
+            <button data-frontier-view="flow" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap">理论与知识流动</button>
+            <button data-frontier-view="north_south" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap">全球南方 vs 北方</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <!-- View 1: Overview & PRISMA -->
+        <div id="frontier-view-overview" class="frontier-view space-y-5">
+          <div id="frontier-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-3"></div>
+          <div class="grid lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-5">
+              <div class="flex items-center justify-between">
+                <h3 class="font-editorial text-base font-bold text-[#1c1917]">可审计 PRISMA 筛库漏斗</h3>
+                <span class="text-[11px] text-stone-400">L1/L2 实时守恒统计</span>
+              </div>
+              <div id="frontier-prisma" class="mt-4 space-y-3"></div>
+              <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
+            </div>
+            <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-5">
+              <h3 class="font-editorial text-base font-bold text-[#1c1917]">年度发文量与全局被引演进</h3>
+              <div id="frontier-annual-chart" class="h-72 mt-3 w-full"></div>
+            </div>
+          </div>
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white border border-[#e5e2dc] rounded p-5">
+              <h3 class="font-editorial text-base font-bold text-[#1c1917]">研究取向分布</h3>
+              <p class="text-[11px] text-stone-400 mt-0.5">与研究方法解耦；点击可查看该取向证据论文</p>
+              <div id="frontier-orientations" class="mt-3 space-y-2.5"></div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-5">
+              <h3 class="font-editorial text-base font-bold text-[#1c1917]">作者机构国家 Top 15（按去重论文数）</h3>
+              <p class="text-[11px] text-stone-400 mt-0.5">点击任意国家可查看其出版学论文列表</p>
+              <div id="frontier-countries" class="mt-3 space-y-2"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- View 2: Journals & Topic Momentum Frontier -->
+        <div id="frontier-view-journals" class="frontier-view hidden space-y-5">
+          <div class="bg-white border border-[#e5e2dc] rounded p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="font-editorial text-base font-bold text-[#1c1917]">前沿议题动量四象限（占比 × 年均增速）</h3>
+                <p class="text-xs text-stone-500 mt-0.5">横轴为当前窗口文献占比，纵轴为近 2 年年均发文相对前 3 年年均增速；点击气泡下钻主题论文。</p>
+              </div>
+            </div>
+            <div id="frontier-topic-quadrant-chart" class="h-80 mt-3 w-full"></div>
+          </div>
+          <div class="bg-white border border-[#e5e2dc] rounded p-5">
+            <h3 class="font-editorial text-base font-bold text-[#1c1917]">期刊纯度与引文表现</h3>
+            <p class="text-xs text-stone-500 mt-0.5 mb-3">同时间窗原始量 vs 核心纳入量，用于核验交叉刊 A×B−C 过滤纯度；点击期刊行查看论文。</p>
+            <div class="overflow-x-auto"><table class="w-full text-xs" id="frontier-journals-table"></table></div>
+          </div>
+          <div class="bg-white border border-[#e5e2dc] rounded p-5">
+            <h3 class="font-editorial text-base font-bold text-[#1c1917]">28 个出版学二级主题明细</h3>
+            <p class="text-xs text-stone-500 mt-0.5 mb-3">词边界规则编码，点击主题行即可下钻全部匹配论文。</p>
+            <div class="overflow-x-auto"><table class="w-full text-xs" id="frontier-topics-table"></table></div>
+          </div>
+        </div>
+
+        <!-- View 3: Countries & Topics (Producer vs Subject, RCA, Co-authorship) -->
+        <div id="frontier-view-countries" class="frontier-view hidden space-y-5">
+          <div class="bg-white border border-[#e5e2dc] rounded p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-editorial text-base font-bold text-[#1c1917]">国家出版议题分布与相对比较优势（RCA）</h3>
+              <p class="text-xs text-stone-500 mt-0.5">拆分「作者所在国（Producer）」与「研究对象国（Subject）」，打破单一总量霸榜。</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <select id="frontier-country-perspective" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white">
+                <option value="producer">视角：作者所在国（谁在写）</option>
+                <option value="subject">视角：研究对象国（在写谁）</option>
+              </select>
+              <select id="frontier-country-counting" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white">
+                <option value="full">全计数（Full）</option>
+                <option value="fractional">分数计数（Fractional）</option>
+              </select>
+              <span id="frontier-country-coverage" class="text-[11px] text-stone-400"></span>
+            </div>
+          </div>
+          <div class="bg-white border border-[#e5e2dc] rounded p-5">
+            <h4 class="font-editorial text-sm font-bold text-[#1c1917]">国家 × 出版议题 RCA 比较优势热力图（RCA &gt; 1 表示高于全球均值偏好）</h4>
+            <p class="text-[11px] text-stone-400 mt-0.5">点击任意热力格下钻该国家 × 议题的论文列表</p>
+            <div id="frontier-rca-chart" class="h-96 mt-3 w-full"></div>
+          </div>
+          <div class="grid lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917] mb-3">国家 / 区域排行 Top 25</h4>
+              <div class="overflow-x-auto"><table class="w-full text-xs" id="frontier-countries-table"></table></div>
+            </div>
+            <div class="lg:col-span-5 space-y-4">
+              <div class="bg-white border border-[#e5e2dc] rounded p-5">
+                <h4 class="font-editorial text-sm font-bold text-[#1c1917]">本国自研 vs 他国书写（研究对象国）</h4>
+                <p class="text-[11px] text-stone-400 mt-0.5 mb-3">识别哪些国家的出版业主要由本国学者研究、哪些主要由他国学者观察。</p>
+                <div class="overflow-x-auto"><table class="w-full text-xs" id="frontier-self-ext-table"></table></div>
+              </div>
+              <div class="bg-white border border-[#e5e2dc] rounded p-5">
+                <h4 class="font-editorial text-sm font-bold text-[#1c1917] mb-3">国际合著连线 Top 15</h4>
+                <div id="frontier-coauth-pairs" class="space-y-1.5 text-xs"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- View 4: Authors & Scholarly Community -->
+        <div id="frontier-view-authors" class="frontier-view hidden space-y-5">
+          <div class="bg-white border border-[#e5e2dc] rounded p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-editorial text-base font-bold text-[#1c1917]">作者共同体与学术桥梁</h3>
+              <p class="text-xs text-stone-500 mt-0.5">区分高产中坚、本学科本地被引领袖与跨国/跨议题桥梁学者；点击作者展开合作网络与论文抽屉。</p>
+            </div>
+            <select id="frontier-author-sort" class="px-3 py-1.5 rounded border border-stone-300 bg-white text-xs">
+              <option value="prolific">按核心发文量（高产中坚）</option>
+              <option value="local_impact">按本地被引 LCS（学科领袖）</option>
+              <option value="bridging">按跨界桥梁度（跨国 × 跨议题 × 跨层）</option>
+            </select>
+          </div>
+          <div class="overflow-x-auto bg-white border border-[#e5e2dc] rounded">
+            <table class="w-full text-xs" id="frontier-authors-table"></table>
+          </div>
+        </div>
+
+        <!-- View 5: Dual-Metric Highly Cited -->
+        <div id="frontier-view-cited" class="frontier-view hidden space-y-5">
+          <div class="bg-white border border-[#e5e2dc] rounded p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-editorial text-base font-bold text-[#1c1917]">双口径高被引与外部共引基石</h3>
+              <p class="text-xs text-stone-500 mt-0.5">分离学科内部奠基（LCS）、全学科出圈（GCS）、近期飙升与发在外部却被出版学高频共引的基石文献。</p>
+            </div>
+            <select id="frontier-cited-metric" class="px-3 py-1.5 rounded border border-stone-300 bg-white text-xs">
+              <option value="lcs">LCS 本地被引（学科奠基）</option>
+              <option value="gcs">GCS 全局被引（全学科影响）</option>
+              <option value="recent">近三年年均被引（飙升前沿）</option>
+              <option value="external_seminal">外部共引基石（跨学科必读）</option>
+              <option value="external_reach">出圈外部被引（GCS − LCS）</option>
+            </select>
+          </div>
+          <div id="frontier-scatter-wrap" class="bg-white border border-[#e5e2dc] rounded p-5">
+            <h4 class="font-editorial text-sm font-bold text-[#1c1917]">GCS vs LCS 定位散点图（点击散点查看证据论文）</h4>
+            <div id="frontier-cited-scatter" class="h-72 mt-3 w-full"></div>
+          </div>
+          <div class="overflow-x-auto bg-white border border-[#e5e2dc] rounded">
+            <table class="w-full text-xs" id="frontier-cited-table"></table>
+          </div>
+        </div>
+
+        <!-- View 6: Theoretical & Knowledge Flow -->
+        <div id="frontier-view-flow" class="frontier-view hidden space-y-5">
+          <div class="bg-white border border-[#e5e2dc] rounded p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="font-editorial text-base font-bold text-[#1c1917]">宏观学科知识流入 / 外溢桑基图</h3>
+                <p class="text-xs text-stone-500 mt-0.5">左侧为出版学参考文献的外部学科来源（知识输入），右侧为引用出版学的外部学科分布（知识外溢）。</p>
+              </div>
+              <span id="frontier-flow-meta" class="text-[11px] text-stone-400"></span>
+            </div>
+            <div id="frontier-sankey-chart" class="h-96 mt-3 w-full"></div>
+          </div>
+
+          <div class="grid lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">外部学科年度输入趋势（Top 6 学科）</h4>
+              <div id="frontier-inflow-trend-chart" class="h-72 mt-3 w-full"></div>
+            </div>
+            <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 class="font-editorial text-sm font-bold text-[#1c1917]">概念扩散滞后（L2 交叉刊 → L1 核心刊）</h4>
+                  <p class="text-[11px] text-stone-400">观察前沿概念在上游计量/交叉刊与核心出版刊的起量与达峰时差</p>
+                </div>
+                <select id="frontier-diffusion-concept" class="px-2.5 py-1 rounded border border-stone-300 bg-white text-xs"></select>
+              </div>
+              <div id="frontier-diffusion-chart" class="h-64 mt-3 w-full"></div>
+              <div id="frontier-diffusion-summary" class="mt-2 text-[11px] text-stone-500"></div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#e5e2dc] rounded p-5">
+            <h4 class="font-editorial text-sm font-bold text-[#1c1917]">核心理论与分析框架追踪榜（24 类）</h4>
+            <p class="text-xs text-stone-500 mt-0.5 mb-3">追踪场域理论、平台化、守门理论、认知正义、知识公地等理论在出版学中的首次引入年份与活跃度；点击下钻论文。</p>
+            <div class="overflow-x-auto"><table class="w-full text-xs" id="frontier-theories-table"></table></div>
+          </div>
+        </div>
+
+        <!-- View 7: Global South vs Global North -->
+        <div id="frontier-view-north_south" class="frontier-view hidden space-y-5">
+          <div class="bg-white border border-[#e5e2dc] rounded p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-editorial text-base font-bold text-[#1c1917]">全球南方 vs 全球北方出版研究镜像观测台</h3>
+              <p class="text-xs text-stone-500 mt-0.5">支持三口径切换与单侧深挖，观测一作主导权、议题偏重差、降落伞研究、OA/APC 壁垒与南北互引结构。</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <select id="frontier-ns-scheme" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white">
+                <option value="china_separate">UNCTAD（中国单列对照）</option>
+                <option value="unctad_binary">UNCTAD 标准南北二分</option>
+                <option value="wb_income">世界银行收入分组</option>
+              </select>
+              <div class="inline-flex rounded border border-stone-300 overflow-hidden bg-white">
+                <button data-ns-focus="mirror" class="frontier-ns-focus px-2.5 py-1.5 bg-[#1c1917] text-white">镜像对照</button>
+                <button data-ns-focus="south" class="frontier-ns-focus px-2.5 py-1.5 text-stone-600">全球南方专题</button>
+                <button data-ns-focus="north" class="frontier-ns-focus px-2.5 py-1.5 text-stone-600">全球北方专题</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="frontier-ns-kpis" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+
+          <div class="grid lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">议题偏好镜像差（南方占比 − 北方占比）</h4>
+              <p class="text-[11px] text-stone-400 mt-0.5">向右（朱红）表示全球南方相对更聚焦，向左（藏蓝）表示全球北方相对更聚焦</p>
+              <div id="frontier-ns-divergence-chart" class="h-80 mt-3 w-full"></div>
+            </div>
+            <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">「降落伞研究」观测：谁在研究全球南方出版业？</h4>
+              <p class="text-[11px] text-stone-400 mt-0.5">拆解研究对象为全球南方/发展中国家论文的四类作者团队构成</p>
+              <div id="frontier-ns-parachute-kpis" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 text-center text-xs"></div>
+              <div id="frontier-ns-parachute-chart" class="h-60 mt-3 w-full"></div>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">OA 模式分布与 APC 结构</h4>
+              <div id="frontier-ns-oa-chart" class="h-64 mt-3 w-full"></div>
+            </div>
+            <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">南北本地互引流向矩阵</h4>
+              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">行：施引论文第一作者阵营 → 列：被引论文第一作者阵营（语料内部引文边）</p>
+              <div class="overflow-x-auto"><table class="w-full text-xs" id="frontier-ns-cite-matrix"></table></div>
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917] mt-5 mb-2">出版商阵营守门结构</h4>
+              <div class="overflow-x-auto"><table class="w-full text-xs" id="frontier-ns-pub-table"></table></div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#e5e2dc] rounded p-5">
+            <h4 class="font-editorial text-sm font-bold text-[#1c1917]">UN M49 区域子切片（去同质化比较）</h4>
+            <p class="text-xs text-stone-500 mt-0.5 mb-3">拆解撒哈拉以南非洲、拉美、东亚、南亚、东南亚、欧洲、北美等内部差异；点击区域行下钻论文。</p>
+            <div class="overflow-x-auto"><table class="w-full text-xs" id="frontier-ns-regions-table"></table></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== TAB 4: 我的收藏 ==================== -->
     <section id="panel-saved" class="main-panel hidden">
       <div class="bg-white border-b border-[#e5e2dc]">
@@ -1083,10 +1397,11 @@
   </footer>
 
   <!-- Mobile Bottom Bar (Clean Chinese, 0 Emoji) -->
-  <nav id="mobile-bottom-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#e5e2dc] grid grid-cols-4 text-xs text-stone-600 pb-safe">
+  <nav id="mobile-bottom-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#e5e2dc] grid grid-cols-5 text-[11px] text-stone-600 pb-safe">
     <button data-mob-tab="journals" class="mob-nav-btn mob-tab-active py-3 text-center">期刊库</button>
     <button data-mob-tab="papers" class="mob-nav-btn py-3 text-center">论文检索</button>
-    <button data-mob-tab="publisher_hub" class="mob-nav-btn py-3 text-center">出版商情报</button>
+    <button data-mob-tab="publisher_hub" class="mob-nav-btn py-3 text-center">出版商</button>
+    <button data-mob-tab="frontier" class="mob-nav-btn py-3 text-center">出版学前沿</button>
     <button data-mob-tab="saved" class="mob-nav-btn py-3 text-center">收藏夹</button>
   </nav>
 
@@ -1314,6 +1629,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261209_05"></script>
+  <script src="/static/app.js?v=20261209_06"></script>
 </body>
 </html>

@@ -1,6 +1,8 @@
 import asyncio
+import os
 import re
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
@@ -9,9 +11,31 @@ from .paper_analyzer import translate_query_to_english
 OPENALEX_BASE = "https://api.openalex.org"
 DOAJ_BASE = "https://doaj.org/api/search/journals"
 HEADERS = {
-    "User-Agent": "GlobalJournalIntelHub/1.0 (mailto:research-hub@example.org)",
+    "User-Agent": "GlobalJournalIntelHub/2.3 (mailto:global-journal-intel@qikanpublishing.bond)",
     "Accept": "application/json",
 }
+
+
+def _get_openalex_api_key() -> str:
+    val = (os.getenv("OPENALEX_API_KEY") or "").strip()
+    if val:
+        return val
+    env_file = Path(__file__).resolve().parents[2] / ".env"
+    if env_file.is_file():
+        try:
+            for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("OPENALEX_API_KEY="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+        except Exception:
+            pass
+    return ""
+
+
+def _with_oa_key(params: Dict[str, Any]) -> Dict[str, Any]:
+    key = _get_openalex_api_key()
+    if key and "api_key" not in params:
+        return {**params, "api_key": key}
+    return params
 
 ISSN_RE = re.compile(r"^\s*(\d{4})-?(\d{3}[\dXx])\s*$")
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -276,7 +300,7 @@ async def search_journals(
     params["filter"] = ",".join(filters)
 
     async with httpx.AsyncClient(timeout=18.0, headers=HEADERS) as client:
-        resp = await client.get(f"{OPENALEX_BASE}/sources", params=params)
+        resp = await client.get(f"{OPENALEX_BASE}/sources", params=_with_oa_key(params))
         resp.raise_for_status()
         data = resp.json()
         raw_items = list(data.get("results", []))
@@ -287,7 +311,7 @@ async def search_journals(
                 exact_filters = list(filters) + [f"display_name.search:{q_clean}"]
                 r_exact = await client.get(
                     f"{OPENALEX_BASE}/sources",
-                    params={"filter": ",".join(exact_filters), "per-page": 10},
+                    params=_with_oa_key({"filter": ",".join(exact_filters), "per-page": 10}),
                     timeout=6.0,
                 )
                 if r_exact.status_code == 200:
@@ -490,7 +514,7 @@ async def search_papers(
 
     async def _run_oa(p_req: Dict[str, Any]) -> Dict[str, Any]:
         async with httpx.AsyncClient(timeout=20.0, headers=HEADERS) as client:
-            resp = await client.get(f"{OPENALEX_BASE}/works", params=p_req)
+            resp = await client.get(f"{OPENALEX_BASE}/works", params=_with_oa_key(p_req))
             resp.raise_for_status()
             return resp.json()
 
@@ -616,11 +640,11 @@ async def fetch_works_references_batch(work_ids: List[str]) -> Dict[str, List[st
             try:
                 resp = await client.get(
                     f"{OPENALEX_BASE}/works",
-                    params={
+                    params=_with_oa_key({
                         "filter": f"openalex:{'|'.join(chunk)}",
                         "select": "id,referenced_works",
                         "per-page": len(chunk),
-                    },
+                    }),
                 )
                 if resp.status_code != 200:
                     continue
@@ -659,11 +683,11 @@ async def fetch_works_brief_batch(work_ids: List[str]) -> Dict[str, Dict[str, An
             try:
                 resp = await client.get(
                     f"{OPENALEX_BASE}/works",
-                    params={
+                    params=_with_oa_key({
                         "filter": f"openalex:{'|'.join(chunk)}",
                         "select": "id,display_name,publication_year,publication_date,cited_by_count,doi,primary_location,authorships,open_access,abstract_inverted_index,referenced_works",
                         "per-page": len(chunk),
-                    },
+                    }),
                 )
                 if resp.status_code != 200:
                     continue

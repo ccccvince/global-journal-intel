@@ -1,0 +1,332 @@
+import gzip
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+
+def run_all_tests() -> None:
+    tmp_dir = Path(tempfile.mkdtemp(prefix="gji_frontier_test_"))
+    os.environ["GPI_DATA_DIR"] = str(tmp_dir)
+    os.environ["AUTO_FETCH_HOURS"] = "0"
+    os.environ["FRONTIER_AUTO_SYNC_HOURS"] = "0"
+    os.environ["APP_PASSWORD"] = "SuperStrongTestAdminPass!2026"
+    os.environ.pop("SESSION_SECRET", None)
+
+    try:
+        from fastapi.testclient import TestClient
+        from app.database import init_db
+        from app.main import app
+        from app.services.auth_service import create_signed_token
+        from app.services.frontier.analytics import _annualized_growth, clear_analysis_cache
+        from app.services.frontier.db import get_frontier_db, init_frontier_db
+        from app.services.frontier.geography import extract_study_countries
+        from app.services.frontier.scope import classify_theories, classify_topics, classify_work, persist_work_classification
+        from app.services.frontier.sync import _extract_apc_usd
+
+        init_db()
+        init_frontier_db()
+
+        # 1. Verify Bug #2 fix: apc_paid dict extraction
+        assert _extract_apc_usd({"apc_paid": {"value": 2500, "currency": "USD", "value_usd": 2500}}) == 2500.0
+        assert _extract_apc_usd({"apc_list": {"value_usd": 1800}}) == 1800.0
+        assert _extract_apc_usd({}) is None
+
+        # 2. Verify Bug #8 fix: annualized growth rate does not produce fake -75% on steady output
+        assert _annualized_growth(4, 2, 6, 3) == 0.0
+        assert _annualized_growth(8, 2, 6, 3) == 1.0
+
+        # 3. Verify Bug #9 fix: tightened A×B−C & word-boundary topic matching
+        sci_false_pos = classify_work(
+            {
+                "title": "Citation distribution of physics journals in 2024",
+                "abstract": "We analyze power-law citation distribution across physics journals.",
+                "type": "article",
+            },
+            "adjacent_filtered",
+        )
+        assert sci_false_pos["rule_suggested_scope"] == "likely_excluded", sci_false_pos
+
+        topics_noise = classify_topics({"title": "Capacity building and spreading knowledge", "abstract": "Doing well without publishing terms"})
+        topic_codes = {t[0] for t in topics_noise}
+        assert "T05" not in topic_codes and "T15" not in topic_codes and "T22" not in topic_codes, topic_codes
+
+        # 4. Verify study-object country extraction & false-positive guard (Indiana != India)
+        sc_indiana = extract_study_countries("University press publishing in Indiana", "")
+        assert not any(x["country_code"] == "IN" for x in sc_indiana), sc_indiana
+        sc_kenya = extract_study_countries("Diamond open access journals in Kenya and Sub-Saharan Africa", "")
+        sc_codes = {x["country_code"] for x in sc_kenya}
+        assert "KE" in sc_codes and "REG_AFRICA" in sc_codes, sc_kenya
+
+        # 5. Verify theories detection
+        th = classify_theories({"title": "Bourdieu field theory and platformization in scholarly publishing", "abstract": "Epistemic injustice and bibliodiversity"})
+        th_codes = {x["theory_code"] for x in th}
+        assert {"TH01", "TH02", "TH05", "TH10"}.issubset(th_codes), th_codes
+
+        # 6. Seed realistic multi-country / North-South / Knowledge Flow fixture works
+        now = "2026-12-09 00:00:00 UTC"
+        with get_frontier_db() as conn:
+            lp = conn.execute("SELECT id FROM frontier_journals WHERE issn = '0953-1513'").fetchone()[0]
+            sc = conn.execute("SELECT id FROM frontier_journals WHERE issn = '0138-9130'").fetchone()[0]
+            re_id = conn.execute("SELECT id FROM frontier_journals WHERE issn = '0958-2029'").fetchone()[0]
+            bh = conn.execute("SELECT id FROM frontier_journals WHERE issn = '1098-7371'").fetchone()[0]
+
+            fixtures = [
+                # (oid, title, abs, year, jid, sid, pub_grp, oa, apc, cites, authors[(oid,name,country,pos,corr)])
+                (
+                    "W1",
+                    "Peer review and generative AI disclosure in scholarly journals in China",
+                    "A case study of journal management, peer review, and Bourdieu field theory in academic publishing.",
+                    2024, lp, "S29676049", "big5_commercial", "hybrid", 2800.0, 30,
+                    [("A_CN1", "Li Wei", "CN", "first", 1), ("A_GB1", "Jane O'Brien", "GB", "last", 0)],
+                ),
+                (
+                    "W2",
+                    "Diamond open access university press journals in Kenya and Sub-Saharan Africa",
+                    "Examining bibliodiversity, epistemic injustice, and open access publishing models in Africa.",
+                    2025, lp, "S29676049", "university_press", "diamond", 0.0, 20,
+                    [("A_GB1", "Jane O'Brien", "GB", "first", 1)],  # Parachute research: north_only studying Kenya!
+                ),
+                (
+                    "W3",
+                    "Local publishing platforms and diamond open access in Kenya",
+                    "Knowledge commons and multilingual publishing practice by local African university presses.",
+                    2025, lp, "S29676049", "society_nonprofit", "diamond", 0.0, 15,
+                    [("A_KE1", "Amina Otieno", "KE", "first", 1)],  # south_only studying Kenya!
+                ),
+                (
+                    "W4",
+                    "Generative AI and scholarly publishing workflows in US university presses",
+                    "Platformization and copyright licensing across three US academic publishers.",
+                    2023, sc, "S148561398", "big5_commercial", "gold", 3100.0, 50,
+                    # 3 US authors on 1 paper -> must count as 1 US paper, NOT 3!
+                    [("A_US1", "John Smith", "US", "first", 1), ("A_US2", "Mary Jones", "US", "middle", 0), ("A_US3", "Alex Lee", "US", "last", 0)],
+                ),
+                (
+                    "W5",
+                    "A bibliometric analysis of digital humanities",
+                    "Citation indicators, h-index and university rankings.",
+                    2023, sc, "S148561398", "big5_commercial", "closed", None, 100,
+                    [("A_US1", "John Smith", "US", "first", 1)],
+                ),
+                (
+                    "W6",
+                    "Journal evaluation and research assessment",
+                    "Journal ranking, impact factor and research performance.",
+                    2025, re_id, "S16793705", "university_press", "hybrid", 2200.0, 12,
+                    [("A_CN1", "Li Wei", "CN", "first", 1)],
+                ),
+                (
+                    "W7",
+                    "Nineteenth century book history and print culture",
+                    "Historical study of booksellers and book distribution channels.",
+                    2022, bh, "S149807985", "university_press", "closed", None, 8,
+                    [("A_GB1", "Jane O'Brien", "GB", "first", 1)],
+                ),
+            ]
+
+            work_ids = {}
+            author_ids = {}
+            for oid, title, abstract, year, jid, sid, pub_grp, oa_st, apc, cites, auths in fixtures:
+                cur = conn.execute(
+                    """
+                    INSERT INTO frontier_works
+                        (openalex_id, doi, title, abstract, publication_year, publication_date, type, source_id,
+                         journal_id, journal_name, publisher_group, language, is_oa, oa_status, apc_usd,
+                         cited_by_count, local_citation_count, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'article', ?, ?, 'Test Journal', ?, 'en', ?, ?, ?, ?, 0, ?, ?)
+                    """,
+                    (oid, f"10.1000/{oid}", title, abstract, year, f"{year}-06-01", sid, jid, pub_grp, 0 if oa_st == "closed" else 1, oa_st, apc, cites, now, now),
+                )
+                wid = int(cur.lastrowid)
+                work_ids[oid] = wid
+                layer = "core_seed" if jid in (lp, bh) else "adjacent_filtered"
+                persist_work_classification(conn, wid, {"title": title, "abstract": abstract, "type": "article"}, layer)
+                # Re-run persist_work_classification to ensure no duplicate orientations (Bug #6 fix)
+                persist_work_classification(conn, wid, {"title": title, "abstract": abstract, "type": "article"}, layer)
+                ori_cnt = conn.execute("SELECT COUNT(*) FROM frontier_research_orientations WHERE work_id = ?", (wid,)).fetchone()[0]
+                assert ori_cnt == 1, f"Duplicate orientation rows for {oid}: {ori_cnt}"
+
+                for a_oid, a_name, a_cc, a_pos, a_corr in auths:
+                    if a_oid not in author_ids:
+                        author_ids[a_oid] = int(
+                            conn.execute(
+                                "INSERT INTO frontier_authors (openalex_author_id, display_name, works_count, cited_by_count) VALUES (?, ?, 5, 100)",
+                                (a_oid, a_name),
+                            ).lastrowid
+                        )
+                    conn.execute(
+                        """
+                        INSERT INTO frontier_work_authors
+                            (work_id, author_id, raw_author_name, author_position, is_corresponding, institution_name, institution_country_code)
+                        VALUES (?, ?, ?, ?, ?, 'Test Univ', ?)
+                        """,
+                        (wid, author_ids[a_oid], a_name, a_pos, a_corr, a_cc),
+                    )
+
+            # Force W6 into borderline for override test
+            conn.execute(
+                "UPDATE frontier_scope_classifications SET rule_suggested_scope = 'borderline', scope_class = 'borderline' WHERE work_id = ?",
+                (work_ids["W6"],),
+            )
+
+            # Local citation edges + external seminal work + outflow stats
+            conn.execute(
+                "INSERT INTO frontier_citation_edges (citing_work_id, cited_openalex_id, cited_work_id, created_at) VALUES (?, 'W1', ?, ?)",
+                (work_ids["W2"], work_ids["W1"], now),
+            )
+            conn.execute(
+                "INSERT INTO frontier_citation_edges (citing_work_id, cited_openalex_id, cited_work_id, created_at) VALUES (?, 'W1', ?, ?)",
+                (work_ids["W3"], work_ids["W1"], now),
+            )
+            conn.execute("UPDATE frontier_works SET local_citation_count = 2 WHERE id = ?", (work_ids["W1"],))
+
+            # External cited work cited by both W1 and W2
+            for cid in (work_ids["W1"], work_ids["W2"]):
+                conn.execute(
+                    "INSERT INTO frontier_citation_edges (citing_work_id, cited_openalex_id, cited_work_id, created_at) VALUES (?, 'W_EXT_OLIGOPOLY', NULL, ?)",
+                    (cid, now),
+                )
+            conn.execute(
+                """
+                INSERT INTO frontier_external_works
+                    (openalex_id, doi, title, publication_year, source_name, primary_field, primary_subfield, cited_by_count, authors_short, enriched_at)
+                VALUES ('W_EXT_OLIGOPOLY', '10.1371/journal.pone.0127502', 'The Oligopoly of Academic Publishers in the Digital Era',
+                        2015, 'PLoS ONE', 'Social Sciences', 'Library and Information Sciences', 1800, 'Larivière et al.', ?)
+                """,
+                (now,),
+            )
+            conn.execute(
+                "INSERT INTO frontier_outflow_stats (snapshot_id, target_field, target_domain, citing_works_count, sampled_source_works, created_at) VALUES (NULL, 'Computer Science', 'Physical Sciences', 420, 60, ?)",
+                (now,),
+            )
+
+        clear_analysis_cache()
+        admin_token = create_signed_token({"role": "admin"})
+        admin_cookie = {"gji_admin_token": admin_token}
+
+        with TestClient(app) as client:
+            # HTML & static checks (including Bug #1 drawer fix & Bug #5 Tailwind rebuild)
+            home = client.get("/")
+            assert home.status_code == 200 and 'id="panel-frontier"' in home.text and "frontier-view-north_south" in home.text
+            fjs = client.get("/static/frontier.js")
+            assert fjs.status_code == 200 and "paper-zh-" in fjs.text and "paper-struct-" in fjs.text
+            assert client.get("/static/echarts.min.js").status_code == 200
+            tw = client.get("/static/tailwind.min.css")
+            assert tw.status_code == 200 and "grid-cols-5" in tw.text
+            admin_home = client.get("/admin")
+            assert admin_home.status_code == 200 and 'id="sec-frontier"' in admin_home.text
+
+            # Overview: Bug #4 (Book History disabled -> W7 excluded) & Bug #7 (US distinct works = 1, not 3!)
+            ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
+            assert ov["totals"]["works"] == 4, ov["totals"]  # W1, W2, W3, W4 (W5 excluded, W6 borderline, W7 disabled)
+            us_entry = next((c for c in ov["countries"] if c["country"] == "US"), None)
+            assert us_entry is not None and us_entry["works"] == 1, ov["countries"]
+
+            # PRISMA conservation check & side-effect-free GET (Bug #10)
+            with get_frontier_db() as conn:
+                snaps_before = conn.execute("SELECT COUNT(*) FROM frontier_snapshots").fetchone()[0]
+            pr_res = client.get("/api/admin/frontier/prisma", cookies=admin_cookie)
+            assert pr_res.status_code == 200
+            for st in pr_res.json()["items"]:
+                assert st["input_count"] == st["output_count"] + st["excluded_count"], st
+            with get_frontier_db() as conn:
+                snaps_after = conn.execute("SELECT COUNT(*) FROM frontier_snapshots").fetchone()[0]
+            assert snaps_after == snaps_before, "GET /api/admin/frontier/prisma should not create snapshots"
+
+            # Module 2: Journals & 28 Topics with quadrants
+            assert len(client.get("/api/frontier/topics?scope_mode=filtered").json()["items"]) == 28
+            j_res = client.get("/api/frontier/journals?scope_mode=filtered").json()["items"]
+            assert j_res and all(j["raw_works"] >= j["core_works"] for j in j_res), j_res
+
+            # Module 3: Countries (Producer Full vs Fractional + Subject + RCA + Self/External)
+            c_prod = client.get("/api/frontier/countries?perspective=producer&counting=full").json()
+            assert c_prod["rca_heatmap"]["cells"] and c_prod["coauthorship_pairs"]
+            c_frac = client.get("/api/frontier/countries?perspective=producer&counting=fractional").json()
+            cn_frac = next(c for c in c_frac["top_countries"] if c["code"] == "CN")
+            assert cn_frac["works"] == 0.5, cn_frac  # W1 shared between CN & GB
+            c_subj = client.get("/api/frontier/countries?perspective=subject").json()
+            assert any(c["code"] == "KE" for c in c_subj["top_countries"]), c_subj["top_countries"]
+            ke_se = next(r for r in c_subj["self_vs_external"] if r["code"] == "KE")
+            assert ke_se["self_studied"] == 1 and ke_se["externally_studied"] == 1, ke_se
+
+            # Module 4: Authors 3 sorts + author detail co-author network
+            for s_mode in ("prolific", "local_impact", "bridging"):
+                au = client.get(f"/api/frontier/authors?sort_by={s_mode}").json()["items"]
+                assert au, s_mode
+            au_det = client.get(f"/api/frontier/authors/{author_ids['A_GB1']}").json()
+            assert au_det["coauthors"] and au_det["coauthors"][0]["display_name"] == "Li Wei", au_det
+
+            # Module 5: Highly cited including External Seminal Works & scatter
+            lcs = client.get("/api/frontier/highly-cited?metric=lcs").json()
+            assert lcs["items"][0]["openalex_id"] == "W1" and lcs["scatter"], lcs
+            ext_sem = client.get("/api/frontier/highly-cited?metric=external_seminal").json()
+            assert ext_sem["items"][0]["openalex_id"] == "W_EXT_OLIGOPOLY" and ext_sem["items"][0]["cocite_count"] == 2, ext_sem
+
+            # Module 6: Knowledge Flow (Sankey + Theories + Diffusion Lag L2 2023 -> L1 2024 = +1 year)
+            kf = client.get("/api/frontier/knowledge-flow").json()
+            assert len(kf["sankey"]["links"]) >= 2, kf["sankey"]
+            assert any(t["theory_code"] == "TH01" for t in kf["theories"]), kf["theories"]
+            gen_ai = next(d for d in kf["diffusion_lag"] if d["code"] == "C01")
+            assert gen_ai["l2_first_year"] == 2023 and gen_ai["l1_first_year"] == 2024 and gen_ai["lag_years"] == 1, gen_ai
+
+            # Module 7: Global South vs Global North (3 schemes, Parachute Research, Citation Matrix, M49)
+            ns = client.get("/api/frontier/north-south?geography_scheme=china_separate").json()
+            assert len(ns["groups"]) == 3, ns["groups"]
+            assert ns["parachute_research"]["breakdown"]["north_only"] == 1, ns["parachute_research"]
+            assert ns["parachute_research"]["breakdown"]["south_only"] == 1, ns["parachute_research"]
+            assert ns["citation_matrix"] and ns["regional_slices"], ns
+            ns_bin = client.get("/api/frontier/north-south?geography_scheme=unctad_binary").json()
+            assert len(ns_bin["groups"]) == 2
+            ns_wb = client.get("/api/frontier/north-south?geography_scheme=wb_income").json()
+            assert len(ns_wb["groups"]) == 2
+
+            # Exports: CSV, PRISMA CSV, BibTeX with author field
+            assert client.get("/api/frontier/export/works.csv").status_code == 200
+            assert client.get("/api/frontier/export/prisma.csv").status_code == 200
+            bib = client.get("/api/frontier/export/bibtex")
+            assert bib.status_code == 200 and "author = {" in bib.text, bib.text
+
+            # Admin auth isolation (401 for guests)
+            for method, url, body in [
+                ("GET", "/api/admin/frontier/status", None),
+                ("POST", "/api/admin/frontier/sync", None),
+                ("POST", "/api/admin/frontier/enrich-external", None),
+                ("POST", "/api/admin/frontier/reclassify", None),
+                ("GET", "/api/admin/frontier/borderline", None),
+                ("POST", f"/api/admin/frontier/works/{work_ids['W6']}/scope", {"scope": "core_publishing", "reason": "test"}),
+                ("GET", "/api/admin/frontier/backups", None),
+                ("POST", "/api/admin/frontier/backups/run", None),
+            ]:
+                denied = client.request(method, url, json=body)
+                assert denied.status_code == 401, f"Expected 401 on {method} {url}, got {denied.status_code}"
+
+            # Human override + preservation across reclassify (Bug #6)
+            ov_res = client.post(
+                f"/api/admin/frontier/works/{work_ids['W6']}/scope",
+                json={"scope": "core_publishing", "reason": "评价对象是期刊且服务办刊管理"},
+                cookies=admin_cookie,
+            )
+            assert ov_res.status_code == 200
+            rec_res = client.post("/api/admin/frontier/reclassify", cookies=admin_cookie)
+            assert rec_res.status_code == 200 and rec_res.json()["reclassified"] == 7
+            det6 = client.get(f"/api/frontier/works/{work_ids['W6']}").json()
+            assert det6["effective_scope"] == "core_publishing" and det6["human_final_scope"] == "core_publishing", det6
+
+            # Dual backup download
+            bk = client.post("/api/admin/backups/run", cookies=admin_cookie)
+            assert bk.status_code == 200 and bk.json()["frontier"]["filename"].startswith("frontier_")
+            dl = client.get(f"/api/admin/frontier/backups/{bk.json()['frontier']['filename']}", cookies=admin_cookie)
+            assert dl.status_code == 200 and gzip.decompress(dl.content)[:16] == b"SQLite format 3\x00"
+
+        print("[PASS] All Phase 1 fixes + Phase 2 7-module analytics, exports, admin auth, override preservation & dual backups passed!")
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    run_all_tests()

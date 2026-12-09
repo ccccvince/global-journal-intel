@@ -1,0 +1,188 @@
+{
+  "version": "0.2.0",
+  "workspace": "global-publishing-frontiers",
+  "updated_at": "2026-12-09",
+  "usage_notes": [
+    "这些检索式用于候选收获，不直接构成最终研究语料",
+    "默认时间窗 2016-2026；经典高被引分析可扩展至 1980 年以前",
+    "OpenAlex 的 title_and_abstract.search 对英文支持最好，中文、西班牙文、葡萄牙文需做召回率审计",
+    "核心出版学、相邻学科、政策行业情报必须使用不同 source_id 集合并分开统计",
+    "所有结果保留原始 JSON、DOI、OpenAlex ID、source ID 与抓取时间",
+    "检索后必须按 boundary_rules.md 和 corpus_protocol.md 做核心/相邻/排除判定，评价类文献尤其需要人工复核",
+    "核心刊只提供高精度候选，文章仍需通过类型门和边界门，不能免审入库",
+    "交叉刊不全量灌入，只保留通过 A×B−C 与实践意义复核的文献",
+    "只有核心出版学文献进入国际出版学流动的主指标；相邻层只用于理论和引文上下文解释"
+  ],
+  "corpus_protocol_file": "corpus_protocol.md",
+  "source_layer_policy": {
+    "core_seed": "核心刊候选，仍需文章类型门与边界门",
+    "adjacent_filtered": "仅 A×B−C 候选，禁止全量灌入",
+    "external_manual": "本地语言、全球南方与新形态补充，需人工导入和边界编码"
+  },
+  "boundary_filter": {
+    "core_include": [
+      "研究对象是期刊、图书、出版商、出版平台、出版流程、出版从业者或出版制度",
+      "研究问题直接解释、诊断或改进出版实践",
+      "评价对象是期刊、出版商或出版系统，且用于出版管理或治理"
+    ],
+    "adjacent_or_exclude": [
+      "研究对象是学者、大学、学科、国家科研绩效",
+      "重点是评价指标或评价方法本身",
+      "出版物仅作为数据集，研究问题不是出版实践",
+      "泛平台、泛 AI、泛传播研究，未进入出版价值链"
+    ]
+  },
+  "default_filters": {
+    "from_publication_date": "2016-01-01",
+    "to_publication_date": "2026-12-31",
+    "type": "article",
+    "per_page": 100,
+    "max_records_per_query": 3000
+  },
+  "source_sets": {
+    "core_publishing": [
+      "1053-8801",
+      "0957-9656",
+      "2304-6775",
+      "1080-2711",
+      "2048-7754",
+      "1098-7371",
+      "0953-1513",
+      "1198-9742"
+    ],
+    "adjacent_scholarly_communication": [
+      "0958-2029",
+      "0138-9130",
+      "2641-3337",
+      "1751-1577",
+      "0258-3127",
+      "2287-7835",
+      "2162-3309",
+      "2058-8615",
+      "2330-1635",
+      "0022-0418",
+      "0306-4573",
+      "0740-8188",
+      "0010-0870",
+      "1531-2542"
+    ],
+    "adjacent_media_book_policy": [
+      "0021-9916",
+      "1461-4448",
+      "0093-6502",
+      "2167-0811",
+      "1461-670X",
+      "1464-8849",
+      "1077-6996",
+      "1369-118X",
+      "0163-4437",
+      "1050-3293",
+      "1932-8036",
+      "1754-4750",
+      "0048-7333",
+      "0302-3427",
+      "0018-1560",
+      "0307-5079",
+      "0026-4695",
+      "0260-2938",
+      "2662-9992",
+      "2055-7671",
+      "0306-3127",
+      "0263-2764",
+      "0950-2386",
+      "0182-2656"
+    ]
+  },
+  "query_packs": [
+    {
+      "module_id": "M01",
+      "name_zh": "出版学期刊图谱",
+      "queries": [
+        {"qid": "M01.Q1", "language": "en", "expression": "(\"publishing studies\" OR \"publishing research\" OR \"book publishing\" OR \"academic publishing\")"},
+        {"qid": "M01.Q2", "language": "en", "expression": "(\"scholarly publishing\" OR \"scholarly communication\" OR \"learned publishing\" OR \"university press\" OR \"university presses\")"},
+        {"qid": "M01.Q3", "language": "en", "expression": "(\"publishing industry\" OR \"publishing economics\" OR \"editorial practice\" OR \"editors and authors\")"},
+        {"qid": "M01.Q4", "language": "zh", "expression": "(\"出版学\" OR \"出版研究\" OR \"学术出版\" OR \"图书出版\" OR \"期刊出版\")"},
+        {"qid": "M01.Q5", "language": "es", "expression": "(\"edición académica\" OR \"publicación de libros\" OR \"industria editorial\")"},
+        {"qid": "M01.Q6", "language": "pt", "expression": "(\"edição acadêmica\" OR \"publicação de livros\" OR \"indústria editorial\")"}
+      ],
+      "post_filter": ["按 source 分层", "剔除纯社论、广告和行业新闻", "记录文章类型与专刊归属"]
+    },
+    {
+      "module_id": "M02",
+      "name_zh": "国家与地区出版议题分布",
+      "queries": [
+        {"qid": "M02.Q1", "language": "en", "expression": "(\"publishing policy\" OR \"publishing regulation\" OR \"book policy\" OR \"cultural policy\") AND (country OR national OR regional)"},
+        {"qid": "M02.Q2", "language": "en", "expression": "(\"freedom to publish\" OR censorship OR \"self-censorship\") AND (publishing OR publishers OR books)"},
+        {"qid": "M02.Q3", "language": "en", "expression": "(\"publishing subsidy\" OR \"publishing funding\" OR \"publishing capacity\" OR \"textbook policy\") AND (country OR national OR public)"},
+        {"qid": "M02.Q4", "language": "en", "expression": "(\"copyright\" OR translation OR \"cultural sovereignty\" OR \"data sovereignty\") AND (publishing OR books)"},
+        {"qid": "M02.Q5", "language": "zh", "expression": "(\"出版政策\" OR \"出版监管\" OR \"出版自由\" OR \"出版审查\" OR \"出版补贴\" OR \"教材政策\")"},
+        {"qid": "M02.Q6", "language": "es", "expression": "(\"política editorial\" OR \"libertad de publicar\" OR \"censura\" OR \"subvenciones a la edición\")"},
+        {"qid": "M02.Q7", "language": "pt", "expression": "(\"política editorial\" OR \"liberdade de publicar\" OR \"censura\" OR \"subvenções à edição\")"}
+      ],
+      "post_filter": ["研究对象国必须从正文/摘要/政策文本判定", "作者机构国单独记录", "国家名只作候选召回，不作自动归类"]
+    },
+    {
+      "module_id": "M03",
+      "name_zh": "作者信息与学术网络",
+      "queries": [
+        {"qid": "M03.Q1", "language": "en", "expression": "(\"publishing studies\" OR \"scholarly publishing\" OR \"book publishing\") AND (authorship OR collaborators OR coauthorship OR \"corresponding author\")"},
+        {"qid": "M03.Q2", "language": "en", "expression": "(\"academic publishing\" OR \"scholarly communication\") AND (gender OR geography OR \"global south\" OR inequality OR career)"},
+        {"qid": "M03.Q3", "language": "en", "expression": "(\"editorial boards\" OR \"peer reviewers\" OR \"academic gatekeeping\") AND (publishing OR journals)"},
+        {"qid": "M03.Q4", "language": "zh", "expression": "(\"出版学者\" OR \"出版研究\" OR \"学术出版\") AND (\"作者\" OR \"合著\" OR \"编者\" OR \"审稿人\" OR \"学术网络\")"}
+      ],
+      "post_filter": ["只分析核心出版学文献的作者网络", "科研评价、作者消歧方法等进入相邻层", "优先使用 OpenAlex Author ID 与 ORCID", "保留原始署名与机构原始字符串", "职业阶段仅在可信来源明确时编码"]
+    },
+    {
+      "module_id": "M04",
+      "name_zh": "高被引经典与引文前沿",
+      "queries": [
+        {"qid": "M04.Q1", "language": "en", "expression": "(\"academic publishing\" OR \"scholarly communication\" OR \"publishing studies\")"},
+        {"qid": "M04.Q2", "language": "en", "expression": "(\"open access publishing\" OR \"institutional repositories\" OR \"diamond open access\" OR \"transformative agreements\")"},
+        {"qid": "M04.Q3", "language": "en", "expression": "(\"gatekeeping\" OR \"platformization\" OR \"infrastructural power\") AND (publishing OR scholarly)"},
+        {"qid": "M04.Q4", "language": "en", "expression": "(\"research evaluation\" OR \"responsible metrics\" OR \"DORA\" OR \"CoARA\") AND (publishing OR scholarly communication)"},
+        {"qid": "M04.Q5", "language": "en", "expression": "(\"paper mills\" OR retraction OR \"research integrity\" OR \"predatory journals\") AND publishing"},
+        {"qid": "M04.Q6", "language": "zh", "expression": "(\"开放获取\" OR \"学术评价\" OR \"科研诚信\" OR \"撤稿\" OR \"掠夺性期刊\") AND (\"出版\" OR \"学术交流\")"}
+      ],
+      "post_filter": ["先做核心出版学边界判定", "排除以科研评价或指标方法为主体的文献", "按论文年龄和领域归一化", "研究论文、综述、社论分开", "经典榜与近期 Burst 榜分开"]
+    },
+    {
+      "module_id": "M05",
+      "name_zh": "出版学理论的信息流动",
+      "queries": [
+        {"qid": "M05.Q1", "language": "en", "expression": "(gatekeeping OR \"algorithmic gatekeeping\") AND (publishing OR scholarly communication)"},
+        {"qid": "M05.Q2", "language": "en", "expression": "(platformization OR \"platform capitalism\" OR \"infrastructural power\") AND (publishing OR scholarly communication)"},
+        {"qid": "M05.Q3", "language": "en", "expression": "(\"center-periphery\" OR dependency OR \"epistemic injustice\" OR \"knowledge sovereignty\") AND (publishing OR scholarly)"},
+        {"qid": "M05.Q4", "language": "en", "expression": "(\"public goods\" OR commons OR \"knowledge commons\" OR infrastructure) AND (publishing OR scholarly communication)"},
+        {"qid": "M05.Q5", "language": "en", "expression": "(\"information inequality\" OR \"digital divide\" OR \"knowledge divide\") AND (publishing OR books OR scholarly communication)"},
+        {"qid": "M05.Q6", "language": "zh", "expression": "(\"守门理论\" OR \"平台化\" OR \"中心边缘\" OR \"知识正义\" OR \"知识主权\" OR \"知识公地\") AND (\"出版\" OR \"学术交流\")"}
+      ],
+      "post_filter": ["必须抽取引文上下文", "区分显性理论运用与关键词共现", "跨语言术语保留原文与译文"]
+    },
+    {
+      "module_id": "M06",
+      "name_zh": "全球南方出版业",
+      "queries": [
+        {"qid": "M06.Q1", "language": "en", "expression": "\"global south\" AND (publishing OR publishers OR books OR scholarly communication)"},
+        {"qid": "M06.Q2", "language": "en", "expression": "(Africa OR Latin America OR Southeast Asia OR South Asia) AND (\"publishing industry\" OR \"academic publishing\" OR \"book publishing\")"},
+        {"qid": "M06.Q3", "language": "en", "expression": "(SciELO OR AJOL OR Redalyc OR \"diamond open access\") AND publishing"},
+        {"qid": "M06.Q4", "language": "en", "expression": "(\"local languages\" OR multilingual OR \"translation sovereignty\" OR \"knowledge sovereignty\") AND publishing"},
+        {"qid": "M06.Q5", "language": "es", "expression": "(\"Sur Global\" OR África OR \"América Latina\") AND (editorial OR publicación OR libros)"},
+        {"qid": "M06.Q6", "language": "pt", "expression": "(\"Sul Global\" OR África OR \"América Latina\") AND (editoração OR publicação OR livros)"}
+      ],
+      "post_filter": ["优先本地机构、本地语言和一手资料", "区域内部继续分组", "记录资料缺口与语言缺口"]
+    },
+    {
+      "module_id": "M07",
+      "name_zh": "全球北方出版业",
+      "queries": [
+        {"qid": "M07.Q1", "language": "en", "expression": "\"global north\" AND (publishing OR publishers OR books OR scholarly communication)"},
+        {"qid": "M07.Q2", "language": "en", "expression": "(\"publishing concentration\" OR \"publisher consolidation\" OR \"vertical integration\") AND (books OR academic publishing)"},
+        {"qid": "M07.Q3", "language": "en", "expression": "(\"university presses\" OR \"small presses\" OR \"independent publishing\") AND (books OR publishing)"},
+        {"qid": "M07.Q4", "language": "en", "expression": "(audiobooks OR \"direct-to-consumer\" OR BookTok OR discoverability) AND publishing"},
+        {"qid": "M07.Q5", "language": "en", "expression": "(\"AI licensing\" OR \"copyright\" OR \"editorial labor\" OR \"authors rights\") AND publishing"},
+        {"qid": "M07.Q6", "language": "zh", "expression": "(\"全球北方\" OR \"大学出版社\" OR \"独立出版\" OR \"有声书\" OR \"出版集中度\") AND (\"出版\" OR \"图书\")"}
+      ],
+      "post_filter": ["不能只研究大型集团", "大学出版社、独立出版社、公共平台分别编码", "记录劳动、收入与基础设施数据"]
+    }
+  ]
+}

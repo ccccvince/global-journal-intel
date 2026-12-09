@@ -1,0 +1,809 @@
+"""Read-model analytics (Phase 1 core + shared slice filters) for the publishing-studies frontier workspace."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from .config import (
+    ANALYTICAL_GROUPS,
+    DOCUMENT_TYPES,
+    GEOGRAPHY_SCHEMES,
+    PUBLISHER_GROUP_LABELS,
+    RESEARCH_ORIENTATIONS,
+    SCOPE_MODES,
+    TOPICS,
+)
+from .db import get_frontier_db
+from .geography import M49_REGION_LABELS, classify_analytical_group, get_country_info
+from .sync import compute_prisma_live
+
+_EFFECTIVE_SCOPE_SQL = """
+CASE
+    WHEN s.human_final_scope IS NOT NULL AND s.human_final_scope != '' THEN s.human_final_scope
+    WHEN s.rule_suggested_scope = 'core_candidate' THEN 'core_publishing'
+    ELSE s.rule_suggested_scope
+END
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _cache_get(key: str) -> Optional[Dict[str, Any]]:
+    with get_frontier_db() as conn:
+        row = conn.execute("SELECT payload_json FROM frontier_analysis_cache WHERE cache_key = ?", (key,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _cache_set(key: str, payload: Dict[str, Any]) -> None:
+    with get_frontier_db() as conn:
+        conn.execute(
+            "INSERT INTO frontier_analysis_cache (cache_key, payload_json, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(cache_key) DO UPDATE SET payload_json = excluded.payload_json, created_at = excluded.created_at",
+            (key, json.dumps(payload, ensure_ascii=False), _now()),
+        )
+
+
+def clear_analysis_cache() -> None:
+    with get_frontier_db() as conn:
+        conn.execute("DELETE FROM frontier_analysis_cache")
+
+
+def _annualized_growth(recent_count: int, recent_years: int, base_count: int, base_years: int) -> float:
+    recent_rate = recent_count / max(recent_years, 1)
+    base_rate = base_count / max(base_years, 1)
+    if base_rate <= 0:
+        return 1.0 if recent_rate > 0 else 0.0
+    return round((recent_rate - base_rate) / base_rate, 4)
+
+
+def _window_splits(from_year: int, to_year: int) -> Tuple[int, int, int, int]:
+    """Return (recent_start, recent_years, base_start, base_years) for fair annualized momentum comparison."""
+    span = max(1, to_year - from_year + 1)
+    recent_years = min(2, span)
+    recent_start = to_year - recent_years + 1
+    earlier_end = recent_start - 1
+    if earlier_end < from_year:
+        return recent_start, recent_years, from_year, 0
+    base_years = min(3, earlier_end - from_year + 1)
+    base_start = earlier_end - base_years + 1
+    return recent_start, recent_years, base_start, base_years
+
+
+def _filters(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    orientation: str = "",
+    country: str = "",
+    study_country: str = "",
+    source_id: str = "",
+    exclude_publications: bool = False,
+    include_disabled: bool = False,
+) -> Tuple[str, List[Any]]:
+    clauses = ["w.publication_year BETWEEN ? AND ?"]
+    params: List[Any] = [from_year, to_year]
+
+    if not include_disabled:
+        clauses.append("(j.id IS NULL OR j.enabled = 1)")
+
+    if exclude_publications:
+        clauses.append("w.source_id != 'S2738007992'")
+
+    if document_types is None:
+        document_types = ["article", "review"]
+    if document_types:
+        clauses.append(f"w.type IN ({','.join('?' for _ in document_types)})")
+        params.extend(document_types)
+
+    if scope_mode == "strict":
+        clauses.append("j.layer = 'core_seed'")
+        clauses.append(f"({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing'")
+    elif scope_mode == "filtered":
+        clauses.append(f"({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing'")
+    elif scope_mode == "reference":
+        pass
+    else:
+        clauses.append(f"({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing'")
+
+    if orientation:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM frontier_research_orientations o WHERE o.work_id = w.id AND o.orientation = ?)"
+        )
+        params.append(orientation)
+    if country:
+        clauses.append(
+            """
+            EXISTS (
+                SELECT 1 FROM frontier_work_authors wa
+                WHERE wa.work_id = w.id AND wa.institution_country_code = ?
+            )
+            """
+        )
+        params.append(country.upper())
+    if study_country:
+        clauses.append(
+            """
+            EXISTS (
+                SELECT 1 FROM frontier_work_study_countries sc
+                WHERE sc.work_id = w.id AND sc.country_code = ?
+            )
+            """
+        )
+        params.append(study_country.upper())
+    if source_id:
+        clauses.append("w.source_id = ?")
+        params.append(source_id)
+    return " AND ".join(clauses), params
+
+
+def _base_joins() -> str:
+    return """
+    FROM frontier_works w
+    JOIN frontier_scope_classifications s ON s.work_id = w.id
+    LEFT JOIN frontier_journals j ON j.id = w.journal_id
+    """
+
+
+def get_meta() -> Dict[str, Any]:
+    with get_frontier_db() as conn:
+        counts = conn.execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM frontier_works w LEFT JOIN frontier_journals j ON j.id = w.journal_id WHERE j.id IS NULL OR j.enabled = 1) AS total_works,
+                (SELECT COUNT(*) FROM frontier_works w LEFT JOIN frontier_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.type IN ('article','review')) AS eligible_works,
+                (SELECT COUNT(*) FROM frontier_scope_classifications s JOIN frontier_works w ON w.id = s.work_id LEFT JOIN frontier_journals j ON j.id = w.journal_id
+                  WHERE (j.id IS NULL OR j.enabled = 1)
+                    AND COALESCE(NULLIF(s.human_final_scope, ''), CASE WHEN s.rule_suggested_scope = 'core_candidate' THEN 'core_publishing' ELSE s.rule_suggested_scope END) = 'core_publishing') AS core_candidates,
+                (SELECT COUNT(*) FROM frontier_scope_classifications s JOIN frontier_works w ON w.id = s.work_id LEFT JOIN frontier_journals j ON j.id = w.journal_id
+                  WHERE (j.id IS NULL OR j.enabled = 1)
+                    AND COALESCE(NULLIF(s.human_final_scope, ''), s.rule_suggested_scope) = 'borderline') AS borderline,
+                (SELECT COUNT(*) FROM frontier_journals WHERE enabled = 1) AS enabled_journals,
+                (SELECT COUNT(*) FROM frontier_external_works) AS external_works_enriched,
+                (SELECT COUNT(*) FROM frontier_outflow_stats) AS outflow_fields_sampled
+            """
+        ).fetchone()
+        snapshot = conn.execute("SELECT * FROM frontier_snapshots ORDER BY id DESC LIMIT 1").fetchone()
+        journals = conn.execute("SELECT * FROM frontier_journals ORDER BY layer, name").fetchall()
+    return {
+        "counts": dict(counts),
+        "snapshot": dict(snapshot) if snapshot else None,
+        "journals": [dict(j) for j in journals],
+        "scope_modes": SCOPE_MODES,
+        "document_types": DOCUMENT_TYPES,
+        "research_orientations": RESEARCH_ORIENTATIONS,
+        "geography_schemes": GEOGRAPHY_SCHEMES,
+        "analytical_groups": ANALYTICAL_GROUPS,
+        "m49_regions": M49_REGION_LABELS,
+        "publisher_groups": PUBLISHER_GROUP_LABELS,
+        "defaults": {
+            "scope_mode": "filtered",
+            "from_year": 2016,
+            "to_year": 2026,
+            "document_types": ["article", "review"],
+            "geography_scheme": "china_separate",
+        },
+    }
+
+
+def get_overview(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    orientation: str = "",
+    exclude_publications: bool = False,
+) -> Dict[str, Any]:
+    key = f"overview|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}"
+    cached = _cache_get(key)
+    if cached:
+        return cached
+    where, params = _filters(scope_mode, from_year, to_year, document_types, orientation, exclude_publications=exclude_publications)
+    with get_frontier_db() as conn:
+        totals = conn.execute(
+            f"""
+            SELECT COUNT(*) AS works,
+                   COALESCE(SUM(w.cited_by_count), 0) AS citations,
+                   COALESCE(SUM(w.local_citation_count), 0) AS local_citations,
+                   COALESCE(ROUND(AVG(w.cited_by_count), 2), 0) AS mean_citations,
+                   SUM(CASE WHEN w.is_oa = 1 THEN 1 ELSE 0 END) AS oa_works
+            {_base_joins()}
+            WHERE {where}
+            """,
+            params,
+        ).fetchone()
+        country_total = conn.execute(
+            f"""
+            SELECT COUNT(DISTINCT wa.institution_country_code) AS countries
+            {_base_joins()}
+            JOIN frontier_work_authors wa ON wa.work_id = w.id
+            WHERE {where} AND wa.institution_country_code != ''
+            """,
+            params,
+        ).fetchone()[0]
+        author_total = conn.execute(
+            f"""
+            SELECT COUNT(DISTINCT wa.author_id) AS authors
+            {_base_joins()}
+            JOIN frontier_work_authors wa ON wa.work_id = w.id
+            WHERE {where}
+            """,
+            params,
+        ).fetchone()[0]
+        annual = conn.execute(
+            f"""
+            SELECT w.publication_year AS year,
+                   COUNT(*) AS works,
+                   COALESCE(SUM(w.cited_by_count), 0) AS citations,
+                   SUM(CASE WHEN w.is_oa = 1 THEN 1 ELSE 0 END) AS oa_works
+            {_base_joins()}
+            WHERE {where}
+            GROUP BY w.publication_year ORDER BY w.publication_year
+            """,
+            params,
+        ).fetchall()
+        orientations = conn.execute(
+            f"""
+            SELECT o.orientation, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_research_orientations o ON o.work_id = w.id AND o.is_primary = 1
+            WHERE {where}
+            GROUP BY o.orientation ORDER BY works DESC
+            """,
+            params,
+        ).fetchall()
+        # Distinct works per country (fixes author-headcount inflation bug!)
+        countries_raw = conn.execute(
+            f"""
+            SELECT wa.institution_country_code AS country, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_work_authors wa ON wa.work_id = w.id
+            WHERE {where} AND wa.institution_country_code != ''
+            GROUP BY wa.institution_country_code ORDER BY works DESC LIMIT 20
+            """,
+            params,
+        ).fetchall()
+        languages = conn.execute(
+            f"""
+            SELECT COALESCE(NULLIF(w.language, ''), 'unknown') AS language, COUNT(*) AS works
+            {_base_joins()}
+            WHERE {where}
+            GROUP BY language ORDER BY works DESC LIMIT 12
+            """,
+            params,
+        ).fetchall()
+        prisma = compute_prisma_live(conn)
+        scope_counts = conn.execute(
+            f"""
+            SELECT ({_EFFECTIVE_SCOPE_SQL}) AS effective_scope, COUNT(*) AS count
+            {_base_joins()}
+            WHERE w.publication_year BETWEEN ? AND ? AND (j.id IS NULL OR j.enabled = 1)
+            GROUP BY effective_scope
+            """,
+            [from_year, to_year],
+        ).fetchall()
+        layer_purity = conn.execute(
+            f"""
+            SELECT j.layer,
+                   COUNT(*) AS raw_eligible,
+                   SUM(CASE WHEN ({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing' THEN 1 ELSE 0 END) AS included
+            {_base_joins()}
+            WHERE w.publication_year BETWEEN ? AND ? AND j.enabled = 1 AND w.type IN ('article', 'review')
+            GROUP BY j.layer
+            """,
+            [from_year, to_year],
+        ).fetchall()
+
+    totals_dict = dict(totals)
+    totals_dict["countries"] = country_total
+    totals_dict["authors"] = author_total
+    totals_dict["oa_share"] = round(totals_dict["oa_works"] / totals_dict["works"], 4) if totals_dict["works"] else 0.0
+
+    countries = []
+    for r in countries_raw:
+        info = get_country_info(r["country"])
+        countries.append(
+            {
+                "country": r["country"],
+                "name_zh": info["name_zh"],
+                "name_en": info["name_en"],
+                "works": r["works"],
+                "group": classify_analytical_group(r["country"], "china_separate"),
+            }
+        )
+
+    payload = {
+        "totals": totals_dict,
+        "annual": [dict(r) for r in annual],
+        "orientations": [dict(r) for r in orientations],
+        "countries": countries,
+        "languages": [dict(r) for r in languages],
+        "prisma": prisma,
+        "scope_counts": {r["effective_scope"]: r["count"] for r in scope_counts},
+        "layer_purity": [dict(r) for r in layer_purity],
+        "filters": {
+            "scope_mode": scope_mode,
+            "from_year": from_year,
+            "to_year": to_year,
+            "document_types": list(document_types or []),
+            "orientation": orientation,
+            "exclude_publications": exclude_publications,
+        },
+    }
+    _cache_set(key, payload)
+    return payload
+
+
+def get_journal_stats(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    exclude_publications: bool = False,
+) -> List[Dict[str, Any]]:
+    where, params = _filters(scope_mode, from_year, to_year, document_types, exclude_publications=exclude_publications)
+    recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
+    with get_frontier_db() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT j.id, j.openalex_source_id, j.name, j.name_zh, j.issn, j.layer, j.enabled,
+                   COUNT(w.id) AS core_works,
+                   COALESCE(SUM(w.cited_by_count), 0) AS citations,
+                   COALESCE(ROUND(AVG(w.cited_by_count), 2), 0) AS mean_citations,
+                   SUM(CASE WHEN w.is_oa = 1 THEN 1 ELSE 0 END) AS oa_works,
+                   SUM(CASE WHEN w.publication_year >= ? THEN 1 ELSE 0 END) AS recent_works,
+                   SUM(CASE WHEN w.publication_year BETWEEN ? AND ? THEN 1 ELSE 0 END) AS base_works
+            {_base_joins()}
+            WHERE {where}
+            GROUP BY j.id
+            ORDER BY core_works DESC
+            """,
+            [recent_start, base_start, recent_start - 1] + params,
+        ).fetchall()
+        # Denominator matched to same time window & document types
+        raw_where, raw_params = _filters("reference", from_year, to_year, document_types, exclude_publications=exclude_publications)
+        raw = conn.execute(
+            f"""
+            SELECT j.id, COUNT(w.id) AS raw_works
+            {_base_joins()}
+            WHERE {raw_where}
+            GROUP BY j.id
+            """,
+            raw_params,
+        ).fetchall()
+    raw_map = {r["id"]: int(r["raw_works"]) for r in raw}
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        raw_cnt = raw_map.get(item["id"], item["core_works"])
+        item["raw_works"] = raw_cnt
+        item["inclusion_rate"] = round(item["core_works"] / raw_cnt, 4) if raw_cnt else 0.0
+        item["oa_share"] = round(item["oa_works"] / item["core_works"], 4) if item["core_works"] else 0.0
+        recent = int(item.pop("recent_works", 0) or 0)
+        base = int(item.pop("base_works", 0) or 0)
+        item["growth_rate"] = _annualized_growth(recent, recent_years, base, base_years)
+        out.append(item)
+    return out
+
+
+def get_topic_stats(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    exclude_publications: bool = False,
+) -> List[Dict[str, Any]]:
+    where, params = _filters(scope_mode, from_year, to_year, document_types, exclude_publications=exclude_publications)
+    recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
+    with get_frontier_db() as conn:
+        total_works = conn.execute(f"SELECT COUNT(*) {_base_joins()} WHERE {where}", params).fetchone()[0]
+        rows = conn.execute(
+            f"""
+            SELECT t.topic_code, t.topic_name, COUNT(DISTINCT w.id) AS works,
+                   COALESCE(SUM(w.cited_by_count), 0) AS citations,
+                   COALESCE(ROUND(AVG(w.cited_by_count), 2), 0) AS mean_citations,
+                   SUM(CASE WHEN w.publication_year >= ? THEN 1 ELSE 0 END) AS recent_works,
+                   SUM(CASE WHEN w.publication_year BETWEEN ? AND ? THEN 1 ELSE 0 END) AS base_works
+            {_base_joins()}
+            JOIN frontier_work_topics t ON t.work_id = w.id
+            WHERE {where}
+            GROUP BY t.topic_code, t.topic_name
+            """,
+            [recent_start, base_start, recent_start - 1] + params,
+        ).fetchall()
+    row_map = {r["topic_code"]: dict(r) for r in rows}
+    active_shares = [int(r["works"]) / total_works for r in rows if total_works > 0 and int(r["works"]) > 0]
+    median_share = sorted(active_shares)[len(active_shares) // 2] if active_shares else 0.05
+
+    out: List[Dict[str, Any]] = []
+    for code, name, _ in TOPICS:
+        item = row_map.get(
+            code,
+            {
+                "topic_code": code,
+                "topic_name": name,
+                "works": 0,
+                "citations": 0,
+                "mean_citations": 0.0,
+                "recent_works": 0,
+                "base_works": 0,
+            },
+        )
+        recent = int(item.get("recent_works") or 0)
+        base = int(item.get("base_works") or 0)
+        growth = _annualized_growth(recent, recent_years, base, base_years)
+        share = round(item["works"] / total_works, 4) if total_works else 0.0
+        item["share"] = share
+        item["growth_rate"] = growth
+        if item["works"] == 0:
+            quad = "未命中"
+        elif share >= median_share and growth >= 0.15:
+            quad = "主流热点"
+        elif share < median_share and growth >= 0.15:
+            quad = "新兴前沿"
+        elif share >= median_share:
+            quad = "成熟基石"
+        else:
+            quad = "缓行/小众"
+        item["quadrant"] = quad
+        out.append(item)
+    out.sort(key=lambda x: (x["works"], x["growth_rate"], x["citations"]), reverse=True)
+    return out
+
+
+def get_author_stats(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    sort_by: str = "prolific",
+    exclude_publications: bool = False,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    where, params = _filters(scope_mode, from_year, to_year, document_types, exclude_publications=exclude_publications)
+    order_sql = {
+        "prolific": "works DESC, local_citations DESC, global_citations DESC",
+        "local_impact": "local_citations DESC, works DESC, global_citations DESC",
+        "bridging": "(topic_count * 2 + country_count * 3 + (CASE WHEN core_works > 0 AND adj_works > 0 THEN 4 ELSE 0 END)) DESC, works DESC",
+    }.get(sort_by, "works DESC, local_citations DESC")
+
+    with get_frontier_db() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT a.id, a.display_name, a.orcid, a.works_count AS global_works_count,
+                   COUNT(DISTINCT w.id) AS works,
+                   COUNT(DISTINCT CASE WHEN j.layer = 'core_seed' THEN w.id END) AS core_works,
+                   COUNT(DISTINCT CASE WHEN j.layer = 'adjacent_filtered' THEN w.id END) AS adj_works,
+                   COALESCE(SUM(w.local_citation_count), 0) AS local_citations,
+                   COALESCE(SUM(w.cited_by_count), 0) AS global_citations,
+                   COUNT(DISTINCT CASE WHEN w.publication_year >= ? THEN w.id END) AS recent_works,
+                   COUNT(DISTINCT CASE WHEN wa.institution_country_code != '' THEN wa.institution_country_code END) AS country_count,
+                   GROUP_CONCAT(DISTINCT NULLIF(wa.institution_country_code, '')) AS countries,
+                   (SELECT COUNT(DISTINCT t.topic_code)
+                    FROM frontier_work_topics t
+                    JOIN frontier_work_authors wa2 ON wa2.work_id = t.work_id
+                    WHERE wa2.author_id = a.id) AS topic_count,
+                   MAX(wa.institution_name) AS primary_institution
+            {_base_joins()}
+            JOIN frontier_work_authors wa ON wa.work_id = w.id
+            JOIN frontier_authors a ON a.id = wa.author_id
+            WHERE {where}
+            GROUP BY a.id
+            ORDER BY {order_sql}
+            LIMIT ?
+            """,
+            [to_year - 2] + params + [limit],
+        ).fetchall()
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        item["core_ratio"] = round(item["core_works"] / item["works"], 3) if item["works"] else 0.0
+        out.append(item)
+    return out
+
+
+def get_author_detail(
+    author_id: int,
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    where, params = _filters(scope_mode, from_year, to_year, document_types)
+    with get_frontier_db() as conn:
+        author = conn.execute("SELECT * FROM frontier_authors WHERE id = ?", (author_id,)).fetchone()
+        if not author:
+            return None
+        works = conn.execute(
+            f"""
+            SELECT DISTINCT w.id, w.openalex_id, w.title, w.publication_year, w.journal_name,
+                            w.cited_by_count, w.local_citation_count, wa.institution_name, wa.institution_country_code
+            {_base_joins()}
+            JOIN frontier_work_authors wa ON wa.work_id = w.id
+            WHERE {where} AND wa.author_id = ?
+            ORDER BY w.publication_year DESC, w.cited_by_count DESC
+            LIMIT 60
+            """,
+            params + [author_id],
+        ).fetchall()
+        work_ids = [int(r["id"]) for r in works]
+        coauthors: List[Dict[str, Any]] = []
+        topics: List[Dict[str, Any]] = []
+        journals: List[Dict[str, Any]] = []
+        if work_ids:
+            ph = ",".join("?" for _ in work_ids)
+            coauthors = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT a.id, a.display_name, COUNT(DISTINCT wa.work_id) AS shared_works,
+                           MAX(wa.institution_country_code) AS country
+                    FROM frontier_work_authors wa
+                    JOIN frontier_authors a ON a.id = wa.author_id
+                    WHERE wa.work_id IN ({ph}) AND wa.author_id != ?
+                    GROUP BY a.id
+                    ORDER BY shared_works DESC
+                    LIMIT 15
+                    """,
+                    work_ids + [author_id],
+                ).fetchall()
+            ]
+            topics = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT topic_code, topic_name, COUNT(DISTINCT work_id) AS works
+                    FROM frontier_work_topics
+                    WHERE work_id IN ({ph})
+                    GROUP BY topic_code, topic_name
+                    ORDER BY works DESC LIMIT 10
+                    """,
+                    work_ids,
+                ).fetchall()
+            ]
+            journals = [
+                dict(r)
+                for r in conn.execute(
+                    f"""
+                    SELECT journal_name, COUNT(*) AS works
+                    FROM frontier_works WHERE id IN ({ph})
+                    GROUP BY journal_name ORDER BY works DESC LIMIT 8
+                    """,
+                    work_ids,
+                ).fetchall()
+            ]
+    return {
+        "author": dict(author),
+        "works": [dict(r) for r in works],
+        "coauthors": coauthors,
+        "topics": topics,
+        "journals": journals,
+    }
+
+
+def get_highly_cited(
+    metric: str = "lcs",
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    exclude_publications: bool = False,
+    limit: int = 50,
+) -> Dict[str, Any]:
+    where, params = _filters(scope_mode, from_year, to_year, document_types, exclude_publications=exclude_publications)
+    if metric == "external_seminal":
+        with get_frontier_db() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT e.cited_openalex_id AS openalex_id,
+                       COUNT(DISTINCT e.citing_work_id) AS cocite_count,
+                       COALESCE(x.title, e.cited_openalex_id) AS title,
+                       COALESCE(x.publication_year, 0) AS publication_year,
+                       COALESCE(x.source_name, '') AS source_name,
+                       COALESCE(x.primary_field, '') AS primary_field,
+                       COALESCE(x.primary_subfield, '') AS primary_subfield,
+                       COALESCE(x.authors_short, '') AS authors_short,
+                       COALESCE(x.doi, '') AS doi,
+                       COALESCE(x.cited_by_count, 0) AS cited_by_count,
+                       CASE WHEN x.openalex_id IS NOT NULL THEN 1 ELSE 0 END AS enriched
+                FROM frontier_citation_edges e
+                JOIN frontier_works w ON w.id = e.citing_work_id
+                JOIN frontier_scope_classifications s ON s.work_id = w.id
+                LEFT JOIN frontier_journals j ON j.id = w.journal_id
+                LEFT JOIN frontier_external_works x ON x.openalex_id = e.cited_openalex_id
+                WHERE {where} AND e.cited_work_id IS NULL
+                GROUP BY e.cited_openalex_id
+                ORDER BY cocite_count DESC, cited_by_count DESC
+                LIMIT ?
+                """,
+                params + [limit],
+            ).fetchall()
+        return {"metric": metric, "items": [dict(r) for r in rows], "scatter": []}
+
+    order = {
+        "lcs": "w.local_citation_count DESC, w.cited_by_count DESC",
+        "gcs": "w.cited_by_count DESC, w.local_citation_count DESC",
+        "recent": "(w.cited_by_count * 1.0 / MAX(1, ? - w.publication_year + 1)) DESC, w.cited_by_count DESC",
+        "external_reach": "(w.cited_by_count - w.local_citation_count) DESC, w.cited_by_count DESC",
+    }.get(metric, "w.local_citation_count DESC, w.cited_by_count DESC")
+
+    query_params = list(params)
+    if metric == "recent":
+        query_params.append(to_year + 1)
+    query_params.append(limit)
+
+    with get_frontier_db() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT w.id, w.openalex_id, w.doi, w.title, w.publication_year, w.journal_name,
+                   w.cited_by_count, w.local_citation_count, w.language, w.oa_status,
+                   ROUND(w.cited_by_count * 1.0 / MAX(1, ? - w.publication_year + 1), 2) AS cites_per_year,
+                   ({_EFFECTIVE_SCOPE_SQL}) AS scope_class
+            {_base_joins()}
+            WHERE {where}
+            ORDER BY {order}
+            LIMIT ?
+            """,
+            [to_year + 1] + query_params,
+        ).fetchall()
+        scatter_rows = conn.execute(
+            f"""
+            SELECT w.id, w.title, w.publication_year, w.journal_name, w.cited_by_count AS gcs, w.local_citation_count AS lcs
+            {_base_joins()}
+            WHERE {where} AND (w.cited_by_count > 0 OR w.local_citation_count > 0)
+            ORDER BY (w.local_citation_count * 5 + w.cited_by_count) DESC
+            LIMIT 120
+            """,
+            params,
+        ).fetchall()
+    return {
+        "metric": metric,
+        "items": [dict(r) for r in rows],
+        "scatter": [dict(r) for r in scatter_rows],
+    }
+
+
+def list_works(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    orientation: str = "",
+    country: str = "",
+    study_country: str = "",
+    source_id: str = "",
+    topic_code: str = "",
+    theory_code: str = "",
+    author_id: Optional[int] = None,
+    analytical_group: str = "",
+    geography_scheme: str = "china_separate",
+    m49_region: str = "",
+    exclude_publications: bool = False,
+    q: str = "",
+    page: int = 1,
+    per_page: int = 25,
+) -> Dict[str, Any]:
+    where, params = _filters(
+        scope_mode,
+        from_year,
+        to_year,
+        document_types,
+        orientation,
+        country,
+        study_country,
+        source_id,
+        exclude_publications=exclude_publications,
+    )
+    if topic_code:
+        where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"
+        params.append(topic_code)
+    if theory_code:
+        where += " AND EXISTS (SELECT 1 FROM frontier_work_theories th WHERE th.work_id = w.id AND th.theory_code = ?)"
+        params.append(theory_code)
+    if author_id:
+        where += " AND EXISTS (SELECT 1 FROM frontier_work_authors wa WHERE wa.work_id = w.id AND wa.author_id = ?)"
+        params.append(author_id)
+    if analytical_group:
+        # Resolve matching ISO codes for the requested analytical group
+        from .geography import COUNTRY_CATALOG
+
+        codes = [
+            c for c in COUNTRY_CATALOG if not c.startswith("REG_") and classify_analytical_group(c, geography_scheme) == analytical_group
+        ]
+        if codes:
+            ph = ",".join("?" for _ in codes)
+            where += f" AND EXISTS (SELECT 1 FROM frontier_work_authors wa WHERE wa.work_id = w.id AND wa.institution_country_code IN ({ph}))"
+            params.extend(codes)
+        else:
+            where += " AND 1 = 0"
+    if m49_region:
+        from .geography import COUNTRY_CATALOG
+
+        codes = [c for c, meta in COUNTRY_CATALOG.items() if not c.startswith("REG_") and meta[2] == m49_region]
+        if codes:
+            ph = ",".join("?" for _ in codes)
+            where += f" AND EXISTS (SELECT 1 FROM frontier_work_authors wa WHERE wa.work_id = w.id AND wa.institution_country_code IN ({ph}))"
+            params.extend(codes)
+        else:
+            where += " AND 1 = 0"
+    if q:
+        where += " AND (w.title LIKE ? OR w.abstract LIKE ?)"
+        params.extend([f"%{q}%", f"%{q}%"])
+
+    with get_frontier_db() as conn:
+        total = conn.execute(f"SELECT COUNT(*) {_base_joins()} WHERE {where}", params).fetchone()[0]
+        rows = conn.execute(
+            f"""
+            SELECT w.id, w.openalex_id, w.doi, w.title, w.title_zh, w.publication_year, w.journal_name,
+                   w.cited_by_count, w.local_citation_count, w.language, w.oa_status, w.oa_url, w.apc_usd,
+                   ({_EFFECTIVE_SCOPE_SQL}) AS scope_class,
+                   s.rule_suggested_scope, s.primary_object, s.practice_problem, s.confidence,
+                   s.human_final_scope, s.human_override_reason
+            {_base_joins()}
+            WHERE {where}
+            ORDER BY w.publication_year DESC, w.cited_by_count DESC
+            LIMIT ? OFFSET ?
+            """,
+            params + [per_page, (page - 1) * per_page],
+        ).fetchall()
+    return {"total": total, "page": page, "per_page": per_page, "items": [dict(r) for r in rows]}
+
+
+def get_work_detail(work_id: int) -> Optional[Dict[str, Any]]:
+    with get_frontier_db() as conn:
+        row = conn.execute(
+            f"""
+            SELECT w.*, j.layer AS source_layer, j.name AS source_name,
+                   s.scope_class, s.primary_object, s.practice_problem, s.evaluation_target, s.evaluation_use,
+                   s.practical_contribution, s.evidence_quote, s.confidence, s.rules_version,
+                   s.rule_a_hits_json, s.rule_b_hits_json, s.rule_c_hits_json, s.rule_suggested_scope,
+                   s.human_final_scope, s.human_override_reason, s.human_reviewed_by, s.human_reviewed_at,
+                   ({_EFFECTIVE_SCOPE_SQL}) AS effective_scope
+            FROM frontier_works w
+            LEFT JOIN frontier_journals j ON j.id = w.journal_id
+            LEFT JOIN frontier_scope_classifications s ON s.work_id = w.id
+            WHERE w.id = ?
+            """,
+            (work_id,),
+        ).fetchone()
+        if not row:
+            return None
+        authors = conn.execute(
+            """
+            SELECT a.id, a.display_name, a.orcid, wa.raw_author_name, wa.author_position,
+                   wa.is_corresponding, wa.institution_name, wa.institution_country_code
+            FROM frontier_work_authors wa JOIN frontier_authors a ON a.id = wa.author_id
+            WHERE wa.work_id = ? ORDER BY wa.id
+            """,
+            (work_id,),
+        ).fetchall()
+        topics = conn.execute(
+            "SELECT topic_code, topic_name, confidence FROM frontier_work_topics WHERE work_id = ? ORDER BY confidence DESC",
+            (work_id,),
+        ).fetchall()
+        theories = conn.execute(
+            "SELECT theory_code, theory_name, source_discipline, matched_terms_json, confidence FROM frontier_work_theories WHERE work_id = ? ORDER BY confidence DESC",
+            (work_id,),
+        ).fetchall()
+        study_countries = conn.execute(
+            "SELECT country_code, region_code, analytical_group, evidence_term, confidence FROM frontier_work_study_countries WHERE work_id = ? ORDER BY confidence DESC",
+            (work_id,),
+        ).fetchall()
+        orientation = conn.execute(
+            "SELECT orientation, confidence FROM frontier_research_orientations WHERE work_id = ? ORDER BY confidence DESC LIMIT 1",
+            (work_id,),
+        ).fetchone()
+    result = dict(row)
+    result["authors"] = [dict(r) for r in authors]
+    result["topics"] = [dict(r) for r in topics]
+    result["theories"] = [dict(r) for r in theories]
+    result["study_countries"] = [
+        {**dict(r), "name_zh": get_country_info(r["country_code"])["name_zh"]}
+        for r in study_countries
+    ]
+    result["research_orientation"] = dict(orientation) if orientation else None
+    return result

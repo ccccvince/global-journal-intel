@@ -125,6 +125,7 @@ const state = {
   publishers: [],
   overview: null,
   currentMainTab: "journals",
+  frontierLoading: false,
   currentPubSub: "radar",
   journalMode: "pub", // pub | comm | live
   savedTab: "papers", // review | papers | network | journals
@@ -253,6 +254,11 @@ function renderSimpleMarkdown(md) {
 }
 
 // ---------- Main Top Tabs & Publisher Sub-Tabs ----------
+window.cacheFrontierPaper = function cacheFrontierPaper(paper) {
+  if (!paper || !paper.id) return;
+  state.paperCache[paper.id] = paper;
+};
+
 window.switchMainTab = function switchMainTab(tabName) {
   state.currentMainTab = tabName;
   document.querySelectorAll(".main-panel").forEach((p) => p.classList.add("hidden"));
@@ -271,6 +277,24 @@ window.switchMainTab = function switchMainTab(tabName) {
   if (tabName === "papers") searchGlobalPapers();
   if (tabName === "publisher_hub") switchPubSub(state.currentPubSub);
   if (tabName === "saved") switchSavedTab(state.savedTab);
+  if (tabName === "frontier") {
+    if (window.FrontierWorkspace) {
+      window.FrontierWorkspace.mount();
+    } else if (!state.frontierLoading) {
+      state.frontierLoading = true;
+      const script = document.createElement("script");
+      script.src = "/static/frontier.js?v=20261209_06";
+      script.onload = () => {
+        state.frontierLoading = false;
+        window.FrontierWorkspace?.mount();
+      };
+      script.onerror = () => {
+        state.frontierLoading = false;
+        showToast("出版学前沿工作区加载失败，请刷新重试", true);
+      };
+      document.body.appendChild(script);
+    }
+  }
 };
 
 function switchPubSub(subName) {

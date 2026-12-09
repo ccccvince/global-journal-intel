@@ -1,0 +1,644 @@
+"""FastAPI routes for the publishing-studies frontier workspace (Phase 1 + Phase 2)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from ...services.auth_service import verify_signed_token
+from .analytics import (
+    _EFFECTIVE_SCOPE_SQL,
+    _base_joins,
+    _filters,
+    clear_analysis_cache,
+    get_author_detail,
+    get_author_stats,
+    get_highly_cited,
+    get_journal_stats,
+    get_meta,
+    get_overview,
+    get_topic_stats,
+    get_work_detail,
+    list_works,
+)
+from .analytics_phase2 import (
+    get_country_analytics,
+    get_knowledge_flow,
+    get_north_south_comparison,
+)
+from .config import (
+    BOUNDARY_RULES_VERSION,
+    GEOGRAPHY_SCHEMES,
+    RESEARCH_ORIENTATIONS,
+    SCOPE_MODES,
+)
+from .db import (
+    FRONTIER_BACKUP_DIR,
+    create_frontier_backup,
+    get_frontier_db,
+    list_frontier_backups,
+)
+from .sync import (
+    compute_prisma_live,
+    enrich_external_references,
+    get_sync_runtime_status,
+    persist_prisma,
+    reclassify_all_works,
+    sample_knowledge_outflow,
+    sync_frontier,
+)
+
+router = APIRouter(prefix="/api/frontier", tags=["frontier"])
+admin_router = APIRouter(prefix="/api/admin/frontier", tags=["frontier-admin"])
+
+
+def require_frontier_admin(request: Request) -> Dict[str, Any]:
+    token = request.cookies.get("gji_admin_token")
+    data = verify_signed_token(token)
+    if not data or data.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="需要管理员登录后台（/admin）后操作",
+        )
+    return data
+
+
+def _parse_types(value: str = "article,review") -> List[str]:
+    return [x.strip() for x in value.split(",") if x.strip()]
+
+
+def _safe_csv_value(value: Any) -> str:
+    text = "" if value is None else str(value)
+    if text.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + text
+    return text
+
+
+def _csv_response(rows: List[Dict[str, Any]], filename: str) -> Response:
+    if not rows:
+        return Response(content="\ufeffno_data\n", media_type="text/csv; charset=utf-8")
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=list(rows[0].keys()))
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({k: _safe_csv_value(v) for k, v in row.items()})
+    return Response(
+        content="\ufeff" + output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _bib_escape(text: str) -> str:
+    s = (text or "").replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+    s = s.replace("&", "\\&").replace("%", "\\%").replace("_", "\\_")
+    return " ".join(s.split())
+
+
+def _validate_slice(scope_mode: str, from_year: int, to_year: int, orientation: str = "", geography_scheme: str = "china_separate") -> None:
+    if scope_mode not in SCOPE_MODES:
+        raise HTTPException(status_code=400, detail="未知语料口径")
+    if from_year > to_year:
+        raise HTTPException(status_code=400, detail="起始年份不能晚于结束年份")
+    if orientation and orientation not in RESEARCH_ORIENTATIONS:
+        raise HTTPException(status_code=400, detail="未知研究取向")
+    if geography_scheme not in GEOGRAPHY_SCHEMES:
+        raise HTTPException(status_code=400, detail="未知南北地理口径")
+
+
+# ---------------------------------------------------------------------------
+# Foreground Read-Only Analytics Endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/meta")
+def frontier_meta() -> Dict[str, Any]:
+    return get_meta()
+
+
+@router.get("/overview")
+def frontier_overview(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    exclude_publications: bool = Query(False),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year, orientation)
+    return get_overview(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications)
+
+
+@router.get("/journals")
+def frontier_journals(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    exclude_publications: bool = Query(False),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year)
+    return {"items": get_journal_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications)}
+
+
+@router.get("/topics")
+def frontier_topics(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    exclude_publications: bool = Query(False),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year)
+    return {"items": get_topic_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications)}
+
+
+@router.get("/countries")
+def frontier_countries(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    perspective: str = Query("producer", pattern="^(producer|subject)$"),
+    counting: str = Query("full", pattern="^(full|fractional)$"),
+    geography_scheme: str = Query("china_separate"),
+    exclude_publications: bool = Query(False),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year, orientation, geography_scheme)
+    return get_country_analytics(
+        scope_mode=scope_mode,
+        from_year=from_year,
+        to_year=to_year,
+        document_types=_parse_types(types),
+        orientation=orientation,
+        perspective=perspective,
+        counting=counting,
+        geography_scheme=geography_scheme,
+        exclude_publications=exclude_publications,
+    )
+
+
+@router.get("/authors")
+def frontier_authors(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    sort_by: str = Query("prolific", pattern="^(prolific|local_impact|bridging)$"),
+    exclude_publications: bool = Query(False),
+    limit: int = Query(50, ge=1, le=200),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year)
+    return {
+        "items": get_author_stats(
+            scope_mode, from_year, to_year, _parse_types(types), sort_by, exclude_publications, limit
+        )
+    }
+
+
+@router.get("/authors/{author_id}")
+def frontier_author_detail(
+    author_id: int,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year)
+    res = get_author_detail(author_id, scope_mode, from_year, to_year, _parse_types(types))
+    if not res:
+        raise HTTPException(status_code=404, detail="未找到该作者")
+    return res
+
+
+@router.get("/highly-cited")
+def frontier_highly_cited(
+    metric: str = Query("lcs", pattern="^(lcs|gcs|recent|external_seminal|external_reach)$"),
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    exclude_publications: bool = Query(False),
+    limit: int = Query(50, ge=1, le=200),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year)
+    return get_highly_cited(metric, scope_mode, from_year, to_year, _parse_types(types), exclude_publications, limit)
+
+
+@router.get("/knowledge-flow")
+def frontier_knowledge_flow(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    exclude_publications: bool = Query(False),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year, orientation)
+    return get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications)
+
+
+@router.get("/north-south")
+def frontier_north_south(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    geography_scheme: str = Query("china_separate"),
+    exclude_publications: bool = Query(False),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year, orientation, geography_scheme)
+    return get_north_south_comparison(
+        scope_mode=scope_mode,
+        from_year=from_year,
+        to_year=to_year,
+        document_types=_parse_types(types),
+        orientation=orientation,
+        geography_scheme=geography_scheme,
+        exclude_publications=exclude_publications,
+    )
+
+
+@router.get("/works")
+def frontier_works(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    country: str = Query(""),
+    study_country: str = Query(""),
+    source_id: str = Query(""),
+    topic_code: str = Query(""),
+    theory_code: str = Query(""),
+    author_id: Optional[int] = Query(None, ge=1),
+    analytical_group: str = Query(""),
+    geography_scheme: str = Query("china_separate"),
+    m49_region: str = Query(""),
+    exclude_publications: bool = Query(False),
+    q: str = Query(""),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=1, le=100),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year, orientation, geography_scheme)
+    return list_works(
+        scope_mode=scope_mode,
+        from_year=from_year,
+        to_year=to_year,
+        document_types=_parse_types(types),
+        orientation=orientation,
+        country=country,
+        study_country=study_country,
+        source_id=source_id,
+        topic_code=topic_code,
+        theory_code=theory_code,
+        author_id=author_id,
+        analytical_group=analytical_group,
+        geography_scheme=geography_scheme,
+        m49_region=m49_region,
+        exclude_publications=exclude_publications,
+        q=q,
+        page=page,
+        per_page=per_page,
+    )
+
+
+@router.get("/works/{work_id}")
+def frontier_work_detail(work_id: int) -> Dict[str, Any]:
+    result = get_work_detail(work_id)
+    if not result:
+        raise HTTPException(status_code=404, detail="未找到该出版学文献")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Reproducible Exports (CSV / PRISMA / BibTeX)
+# ---------------------------------------------------------------------------
+
+@router.get("/export/works.csv")
+def export_works_csv(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    country: str = Query(""),
+    study_country: str = Query(""),
+    source_id: str = Query(""),
+    topic_code: str = Query(""),
+    theory_code: str = Query(""),
+    exclude_publications: bool = Query(False),
+    q: str = Query(""),
+    limit: int = Query(10000, ge=1, le=25000),
+) -> Response:
+    _validate_slice(scope_mode, from_year, to_year, orientation)
+    where, params = _filters(
+        scope_mode, from_year, to_year, _parse_types(types), orientation, country, study_country, source_id, exclude_publications
+    )
+    if topic_code:
+        where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"
+        params.append(topic_code)
+    if theory_code:
+        where += " AND EXISTS (SELECT 1 FROM frontier_work_theories th WHERE th.work_id = w.id AND th.theory_code = ?)"
+        params.append(theory_code)
+    if q:
+        where += " AND (w.title LIKE ? OR w.abstract LIKE ?)"
+        params.extend([f"%{q}%", f"%{q}%"])
+
+    with get_frontier_db() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT w.openalex_id, w.doi, w.title, w.publication_year, w.journal_name, j.layer AS journal_layer,
+                   w.type, w.language, w.oa_status, w.apc_usd, w.cited_by_count AS gcs, w.local_citation_count AS lcs,
+                   ({_EFFECTIVE_SCOPE_SQL}) AS effective_scope,
+                   s.rule_suggested_scope, s.human_final_scope, s.practice_problem,
+                   (SELECT GROUP_CONCAT(DISTINCT a.display_name)
+                    FROM frontier_work_authors wa JOIN frontier_authors a ON a.id = wa.author_id
+                    WHERE wa.work_id = w.id) AS authors,
+                   (SELECT GROUP_CONCAT(DISTINCT NULLIF(wa.institution_country_code, ''))
+                    FROM frontier_work_authors wa WHERE wa.work_id = w.id) AS author_countries,
+                   (SELECT GROUP_CONCAT(DISTINCT sc.country_code)
+                    FROM frontier_work_study_countries sc WHERE sc.work_id = w.id) AS study_countries,
+                   (SELECT GROUP_CONCAT(DISTINCT t.topic_name)
+                    FROM frontier_work_topics t WHERE t.work_id = w.id) AS topics,
+                   (SELECT GROUP_CONCAT(DISTINCT th.theory_name)
+                    FROM frontier_work_theories th WHERE th.work_id = w.id) AS theories
+            {_base_joins()}
+            WHERE {where}
+            ORDER BY w.publication_year DESC, w.cited_by_count DESC
+            LIMIT ?
+            """,
+            params + [limit],
+        ).fetchall()
+    return _csv_response([dict(r) for r in rows], f"frontier_works_{scope_mode}_{from_year}_{to_year}.csv")
+
+
+@router.get("/export/prisma.csv")
+def export_prisma_csv() -> Response:
+    with get_frontier_db() as conn:
+        rows = compute_prisma_live(conn)
+    flat = [
+        {
+            "stage_order": r["stage_order"],
+            "stage_name": r["stage_name"],
+            "input_count": r["input_count"],
+            "excluded_count": r["excluded_count"],
+            "output_count": r["output_count"],
+            "exclusion_reasons": str(r["exclusion_reasons"]),
+            "boundary_rules_version": BOUNDARY_RULES_VERSION,
+        }
+        for r in rows
+    ]
+    return _csv_response(flat, "frontier_prisma_audit.csv")
+
+
+@router.get("/export/bibtex")
+def export_bibtex(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    country: str = Query(""),
+    study_country: str = Query(""),
+    source_id: str = Query(""),
+    topic_code: str = Query(""),
+    theory_code: str = Query(""),
+    exclude_publications: bool = Query(False),
+    limit: int = Query(200, ge=1, le=1000),
+) -> Response:
+    _validate_slice(scope_mode, from_year, to_year, orientation)
+    where, params = _filters(
+        scope_mode, from_year, to_year, _parse_types(types), orientation, country, study_country, source_id, exclude_publications
+    )
+    if topic_code:
+        where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"
+        params.append(topic_code)
+    if theory_code:
+        where += " AND EXISTS (SELECT 1 FROM frontier_work_theories th WHERE th.work_id = w.id AND th.theory_code = ?)"
+        params.append(theory_code)
+
+    with get_frontier_db() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT w.id, w.openalex_id, w.doi, w.title, w.publication_year, w.journal_name,
+                   (SELECT GROUP_CONCAT(a.display_name, ' and ')
+                    FROM frontier_work_authors wa JOIN frontier_authors a ON a.id = wa.author_id
+                    WHERE wa.work_id = w.id) AS authors
+            {_base_joins()}
+            WHERE {where}
+            ORDER BY w.cited_by_count DESC, w.publication_year DESC
+            LIMIT ?
+            """,
+            params + [limit],
+        ).fetchall()
+
+    entries: List[str] = []
+    for row in rows:
+        authors_raw = row["authors"] or "Unknown"
+        first_surname = re.sub(r"[^A-Za-z0-9]", "", authors_raw.split(" and ")[0].split()[-1]) or "Ref"
+        cite_key = f"{first_surname}{row['publication_year'] or ''}_{row['openalex_id']}"
+        lines = [
+            f"@article{{{cite_key},",
+            f"  author = {{{_bib_escape(authors_raw)}}},",
+            f"  title = {{{{{_bib_escape(row['title'] or '')}}}}},",
+            f"  journal = {{{_bib_escape(row['journal_name'] or '')}}},",
+            f"  year = {{{row['publication_year'] or ''}}},",
+        ]
+        if row["doi"]:
+            lines.append(f"  doi = {{{row['doi']}}},")
+        lines.append("}")
+        entries.append("\n".join(lines))
+    return Response(
+        content="\n\n".join(entries),
+        media_type="application/x-bibtex; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="frontier_{scope_mode}_{from_year}_{to_year}.bib"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Admin Control & Editorial Governance Endpoints
+# ---------------------------------------------------------------------------
+
+@admin_router.get("/status", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_status() -> Dict[str, Any]:
+    data = get_meta()
+    with get_frontier_db() as conn:
+        checkpoints = conn.execute("SELECT * FROM frontier_sync_checkpoints ORDER BY last_run_at DESC, id DESC LIMIT 50").fetchall()
+    data["checkpoints"] = [dict(r) for r in checkpoints]
+    data["boundary_rules_version"] = BOUNDARY_RULES_VERSION
+    data["runtime"] = get_sync_runtime_status()
+    return data
+
+
+@admin_router.post("/sync", dependencies=[Depends(require_frontier_admin)])
+async def frontier_admin_sync(
+    background_tasks: BackgroundTasks,
+    source_ids: str = Query(""),
+    max_per_source: int = Query(5000, ge=50, le=20000),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    resume: bool = Query(True),
+    enrich_external: bool = Query(True),
+) -> Dict[str, Any]:
+    rt = get_sync_runtime_status()
+    if rt.get("running"):
+        raise HTTPException(status_code=409, detail="出版学前沿同步任务正在运行中，请勿重复启动")
+    ids = [x.strip() for x in source_ids.split(",") if x.strip()] or None
+    background_tasks.add_task(sync_frontier, ids, max_per_source, from_year, to_year, resume, enrich_external)
+    return {
+        "status": "scheduled",
+        "source_ids": ids,
+        "max_per_source": max_per_source,
+        "from_year": from_year,
+        "to_year": to_year,
+        "resume": resume,
+        "enrich_external": enrich_external,
+    }
+
+
+@admin_router.post("/enrich-external", dependencies=[Depends(require_frontier_admin)])
+async def frontier_admin_enrich_external(
+    background_tasks: BackgroundTasks,
+    min_cocite: int = Query(2, ge=1, le=20),
+    max_works: int = Query(800, ge=50, le=3000),
+) -> Dict[str, Any]:
+    async def _run() -> None:
+        await enrich_external_references(min_cocite=min_cocite, max_works=max_works)
+        await sample_knowledge_outflow(sample_size=60)
+
+    background_tasks.add_task(_run)
+    return {"status": "scheduled", "min_cocite": min_cocite, "max_works": max_works}
+
+
+@admin_router.post("/reclassify", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_reclassify() -> Dict[str, Any]:
+    return reclassify_all_works()
+
+
+@admin_router.get("/journals", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_journals() -> Dict[str, Any]:
+    return get_meta()
+
+
+@admin_router.patch("/journals/{journal_id}", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_update_journal(journal_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+    enabled = payload.get("enabled")
+    if enabled not in (0, 1, True, False):
+        raise HTTPException(status_code=400, detail="enabled 必须为 0 或 1")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with get_frontier_db() as conn:
+        cur = conn.execute(
+            "UPDATE frontier_journals SET enabled = ?, updated_at = ? WHERE id = ?",
+            (int(bool(enabled)), now, journal_id),
+        )
+        if not cur.rowcount:
+            raise HTTPException(status_code=404, detail="未找到该期刊")
+    clear_analysis_cache()
+    return {"ok": True}
+
+
+@admin_router.get("/borderline", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_borderline(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=1, le=100),
+) -> Dict[str, Any]:
+    with get_frontier_db() as conn:
+        total = conn.execute(
+            """
+            SELECT COUNT(*) FROM frontier_scope_classifications s
+            JOIN frontier_works w ON w.id = s.work_id
+            LEFT JOIN frontier_journals j ON j.id = w.journal_id
+            WHERE (j.id IS NULL OR j.enabled = 1)
+              AND COALESCE(NULLIF(s.human_final_scope, ''), s.rule_suggested_scope) = 'borderline'
+            """
+        ).fetchone()[0]
+        rows = conn.execute(
+            """
+            SELECT w.id, w.openalex_id, w.title, w.publication_year, w.journal_name,
+                   s.rule_a_hits_json, s.rule_b_hits_json, s.rule_c_hits_json,
+                   s.practice_problem, s.confidence, s.human_final_scope
+            FROM frontier_scope_classifications s
+            JOIN frontier_works w ON w.id = s.work_id
+            LEFT JOIN frontier_journals j ON j.id = w.journal_id
+            WHERE (j.id IS NULL OR j.enabled = 1)
+              AND COALESCE(NULLIF(s.human_final_scope, ''), s.rule_suggested_scope) = 'borderline'
+            ORDER BY w.publication_year DESC LIMIT ? OFFSET ?
+            """,
+            (per_page, (page - 1) * per_page),
+        ).fetchall()
+    return {"total": total, "page": page, "per_page": per_page, "items": [dict(r) for r in rows]}
+
+
+class ScopeOverride(BaseModel):
+    scope: str = Field(..., pattern="^(core_publishing|adjacent_theory_method|policy_industry|exclude)$")
+    reason: str = Field("", max_length=2000)
+
+
+@admin_router.post("/works/{work_id}/scope", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_override_scope(work_id: int, payload: ScopeOverride, request: Request) -> Dict[str, Any]:
+    admin = require_frontier_admin(request)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with get_frontier_db() as conn:
+        row = conn.execute(
+            "SELECT rule_suggested_scope FROM frontier_scope_classifications WHERE work_id = ?", (work_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="该文献尚未进行边界编码")
+        conn.execute(
+            """
+            UPDATE frontier_scope_classifications
+            SET human_final_scope = ?, scope_class = ?, human_override_reason = ?,
+                human_reviewed_by = ?, human_reviewed_at = ?, review_status = 'confirmed', updated_at = ?
+            WHERE work_id = ?
+            """,
+            (payload.scope, payload.scope, payload.reason, str(admin.get("email") or "admin"), now, now, work_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO frontier_screening_events
+                (work_id, from_stage, to_stage, decision, reason, decider_type, decider_id, created_at)
+            VALUES (?, ?, ?, ?, ?, 'human', ?, ?)
+            """,
+            (work_id, row[0], payload.scope, payload.scope, payload.reason, str(admin.get("email") or "admin"), now),
+        )
+    clear_analysis_cache()
+    persist_prisma()
+    return {"ok": True, "work_id": work_id, "scope": payload.scope}
+
+
+@admin_router.get("/prisma", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_prisma() -> Dict[str, Any]:
+    # Side-effect-free live PRISMA computation (no junk snapshot inserts on GET!)
+    with get_frontier_db() as conn:
+        items = compute_prisma_live(conn)
+    return {"items": items}
+
+
+@admin_router.get("/backups", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_backups() -> Dict[str, Any]:
+    return {"backups": list_frontier_backups()}
+
+
+@admin_router.post("/backups/run", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_run_backup() -> Dict[str, Any]:
+    return create_frontier_backup(keep_count=14)
+
+
+@admin_router.get("/backups/{filename}", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_download_backup(filename: str) -> FileResponse:
+    if Path(filename).name != filename or not filename.startswith("frontier_") or not filename.endswith(".db.gz"):
+        raise HTTPException(status_code=400, detail="非法备份文件名")
+    path = FRONTIER_BACKUP_DIR / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="备份不存在")
+    return FileResponse(path, filename=filename, media_type="application/gzip")

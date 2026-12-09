@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_05" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_06" />
   <script defer src="/static/chart.umd.min.js?v=4.4.3"></script>
   <style>
     html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
@@ -63,6 +63,7 @@
     <nav class="bg-white border-b border-[#e5e2dc] sticky top-0 z-20">
       <div class="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-xs">
         <a href="#sec-health" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">监控与备份</a>
+        <a href="#sec-frontier" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">出版学前沿</a>
         <a href="#sec-intel" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">情报条目管理</a>
         <a href="#sec-short-drama" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">短剧/网文/游戏矩阵</a>
         <a href="#sec-pdf" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">年报 PDF 精洗</a>
@@ -145,6 +146,36 @@
             </button>
           </div>
           <div id="admin-backups-list" class="flex flex-wrap gap-2 text-xs"></div>
+        </div>
+      </section>
+
+      <!-- Frontier Workspace Control -->
+      <section id="sec-frontier" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-semibold tracking-wider text-[#bf462b] uppercase">PUBLISHING STUDIES FRONTIER</div>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">出版学前沿语料、外部知识补全与边界复核</h2>
+            <p class="text-xs text-stone-500 mt-0.5">独立 frontier.db；支持 OpenAlex 断点续传同步、外部参考文献学科与施引外溢采样、规则全量重算及灰区人工覆写。</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-frontier-refresh" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs">刷新状态</button>
+            <button type="button" id="btn-frontier-reclassify" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-xs">全量重算规则</button>
+            <button type="button" id="btn-frontier-enrich" class="px-3 py-1.5 rounded border border-[#bf462b] bg-[#faf0ec] text-[#bf462b] hover:bg-[#bf462b] hover:text-white text-xs transition">补全外部文献与外溢采样</button>
+            <button type="button" id="btn-frontier-sync" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-xs transition">启动 OpenAlex 同步</button>
+          </div>
+        </div>
+        <div id="frontier-admin-status" class="text-xs text-stone-500">尚未加载。</div>
+        <div id="frontier-admin-runtime" class="hidden rounded bg-[#faf9f6] border border-[#e5e2dc] px-3 py-2 text-xs text-stone-600"></div>
+        <div>
+          <div class="text-xs font-semibold text-stone-600 mb-2">期刊层与开关（关闭后前台实时过滤）</div>
+          <div id="frontier-admin-journals" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs"></div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <div class="text-xs font-semibold text-stone-600">灰区待审队列（Borderline）</div>
+            <button type="button" id="btn-frontier-borderline" class="px-2.5 py-1 rounded border border-stone-300 text-xs">加载待审</button>
+          </div>
+          <div id="frontier-admin-borderline" class="space-y-2 text-xs max-h-80 overflow-y-auto"></div>
         </div>
       </section>
 
@@ -857,13 +888,15 @@
       try {
         const res = await api("/api/admin/backups");
         const list = res.backups || [];
+        const frontierList = res.frontier_backups || [];
         const box = document.getElementById("admin-backups-list");
-        box.innerHTML = list.length
-          ? list.slice(0, 8).map(b => `
-              <a href="/api/admin/backups/${encodeURIComponent(b.filename)}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#f8f7f4] border border-stone-200 hover:border-[#1c1917] text-stone-700 transition">
-                <span class="font-mono text-[11px]">${esc(b.filename)}</span>
-                <span class="text-[10px] text-stone-400">${b.size_kb} KB</span>
-              </a>`).join("")
+        const renderItem = (b, isFrontier) => `
+          <a href="${isFrontier ? "/api/admin/frontier/backups" : "/api/admin/backups"}/${encodeURIComponent(b.filename)}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#f8f7f4] border border-stone-200 hover:border-[#1c1917] text-stone-700 transition">
+            <span class="font-mono text-[11px]">${esc(b.filename)}</span>
+            <span class="text-[10px] text-stone-400">${b.size_kb} KB</span>
+          </a>`;
+        box.innerHTML = (list.length || frontierList.length)
+          ? list.slice(0, 6).map(b => renderItem(b, false)).join("") + frontierList.slice(0, 4).map(b => renderItem(b, true)).join("")
           : `<span class="text-stone-400">暂无备份快照，点击右侧「立即备份数据库」创建首份备份。</span>`;
       } catch {}
     }
@@ -1334,6 +1367,7 @@
       await Promise.all([
         loadSystemHealth(),
         loadBackups(),
+        loadFrontierAdmin(),
         loadAdminPublishers(),
         loadAdminIntel(),
         loadAdminShortDrama(),
@@ -1712,6 +1746,118 @@
         toast(r.message);
         loadLogs();
         loadAdminIntel();
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // ---------- Frontier Workspace Admin Controls ----------
+    async function loadFrontierAdmin() {
+      try {
+        const res = await api("/api/admin/frontier/status");
+        const c = res.counts || {};
+        const rt = res.runtime || {};
+        document.getElementById("frontier-admin-status").innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
+            <div class="rounded bg-stone-50 border border-stone-200 p-2">启用总文献 <b class="text-[#1c1917]">${Number(c.total_works || 0).toLocaleString()}</b></div>
+            <div class="rounded bg-stone-50 border border-stone-200 p-2">核心纳入 <b class="text-[#bf462b]">${Number(c.core_candidates || 0).toLocaleString()}</b></div>
+            <div class="rounded bg-stone-50 border border-stone-200 p-2">灰区待审 <b class="text-[#1c1917]">${Number(c.borderline || 0).toLocaleString()}</b></div>
+            <div class="rounded bg-stone-50 border border-stone-200 p-2">启用期刊 <b class="text-[#1c1917]">${Number(c.enabled_journals || 0).toLocaleString()}</b></div>
+            <div class="rounded bg-stone-50 border border-stone-200 p-2">外部文献补全 <b class="text-[#1c1917]">${Number(c.external_works_enriched || 0).toLocaleString()}</b></div>
+            <div class="rounded bg-stone-50 border border-stone-200 p-2">外溢学科 <b class="text-[#1c1917]">${Number(c.outflow_fields_sampled || 0).toLocaleString()}</b></div>
+          </div>`;
+
+        const rtBox = document.getElementById("frontier-admin-runtime");
+        if (rt.running || rt.phase !== "idle") {
+          rtBox.classList.remove("hidden");
+          rtBox.innerHTML = `同步状态：<b>${esc(rt.running ? "运行中" : rt.phase)}</b>` +
+            (rt.current_source ? ` · 当前源 ${esc(rt.current_source)}` : "") +
+            ` · 进度 ${Number(rt.sources_done || 0)}/${Number(rt.sources_total || 0)} · 本轮拉取 ${Number(rt.fetched_total || 0).toLocaleString()} 篇` +
+            (rt.last_error ? ` · <span class="text-red-600">最近错误：${esc(rt.last_error)}</span>` : "");
+        } else {
+          rtBox.classList.add("hidden");
+        }
+
+        document.getElementById("frontier-admin-journals").innerHTML = (res.journals || []).map((j) => `
+          <label class="flex items-center justify-between gap-2 rounded border border-stone-200 px-2.5 py-2 cursor-pointer">
+            <span class="truncate"><b>${esc(j.name)}</b><span class="text-stone-400"> · ${j.layer === "core_seed" ? "L1" : "L2"}</span></span>
+            <input type="checkbox" ${j.enabled ? "checked" : ""} onchange="toggleFrontierJournal(${j.id}, this)" />
+          </label>`).join("");
+      } catch (err) {
+        const el = document.getElementById("frontier-admin-status");
+        if (el) el.textContent = "加载出版学前沿状态失败：" + err.message;
+      }
+    }
+
+    async function toggleFrontierJournal(id, checkbox) {
+      try {
+        await api(`/api/admin/frontier/journals/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: checkbox.checked ? 1 : 0 }),
+        });
+        toast("期刊开关已更新并清空缓存");
+        loadFrontierAdmin();
+      } catch (err) { toast(err.message, true); checkbox.checked = !checkbox.checked; }
+    }
+
+    async function loadFrontierBorderline() {
+      try {
+        const res = await api("/api/admin/frontier/borderline?per_page=50");
+        document.getElementById("frontier-admin-borderline").innerHTML = (res.items || []).map((w) => `
+          <div class="rounded border border-stone-200 p-3">
+            <div class="font-medium text-[#1c1917]">${esc(w.title)}</div>
+            <div class="text-[11px] text-stone-400 mt-1">${esc(w.journal_name || "")} · ${esc(w.publication_year || "")} · 置信度 ${Math.round(Number(w.confidence || 0) * 100)}%</div>
+            <div class="text-[11px] text-stone-500 mt-1">${esc(w.practice_problem || "")}</div>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <select id="frontier-scope-${w.id}" class="px-2 py-1 rounded border border-stone-300 bg-white text-xs">
+                <option value="core_publishing">纳入核心出版学</option>
+                <option value="adjacent_theory_method">转入相邻理论/方法</option>
+                <option value="policy_industry">转入政策/行业</option>
+                <option value="exclude">排除</option>
+              </select>
+              <input id="frontier-reason-${w.id}" placeholder="改判理由（可选）" class="flex-1 min-w-32 px-2 py-1 rounded border border-stone-300 text-xs" />
+              <button type="button" class="px-2.5 py-1 rounded bg-[#1c1917] text-white text-xs" onclick="overrideFrontierScope(${w.id})">保存改判</button>
+            </div>
+          </div>`).join("") || `<div class="text-stone-400 py-6 text-center">暂无灰区待审文献。</div>`;
+      } catch (err) { toast(err.message, true); }
+    }
+
+    async function overrideFrontierScope(id) {
+      const scope = document.getElementById(`frontier-scope-${id}`).value;
+      const reason = document.getElementById(`frontier-reason-${id}`).value;
+      try {
+        await api(`/api/admin/frontier/works/${id}/scope`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope, reason }),
+        });
+        toast("已保存人工改判并刷新 PRISMA");
+        loadFrontierAdmin();
+        loadFrontierBorderline();
+      } catch (err) { toast(err.message, true); }
+    }
+
+    document.getElementById("btn-frontier-refresh").addEventListener("click", loadFrontierAdmin);
+    document.getElementById("btn-frontier-borderline").addEventListener("click", loadFrontierBorderline);
+    document.getElementById("btn-frontier-sync").addEventListener("click", async () => {
+      if (!confirm("启动 OpenAlex 同步（2016–2026，支持断点续传并自动补全外部参考文献）？")) return;
+      try {
+        await api("/api/admin/frontier/sync?max_per_source=5000", { method: "POST" });
+        toast("同步任务已在后台启动，可点「刷新状态」观察进度");
+        setTimeout(loadFrontierAdmin, 1200);
+      } catch (err) { toast(err.message, true); }
+    });
+    document.getElementById("btn-frontier-enrich").addEventListener("click", async () => {
+      try {
+        await api("/api/admin/frontier/enrich-external", { method: "POST" });
+        toast("外部文献学科补全与施引外溢采样已启动");
+        setTimeout(loadFrontierAdmin, 1500);
+      } catch (err) { toast(err.message, true); }
+    });
+    document.getElementById("btn-frontier-reclassify").addEventListener("click", async () => {
+      try {
+        const r = await api("/api/admin/frontier/reclassify", { method: "POST" });
+        toast(`已重新编码 ${r.reclassified || 0} 篇文献并清空缓存`);
+        loadFrontierAdmin();
       } catch (err) { toast(err.message, true); }
     });
 

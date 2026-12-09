@@ -58,6 +58,10 @@ from .services.paper_analyzer import (
 from .services.pdf_processor import extract_pdf_pages
 from .services.review_generator import generate_literature_review
 from .services.rss_fetcher import run_rss_fetch
+from .services.frontier.db import create_frontier_backup, init_frontier_db, list_frontier_backups
+from .services.frontier.routes import admin_router as frontier_admin_router
+from .services.frontier.routes import router as frontier_router
+from .services.frontier.sync import sync_frontier
 from .services.article_reader import (
     fetch_and_cache_intel_article,
     repair_existing_google_news_urls,
@@ -273,6 +277,13 @@ def _is_active_slot() -> bool:
         return True
 
 
+def _create_all_backups() -> Dict[str, Any]:
+    """Back up both the main intelligence DB and the independent frontier DB."""
+    result = create_sqlite_backup(keep_count=14)
+    result["frontier"] = create_frontier_backup(keep_count=14)
+    return result
+
+
 def _run_guarded_db_backup() -> None:
     if not _is_active_slot():
         return
@@ -288,7 +299,7 @@ def _run_guarded_db_backup() -> None:
             pass
         except BlockingIOError:
             return
-        create_sqlite_backup(keep_count=14)
+        _create_all_backups()
     except Exception:
         pass
     finally:
@@ -307,6 +318,16 @@ def _run_guarded_db_backup() -> None:
 
 async def _scheduled_db_backup() -> None:
     _run_guarded_db_backup()
+
+
+async def _scheduled_frontier_sync() -> None:
+    """Weekly incremental OpenAlex sync for the frontier workspace (active slot only)."""
+    if not _is_active_slot():
+        return
+    try:
+        await sync_frontier(max_per_source=int(os.getenv("FRONTIER_MAX_WORKS_PER_SOURCE", "5000")))
+    except Exception:
+        pass
 
 
 async def _scheduled_rss_fetch() -> None:
@@ -362,6 +383,7 @@ async def _warmup_unfetched_rss() -> None:
 async def lifespan(_: FastAPI):
     ensure_dirs()
     init_db()
+    init_frontier_db()
     seed_database()
 
     hours = int(os.getenv("AUTO_FETCH_HOURS", "24"))
@@ -384,6 +406,17 @@ async def lifespan(_: FastAPI):
             max_instances=1,
             coalesce=True,
         )
+        frontier_hours = int(os.getenv("FRONTIER_AUTO_SYNC_HOURS", "168"))
+        if frontier_hours > 0:
+            scheduler.add_job(
+                _scheduled_frontier_sync,
+                "interval",
+                hours=frontier_hours,
+                id="auto_frontier_sync",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+            )
         scheduler.start()
         if not list_sqlite_backups():
             _run_guarded_db_backup()
@@ -397,11 +430,13 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="全球期刊情报库",
-    version="2.1.0",
+    version="2.3.0",
     lifespan=lifespan,
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.include_router(frontier_router)
+app.include_router(frontier_admin_router)
 
 
 @app.middleware("http")
@@ -926,12 +961,12 @@ def admin_logout(response: Response):
 
 @app.get("/api/admin/backups", dependencies=[Depends(require_admin)])
 def admin_list_backups():
-    return {"backups": list_sqlite_backups()}
+    return {"backups": list_sqlite_backups(), "frontier_backups": list_frontier_backups()}
 
 
 @app.post("/api/admin/backups/run", dependencies=[Depends(require_admin)])
 def admin_run_backup():
-    return create_sqlite_backup(keep_count=14)
+    return _create_all_backups()
 
 
 @app.get("/api/admin/backups/{filename}", dependencies=[Depends(require_admin)])
