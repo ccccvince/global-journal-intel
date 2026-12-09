@@ -6,6 +6,16 @@ import httpx
 
 CATEGORY_RULES: List[Tuple[str, List[str], str]] = [
     (
+        "SHORT_DRAMA",
+        [
+            "微短剧", "短剧", "ai漫剧", "漫剧", "ai短剧", "红果短剧", "番茄小说",
+            "短剧出海", "竖屏剧", "网文改编", "书剧联动", "ip转化", "ip衍生",
+            "flareflow", "flareflash", "idrama", "泡漫", "果果剧场", "视听长江",
+            "micro-drama", "microdrama", "short drama", "reelshort", "dramabox",
+        ],
+        "短剧与IP转化",
+    ),
+    (
         "RESEARCH_EVAL",
         [
             "research assessment", "research evaluation", "coara", "dora", "scival",
@@ -14,6 +24,7 @@ CATEGORY_RULES: List[Tuple[str, List[str], str]] = [
             "strategy evaluation protocol", "recognition and rewards", "narrative cv",
             "leiden manifesto", "cwts", "qrih", "university press",
             "科研评价", "学术评价", "影响因子", "计量", "社会相关性", "认可与奖励", "叙事简历",
+            "学术期刊", "科技期刊", "世界一流科技期刊", "核心期刊", "知网",
         ],
         "科研评价与工具",
     ),
@@ -34,6 +45,7 @@ CATEGORY_RULES: List[Tuple[str, List[str], str]] = [
             "artificial intelligence", "generative ai", "genai", "llm", "ai licensing",
             "ai training", "scopus ai", "lexis+ ai", "copilot", "chatgpt", "openai",
             "anthropic", "copyright", "人工智能", "大模型", "语料授权", "生成式",
+            "aigc", "数字出版", "数字编辑", "出版融合", "ai检出", "ai时代", "ai赋能", "版权", "知识服务",
         ],
         "AI与版权治理",
     ),
@@ -42,7 +54,7 @@ CATEGORY_RULES: List[Tuple[str, List[str], str]] = [
         [
             "retraction", "paper mill", "research integrity", "peer review",
             "fraud", "plagiarism", "image manipulation", "integrity hub", "hindawi",
-            "撤稿", "论文工厂", "学术诚信", "同行评审", "造假",
+            "撤稿", "论文工厂", "学术诚信", "同行评审", "造假", "专项治理", "年度核验",
         ],
         "学术诚信与治理",
     ),
@@ -51,7 +63,7 @@ CATEGORY_RULES: List[Tuple[str, List[str], str]] = [
         [
             "acquisition", "acquire", "merger", "divest", "divestiture", "buyout",
             "restructuring", "spin-off", "sale of", "partnership", "reorganization",
-            "并购", "收购", "剥离", "重组", "出售",
+            "并购", "收购", "剥离", "重组", "出售", "战略合作", "跨界融合", "十五五", "规划",
         ],
         "并购与板块重组",
     ),
@@ -60,7 +72,8 @@ CATEGORY_RULES: List[Tuple[str, List[str], str]] = [
         [
             "annual report", "revenue", "operating profit", "earnings", "fiscal",
             "margin", "organic growth", "full-year results", "half-year", "dividend",
-            "财报", "年报", "营收", "利润", "业绩",
+            "财报", "年报", "营收", "利润", "业绩", "图书零售", "图书市场", "开卷",
+            "内容电商", "实体书店", "上市", "涨停", "股价", "q1", "q2", "q3",
         ],
         "财报与业绩",
     ),
@@ -76,6 +89,28 @@ def detect_topics(text: str) -> List[str]:
     return matched
 
 
+GENERIC_NON_ENTITY_KEYWORDS = {
+    "微短剧", "短剧", "ai漫剧", "ai短剧", "海外短剧", "文旅微短剧", "情感微短剧",
+    "横店微短剧", "轻资产短剧", "微短剧剧本", "红果短剧", "番茄小说", "芒果tv",
+    "数字出版", "数字图书", "教育出版", "民营出版", "日本出版", "开放获取",
+    "科研评价", "中文核心", "知识服务", "语料资产化", "经典名著", "经典图书",
+    "畅销书ip", "期刊ip", "短视频带书", "学术文库", "马栏山", "人文社科专著",
+    "人文社科开放获取", "拉美期刊", "钻石oa", "日本学会期刊",
+    "monograph", "bpc", "humanities", "diamond oa", "latin america", "brazil",
+    "mexico", "edtech", "education publishing", "spanish publishing",
+    "pure", "dimensions", "connect", "nature",
+}
+
+
+def _kw_in_text(kw: str, text: str) -> bool:
+    if not kw or kw in GENERIC_NON_ENTITY_KEYWORDS:
+        return False
+    # For short ASCII tokens (<= 4 chars like oup, cup, bmc, jcr, fce, jst, dk, prh, vue, kkr), require word boundaries
+    if kw.isascii() and len(kw) <= 4:
+        return bool(re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", text))
+    return kw in text
+
+
 def classify_text(
     title: str,
     body: str,
@@ -84,19 +119,28 @@ def classify_text(
 ) -> Tuple[str, str, List[str]]:
     combined = f"{title} {body}".lower()
 
-    # 1. Publisher match
-    matched_pub = fallback_publisher_id
+    # 1. Publisher match (prefer specific publishers over umbrella industry bucket)
+    matched_pub = ""
     best_hits = 0
     for pub in publishers:
+        if pub["id"] == "china_pub_industry":
+            continue
         kws = [k.strip().lower() for k in (pub.get("keywords") or "").split(",") if k.strip()]
-        kws.append((pub.get("name") or "").lower())
-        hits = sum(1 for kw in kws if kw and kw in combined)
+        name_en = (pub.get("name") or "").strip().lower()
+        name_zh = (pub.get("name_zh") or "").strip().lower()
+        # Strip parenthetical notes from name_zh like "中南出版传媒（含博集天卷）" -> "中南出版传媒"
+        name_zh_clean = re.sub(r"[（(].*?[）)]", "", name_zh).strip()
+        for candidate in (name_en, name_zh, name_zh_clean):
+            if candidate and len(candidate) >= 2:
+                kws.append(candidate)
+        uniq_kws = set(kws)
+        hits = sum(1 for kw in uniq_kws if _kw_in_text(kw, combined))
         if hits > best_hits:
             best_hits = hits
             matched_pub = pub["id"]
 
     if not matched_pub:
-        matched_pub = "relx"
+        matched_pub = fallback_publisher_id or ("china_pub_industry" if re.search(r"[\u4e00-\u9fff]", combined) else "relx")
 
     # 2. Category match
     topics = detect_topics(combined)

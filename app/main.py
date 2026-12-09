@@ -1,3 +1,4 @@
+import asyncio
 from collections import Counter
 import hashlib
 import hmac
@@ -325,6 +326,23 @@ async def _scheduled_rss_fetch() -> None:
                 pass
 
 
+async def _warmup_unfetched_rss() -> None:
+    """After blue-green traffic cutover, fetch newly seeded RSS sources that have never been synced."""
+    try:
+        await asyncio.sleep(15)
+        if not _is_active_slot():
+            return
+        with get_db() as conn:
+            pending = conn.execute(
+                "SELECT COUNT(*) FROM rss_sources WHERE enabled = 1 AND (last_fetched_at IS NULL OR last_fetched_at = '')"
+            ).fetchone()[0]
+        if not pending:
+            return
+        await _scheduled_rss_fetch()
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     ensure_dirs()
@@ -354,6 +372,7 @@ async def lifespan(_: FastAPI):
         scheduler.start()
         if not list_sqlite_backups():
             _run_guarded_db_backup()
+        asyncio.create_task(_warmup_unfetched_rss())
     try:
         yield
     finally:
@@ -1563,6 +1582,7 @@ def _query_intelligence(
     limit: int = 200,
     user_id: Optional[int] = None,
     region: str = "",
+    source_q: str = "",
 ) -> List[Dict[str, Any]]:
     if starred == 1 and user_id is None:
         return []
@@ -1590,6 +1610,12 @@ def _query_intelligence(
         reg = region.strip().upper()
         if reg == "CN":
             clauses.append("p.hq_country LIKE '%China%'")
+    if source_q.strip():
+        parts = [p.strip() for p in re.split(r"[|｜,，]+", source_q.strip()) if p.strip()]
+        if parts:
+            sub = " OR ".join("i.source_title LIKE ?" for _ in parts)
+            clauses.append(f"({sub})")
+            params.extend([f"%{p}%" for p in parts])
     if starred is not None and user_id is not None:
         if starred == 1:
             clauses.append("usi.intel_id IS NOT NULL")
@@ -1604,9 +1630,9 @@ def _query_intelligence(
     if q:
         like = f"%{q.strip()}%"
         clauses.append(
-            "(i.title LIKE ? OR i.summary LIKE ? OR i.tags LIKE ? OR i.evidence_quote LIKE ? OR p.name LIKE ? OR p.name_zh LIKE ?)"
+            "(i.title LIKE ? OR i.summary LIKE ? OR i.tags LIKE ? OR i.evidence_quote LIKE ? OR i.source_title LIKE ? OR p.name LIKE ? OR p.name_zh LIKE ?)"
         )
-        params.extend([like] * 6)
+        params.extend([like] * 7)
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     sql = f"""
@@ -1640,6 +1666,7 @@ def list_intelligence(
     verified: Optional[int] = None,
     source_type: str = "",
     region: str = "",
+    source_q: str = "",
     limit: int = Query(default=200, le=1000),
 ):
     user = get_current_user(request)
@@ -1647,7 +1674,43 @@ def list_intelligence(
         sector, publisher_id, category, q, starred, verified, source_type, limit,
         user_id=user["id"] if user else None,
         region=region,
+        source_q=source_q,
     )
+
+
+@app.get("/api/media-sources")
+def list_public_media_sources():
+    """Public read-only catalog of monitored authoritative publishing & mainstream media sources."""
+    with get_db() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, name, publisher_id, default_sector, last_fetched_at FROM rss_sources WHERE enabled = 1 ORDER BY id"
+            ).fetchall()
+        ]
+        source_titles = [
+            r[0]
+            for r in conn.execute("SELECT source_title FROM intelligence_items WHERE source_title != ''").fetchall()
+        ]
+
+    out = []
+    for r in rows:
+        name = r["name"]
+        is_cn = r.get("publisher_id") == "china_pub_industry" or bool(re.search(r"中国出版传媒商报|中国新闻出版广电报|中华读书报|澎湃|第一财经|光明日报|微短剧", name))
+        cnt = sum(1 for st in source_titles if name in st or (name == "中国出版传媒商报" and "中国出版传媒商报" in st))
+        out.append(
+            {
+                "id": r["id"],
+                "name": name,
+                "region": "CN" if is_cn else "GLOBAL",
+                "default_sector": r["default_sector"],
+                "last_fetched_at": r["last_fetched_at"] or "",
+                "item_count": cnt,
+            }
+        )
+    # Put China authoritative media first (starting with 中国出版传媒商报)
+    out.sort(key=lambda x: (0 if x["name"] == "中国出版传媒商报" else (1 if x["region"] == "CN" else 2), x["id"]))
+    return {"sources": out, "cn_count": sum(1 for x in out if x["region"] == "CN"), "global_count": sum(1 for x in out if x["region"] == "GLOBAL")}
 
 
 class IntelStarRequest(BaseModel):
@@ -2990,9 +3053,9 @@ async def api_generate_review(payload: ReviewGenerateRequest, request: Request):
 # ---------- Exports ----------
 
 @app.get("/api/export/excel")
-def export_excel(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None, region: str = ""):
+def export_excel(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None, region: str = "", source_q: str = ""):
     user = get_current_user(request)
-    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None, region=region)
+    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None, region=region, source_q=source_q)
 
     wb = Workbook()
     ws = wb.active
@@ -3044,9 +3107,9 @@ def export_excel(request: Request, sector: str = "", publisher_id: str = "", cat
 
 
 @app.get("/api/export/markdown")
-def export_markdown(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None, region: str = ""):
+def export_markdown(request: Request, sector: str = "", publisher_id: str = "", category: str = "", q: str = "", starred: Optional[int] = None, region: str = "", source_q: str = ""):
     user = get_current_user(request)
-    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None, region=region)
+    items = _query_intelligence(sector=sector, publisher_id=publisher_id, category=category, q=q, starred=starred, limit=1000, user_id=user["id"] if user else None, region=region, source_q=source_q)
 
     lines = [
         "# 全球出版商业务板块与定性情报汇编",

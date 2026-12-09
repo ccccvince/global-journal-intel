@@ -224,6 +224,22 @@ def run_all_tests() -> None:
             assert client.get("/api/short-drama/profiles").json()["summary"]["total"] == 13
             print("[PASS] China Publishing & Short-Drama profiles, CN region filter, admin CRUD & idempotent seeding verified")
 
+            # 8.5 Media sources directory + source_q filter + Chinese classifier accuracy
+            ms = client.get("/api/media-sources").json()
+            assert ms["cn_count"] >= 7 and ms["global_count"] >= 11, f"Unexpected media counts: {ms}"
+            assert ms["sources"][0]["name"] == "中国出版传媒商报", f"Expected 商报 first, got {ms['sources'][0]}"
+            src_filtered = client.get("/api/intelligence?source_q=掌阅科技|广东人民出版社").json()
+            assert len(src_filtered) >= 2
+            from app.services.classifier import classify_text
+            pubs_all = client.get("/api/publishers").json()
+            p1, c1, _ = classify_text("广东人民出版社联合出品微短剧《厌朱墙》登热榜", "", pubs_all, fallback_publisher_id="china_pub_industry")
+            assert p1 == "gd_people_press" and c1 == "SHORT_DRAMA", f"Got {p1}, {c1}"
+            p2, c2, _ = classify_text("国家新闻出版署发布出版业“十五五”融合发展规划", "", pubs_all, fallback_publisher_id="china_pub_industry")
+            assert p2 == "china_pub_industry" and c2 == "MA_REORG", f"Got {p2}, {c2}"
+            p3, c3, _ = classify_text("国内多家出版社推进人工智能大模型与数字出版融合", "", pubs_all, fallback_publisher_id="china_pub_industry")
+            assert p3 == "china_pub_industry" and c3 == "AI", f"Got {p3}, {c3}"
+            print("[PASS] Media sources directory (中国出版传媒商报 + 17 media), source_q filter & CJK classifier verified")
+
             # 9. Foreground vs Admin HTML separation check
             fg_html = client.get("/").text
             for forbidden in ["btn-quick-fetch", "btn-open-seg-modal", "btn-open-fin-modal", "pdf-upload-form", "rss-add-form", "modal-intel", "modal-seg", "modal-fin", "adm-form-sd"]:

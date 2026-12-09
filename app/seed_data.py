@@ -1,5 +1,12 @@
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 from .database import get_db
+
+
+def _gnews_rss(q: str, lang: str = "zh") -> str:
+    if lang == "en":
+        return "https://news.google.com/rss/search?" + urlencode({"q": q, "hl": "en-US", "gl": "US", "ceid": "US:en"})
+    return "https://news.google.com/rss/search?" + urlencode({"q": q, "hl": "zh-CN", "gl": "CN", "ceid": "CN:zh-Hans"})
 
 PUBLISHERS = [
     # --- STM & Professional ---
@@ -498,6 +505,20 @@ PUBLISHERS = [
         "keywords": "阅文集团,china literature,起点,好孕甜妻,AI漫剧,轻资产短剧",
     },
     {
+        "id": "china_pub_industry",
+        "name": "China Publishing & Media Industry",
+        "name_zh": "中国出版传媒行业综合",
+        "parent_group": "中国出版行业观察与政策动态",
+        "sector": "TRADE",
+        "hq_country": "China (East Asia)",
+        "currency": "CNY",
+        "fiscal_year_end": "12-31",
+        "ir_url": "https://www.cbbr.com.cn/",
+        "rss_url": "",
+        "description": "聚合《中国出版传媒商报》《中国新闻出版广电报》《中华读书报》、澎湃、界面、36氪、第一财经、21财经、财联社与新华网等各大媒体关于中国出版业、图书市场、学术期刊与微短剧监管的宏观行业动态。",
+        "keywords": "中国出版传媒商报,中国新闻出版广电报,国家新闻出版署,图书零售市场,出版融合发展,出版业",
+    },
+    {
         "id": "kodansha",
         "name": "Kodansha",
         "name_zh": "讲谈社（日本）",
@@ -672,6 +693,7 @@ SEGMENTS = [
     ("col_drama", "col_group", "Micro-Drama, Overseas App & AI Content", "数字出版与微短剧", "FlareFlow 海外平台, FlareFlash AI 短剧, 红果爆款剧", "2025 营收 16.57 亿元（+42.9%），短剧成第一大收入源", "海内外微短剧规模化与 AI 漫剧工业化，平衡高买量投入与利润率"),
     ("ireader_drama", "ireader", "Digital Reading, Micro-Drama & AI Comics", "数字出版与微短剧", "掌阅/得间短剧, iDrama/PopoVibe, 泡漫 AI 漫剧", "2025 短剧等衍生营收 18.55 亿元（+139.2%）成第一大板块", "巩固免费+付费短剧规模，借 AI 漫剧压缩内容制作与海外买量成本"),
     ("yuewen_ip", "china_literature", "Online Reading, IP Licensing & AI Micro-Drama", "数字出版与微短剧", "起点读书, 新丽传媒, 轻资产短剧与 AI 漫剧矩阵", "2025 营收 73.66 亿元、Non-IFRS 净利 8.6 亿元，盈利稳健", "坚持自控 IP 与宣发、外包制作轻资产路径，全面放量 AI 漫剧"),
+    ("china_pub_ind_seg", "china_pub_industry", "China Publishing Policy, Market & Media Watch", "大众图书与视听IP", "中国出版传媒商报, 行业政策与市场大盘, 融合出版", "覆盖中国出版集团、图书零售与微短剧监管的行业综合口径", "持续追踪国家新闻出版署/广电总局政策与主流媒体一线报道"),
     ("kodansha_trade", "kodansha", "Books, Academic Bunko & Global IP", "大众图书与有声书", "讲谈社学术文库, 现代新书, Kodansha USA", "日本综合与人文普及学术出版标杆", "深化电子书、海外英语直营出版与多媒体版权运营"),
     ("kadokawa_pub", "kadokawa", "Publication & Digital Platforms", "大众图书与有声书", "角川选书, BOOK☆WALKER, 轻小说与电子书", "数字出版收入占比高，全球化发行强劲", "通过自有电子书平台与海外子公司扩大多语种出版份额"),
     ("jstage_oa", "jstage", "National Open Access Journal Platform", "学术期刊与科研分析", "J-STAGE, J-STAGE Data, 日本学会期刊群", "日本公共财政支持的国家级学会期刊出版平台", "落实日本 2025 公共资助论文即时开放获取国家政策"),
@@ -693,6 +715,64 @@ RSS_SOURCES = [
     ("Digital Science News", "https://www.digital-science.com/feed/", "digital_science", "STM"),
     ("Publishers Weekly", "https://www.publishersweekly.com/pw/feeds/recent/index.xml", "", "TRADE"),
     ("Publishing Perspectives", "https://publishingperspectives.com/feed/", "", "TRADE"),
+]
+
+# Authoritative Chinese publishing press & mainstream media feeds (one-time incremental seed)
+CHINA_MEDIA_RSS_SOURCES = [
+    (
+        "中国出版传媒商报",
+        _gnews_rss("site:cbbr.com.cn (出版集团 OR 出版社 OR 图书市场 OR 数字出版 OR AI OR 微短剧 OR 短剧 OR 融合发展 OR 财报 OR 版权 OR 期刊 OR 发行) when:90d"),
+        "china_pub_industry",
+        "TRADE",
+    ),
+    (
+        "中国新闻出版广电报 · 出版政策",
+        _gnews_rss('("中国新闻出版广电报" OR "国家新闻出版署" OR "中国出版协会") (出版 OR 图书 OR 期刊 OR 出版社 OR 融合发展 OR 规划) -游戏 -版号 when:60d'),
+        "china_pub_industry",
+        "TRADE",
+    ),
+    (
+        "中华读书报 · 百道网 · 出版人 · 开卷",
+        _gnews_rss('("中华读书报" OR "百道网" OR "出版人杂志" OR "北京开卷" OR "新京报书评周刊") (出版 OR 图书 OR 出版社 OR 书业 OR 零售市场) when:90d'),
+        "china_pub_industry",
+        "TRADE",
+    ),
+    (
+        "澎湃新闻 · 界面新闻（出版与短剧）",
+        _gnews_rss("(site:thepaper.cn OR site:jiemian.com) (出版社 OR 出版集团 OR 图书出版 OR 学术期刊 OR 知网 OR 微短剧治理 OR 出版业) -陆军 when:60d"),
+        "china_pub_industry",
+        "TRADE",
+    ),
+    (
+        "第一财经 · 21财经 · 财联社 · 36氪（出版财经）",
+        _gnews_rss('("第一财经" OR "21财经" OR "财联社" OR "36氪" OR "虎嗅" OR "每日经济新闻") (出版集团 OR 中信出版 OR 凤凰传媒 OR 中南传媒 OR 中文在线 OR 掌阅科技 OR 阅文集团 OR 出版社) (财报 OR 营收 OR 短剧 OR 漫剧 OR AI OR 转型) when:90d'),
+        "china_pub_industry",
+        "TRADE",
+    ),
+    (
+        "各大媒体 · 出版社微短剧与AI漫剧",
+        _gnews_rss("(出版社 OR 出版集团 OR 广东人民出版社 OR 广西出版 OR 中信出版 OR 凤凰传媒 OR 中南传媒 OR 磨铁 OR 果麦 OR 中文在线 OR 掌阅科技 OR 阅文) (微短剧 OR AI漫剧 OR AI短剧 OR 红果短剧 OR 书剧联动) when:90d"),
+        "china_pub_industry",
+        "TRADE",
+    ),
+    (
+        "光明日报 · 新华网 · 科学网（学术期刊与出版）",
+        _gnews_rss('("光明日报" OR "新华网" OR "科学网" OR "中国科学报" OR "人民网") (学术期刊 OR 科技期刊 OR 科学出版社 OR 知网 OR 开放获取 OR 出版业) when:90d'),
+        "china_pub_industry",
+        "STM",
+    ),
+    (
+        "Inside Higher Ed（国际高教与出版）",
+        "https://www.insidehighered.com/rss.xml",
+        "",
+        "STM",
+    ),
+    (
+        "国际主流媒体（Elsevier / Springer / Wiley 出版动态）",
+        _gnews_rss('("Elsevier" OR "Springer Nature" OR "Wiley" OR "Taylor & Francis" OR "Penguin Random House" OR "academic publishing") ("open access" OR "AI" OR "revenue" OR "acquisition" OR "copyright") when:30d', lang="en"),
+        "",
+        "STM",
+    ),
 ]
 
 SEED_INTELLIGENCE = [
@@ -1741,4 +1821,21 @@ def seed_database() -> None:
                     )
             conn.execute(
                 "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('seeded_china_short_drama_v1', '1')"
+            )
+
+        # One-time incremental seed for Chinese publishing press & major media RSS sources
+        media_rss_seeded = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'seeded_china_media_rss_v1'"
+        ).fetchone()
+        if not media_rss_seeded:
+            for src in CHINA_MEDIA_RSS_SOURCES:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO rss_sources (name, url, publisher_id, default_sector)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    src,
+                )
+            conn.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('seeded_china_media_rss_v1', '1')"
             )

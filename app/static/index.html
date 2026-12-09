@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_01" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_02" />
   <style>
     :root {
       --ink: #1c1917;
@@ -574,7 +574,20 @@
               </label>
               <button id="btn-reset-filters" class="px-2 py-1 text-xs text-stone-500 hover:text-[#1c1917] whitespace-nowrap">重置</button>
             </div>
-            <input id="filter-q" type="text" placeholder="检索关键词（如 Scopus / BPC / 转换协议）..." class="col-span-2 sm:flex-1 sm:min-w-[180px] px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded min-w-0" />
+            <input id="filter-q" type="text" placeholder="检索关键词或媒体（如 中国出版传媒商报 / 澎湃 / Scopus / BPC）..." class="col-span-2 sm:flex-1 sm:min-w-[180px] px-3 py-2 text-xs sm:text-sm border border-stone-300 rounded min-w-0" />
+          </div>
+          <!-- Authoritative Media Source Quick Filter Strip -->
+          <div class="bg-[#faf9f6] border border-[#e5e2dc] rounded px-3.5 py-2.5 flex flex-wrap items-center gap-1.5 text-xs" id="radar-media-bar">
+            <span class="text-[11px] font-semibold text-stone-500 mr-1 shrink-0">监测媒体：</span>
+            <button type="button" data-radar-media="" class="radar-media-btn sub-tab-active px-2.5 py-1 rounded border text-[11px]">全部媒体</button>
+            <button type="button" data-radar-media="中国出版传媒商报" class="radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]">中国出版传媒商报</button>
+            <button type="button" data-radar-media="中国新闻出版广电报|国家新闻出版署" class="radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]">中国新闻出版广电报</button>
+            <button type="button" data-radar-media="中华读书报|百道网|出版人|开卷|新京报" class="radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]">中华读书报 · 百道网</button>
+            <button type="button" data-radar-media="澎湃|界面" class="radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]">澎湃 · 界面</button>
+            <button type="button" data-radar-media="第一财经|21财经|财联社|36氪|虎嗅|每日经济新闻" class="radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]">36氪 · 财联社 · 21财经 · 虎嗅</button>
+            <button type="button" data-radar-media="光明日报|新华网|科学网|中国科学报" class="radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]">光明日报 · 新华网 · 科学网</button>
+            <button type="button" data-radar-media="Scholarly Kitchen|Publishers Weekly|Publishing Perspectives|Inside Higher Ed|Research Information|Retraction Watch|国际主流媒体" class="radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]">国际出版媒体</button>
+            <span id="radar-media-meta" class="ml-auto text-[11px] text-stone-400"></span>
           </div>
           <div id="intel-list" class="space-y-3"></div>
         </div>
@@ -701,6 +714,17 @@
                   <option value="">全部中国出版商</option>
                 </select>
                 <input id="cd-intel-q" type="text" placeholder="检索国内动态关键词..." class="sm:flex-1 sm:min-w-[160px] px-2.5 py-1.5 text-xs border border-stone-300 rounded bg-white min-w-0" />
+              </div>
+
+              <div class="pt-2 border-t border-stone-100 flex flex-wrap items-center gap-1.5 text-[11px]" id="cd-media-bar">
+                <span class="font-semibold text-stone-500 mr-0.5 shrink-0">权威媒体：</span>
+                <button type="button" data-cd-media="" class="cd-media-btn sub-tab-active px-2 py-0.5 rounded border">全部媒体</button>
+                <button type="button" data-cd-media="中国出版传媒商报" class="cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]">中国出版传媒商报</button>
+                <button type="button" data-cd-media="中国新闻出版广电报|国家新闻出版署" class="cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]">中国新闻出版广电报</button>
+                <button type="button" data-cd-media="澎湃|界面" class="cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]">澎湃 · 界面</button>
+                <button type="button" data-cd-media="第一财经|21财经|财联社|36氪|虎嗅|每日经济新闻" class="cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]">36氪 · 财联社 · 21财经</button>
+                <button type="button" data-cd-media="中华读书报|百道网|出版人|开卷|新京报" class="cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]">中华读书报 · 百道网</button>
+                <button type="button" data-cd-media="光明日报|新华网|科学网|中国科学报" class="cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]">光明日报 · 新华网 · 科学网</button>
               </div>
             </div>
 
@@ -1242,6 +1266,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261209_01"></script>
+  <script src="/static/app.js?v=20261209_02"></script>
 </body>
 </html>

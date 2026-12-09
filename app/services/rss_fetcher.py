@@ -1,11 +1,69 @@
+import asyncio
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Dict, Any
+import re
+from typing import Any, Dict, List, Tuple
 import feedparser
 import httpx
 
 from ..database import get_db
 from .classifier import classify_text, strip_html, summarize_with_llm
+
+MEDIA_NAME_ALIASES = {
+    "thepaper.cn": "澎湃新闻",
+    "36kr": "36氪",
+    "jiemian": "界面新闻",
+    "jiemian.com": "界面新闻",
+    "yicai": "第一财经",
+    "cls.cn": "财联社",
+    "sohu": "搜狐",
+}
+
+# Relevance gate for general-interest news aggregators (Google News RSS) so unrelated health/tech/local items never pollute the feed
+PUBLISHING_RELEVANCE_RE = re.compile(
+    r"(出版|图书|书业|书店|书展|书单|读书|阅读|期刊|知网|短剧|漫剧|网文|阅文|掌阅|中文在线|中信出版|凤凰传媒|中南传媒|博集天卷|长江传媒|新华文轩|浙版传媒|磨铁|果麦|读者传媒|三联书店|中华书局|商务印书馆|人教社|人民文学|科学出版社|版权|数字编辑|开卷|融媒体|稿酬|书号|"
+    r"publish|publisher|journal|elsevier|springer|wiley|taylor|routledge|penguin|harpercollins|hachette|macmillan|pearson|clarivate|scopus|open access|preprint|peer review|retraction|monograph|scholarly|micro-drama|short drama)",
+    re.I,
+)
+
+
+def _normalize_media_name(raw_name: str) -> str:
+    s = (raw_name or "").strip()
+    if not s:
+        return ""
+    return MEDIA_NAME_ALIASES.get(s.lower(), s)
+
+
+def _extract_media_and_clean_title(entry: Any, fallback_source_name: str) -> Tuple[str, str]:
+    raw_title = strip_html(entry.get("title") or "")
+    media_name = ""
+    src_obj = entry.get("source")
+    if isinstance(src_obj, dict):
+        media_name = _normalize_media_name(src_obj.get("title") or "")
+    elif hasattr(src_obj, "get"):
+        media_name = _normalize_media_name(src_obj.get("title") or "")
+
+    clean_title = raw_title
+    # Google News RSS appends " - MediaName" at end of title
+    if " - " in clean_title:
+        head, tail = clean_title.rsplit(" - ", 1)
+        tail_clean = _normalize_media_name(tail)
+        if tail_clean and len(head) >= 8 and len(tail) <= 32:
+            if not media_name:
+                media_name = tail_clean
+            clean_title = head.strip()
+
+    # Clean cbbr.com.cn "_快讯" suffix
+    clean_title = re.sub(r"[_｜|]快讯$", "", clean_title).strip()
+
+    if media_name:
+        if media_name in fallback_source_name:
+            source_label = media_name
+        else:
+            source_label = f"{media_name} · {fallback_source_name}"
+    else:
+        source_label = fallback_source_name
+    return clean_title, source_label
 
 
 def _parse_entry_date(entry: Any) -> str:
@@ -17,6 +75,12 @@ def _parse_entry_date(entry: Any) -> str:
                 return dt.strftime("%Y-%m-%d")
             except Exception:
                 pass
+    parsed_tm = entry.get("published_parsed") or entry.get("updated_parsed")
+    if parsed_tm:
+        try:
+            return f"{parsed_tm.tm_year:04d}-{parsed_tm.tm_mon:02d}-{parsed_tm.tm_mday:02d}"
+        except Exception:
+            pass
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
@@ -24,7 +88,7 @@ async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     sources_checked = 0
     new_items = 0
-    errors = []
+    errors: List[str] = []
 
     with get_db() as conn:
         sources = [dict(r) for r in conn.execute("SELECT * FROM rss_sources WHERE enabled = 1").fetchall()]
@@ -37,88 +101,139 @@ async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -
         }
 
     headers = {
-        "User-Agent": "GlobalPublisherIntelHub/1.0 (+Research-Tool)"
+        "User-Agent": "Mozilla/5.0 (compatible; GlobalPublisherIntelHub/1.1; +https://qikanpublishing.bond)"
     }
+    sem = asyncio.Semaphore(5)
+
+    async def fetch_feed(client: httpx.AsyncClient, src: Dict[str, Any], delay: float = 0.0) -> Tuple[Dict[str, Any], Any, str]:
+        async with sem:
+            if delay > 0:
+                await asyncio.sleep(delay)
+            last_exc: Exception = RuntimeError("fetch failed")
+            for attempt in range(2):
+                try:
+                    resp = await client.get(src["url"])
+                    if resp.status_code in (429, 503) and attempt == 0:
+                        await asyncio.sleep(1.2)
+                        continue
+                    resp.raise_for_status()
+                    return src, feedparser.parse(resp.text), ""
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt == 0:
+                        await asyncio.sleep(0.8)
+            return src, None, f"{src['name']}: {type(last_exc).__name__}"
 
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, headers=headers) as client:
-        for src in sources:
-            sources_checked += 1
-            try:
-                resp = await client.get(src["url"])
-                resp.raise_for_status()
-                parsed = feedparser.parse(resp.text)
-                entries = parsed.entries[:max_per_source]
+        tasks = []
+        gn_idx = 0
+        for s in sources:
+            d = 0.0
+            if "news.google.com" in (s.get("url") or ""):
+                d = gn_idx * 0.35
+                gn_idx += 1
+            tasks.append(fetch_feed(client, s, d))
+        fetched = await asyncio.gather(*tasks)
 
-                inserted_rows = []
-                for entry in entries:
-                    link = (entry.get("link") or "").strip()
-                    raw_title = strip_html(entry.get("title") or "")
-                    if not raw_title:
-                        continue
-                    if (link and link in existing_urls) or (raw_title in existing_titles):
-                        continue
+    llm_budget = 6  # Cap LLM translation/summarization per fetch batch to prevent timeouts
+    for src, parsed, err in fetched:
+        sources_checked += 1
+        if err or parsed is None:
+            errors.append(err or f"{src['name']}: ParseError")
+            continue
 
-                    raw_summary = strip_html(entry.get("summary") or entry.get("description") or "")
-                    pub_id, category, tags = classify_text(
-                        raw_title,
-                        raw_summary,
-                        publishers,
-                        fallback_publisher_id=src.get("publisher_id") or "",
-                    )
+        # Sort entries newest-first (Google News RSS defaults to relevance order)
+        raw_entries = list(parsed.entries or [])
+        raw_entries.sort(key=_parse_entry_date, reverse=True)
+        is_broad_news = "news.google.com/rss" in (src.get("url") or "") and "site%3Acbbr.com.cn" not in (src.get("url") or "")
 
-                    title = raw_title
-                    summary = raw_summary[:420] + ("..." if len(raw_summary) > 420 else "")
-                    if not summary:
-                        summary = f"来自 {src['name']} 的行业动态，点击原文链接查看完整报道。"
+        inserted_rows = []
+        for entry in raw_entries:
+            if len(inserted_rows) >= max_per_source:
+                break
+            link = (entry.get("link") or "").strip()
+            clean_title, source_label = _extract_media_and_clean_title(entry, src["name"])
+            if not clean_title or re.search(r"_(最新|首页|频道)", clean_title):
+                continue
+            if is_broad_news and not PUBLISHING_RELEVANCE_RE.search(clean_title):
+                continue
+            if (link and link in existing_urls) or (clean_title in existing_titles):
+                continue
 
-                    # Optional LLM Chinese summary if LLM_API_KEY is configured
-                    llm_result = await summarize_with_llm(raw_title, raw_summary)
-                    if llm_result:
-                        title = llm_result.get("title_zh") or title
-                        summary = llm_result.get("summary_zh") or summary
-                        if isinstance(llm_result.get("tags"), list) and llm_result["tags"]:
-                            tags = list(dict.fromkeys([str(t) for t in llm_result["tags"]] + tags))[:6]
+            raw_summary = strip_html(entry.get("summary") or entry.get("description") or "")
+            # Google News RSS summary typically repeats the title + media name; detect & avoid ugly duplication
+            summary_norm = re.sub(r"\s+", "", raw_summary)
+            title_norm = re.sub(r"\s+", "", clean_title)
+            is_duplicate_summary = (
+                not raw_summary
+                or (title_norm and title_norm in summary_norm and len(summary_norm) <= len(title_norm) + 45)
+            )
 
-                    event_date = _parse_entry_date(entry)
-                    inserted_rows.append(
-                        (
-                            pub_id,
-                            "",
-                            title,
-                            summary,
-                            category,
-                            event_date,
-                            ",".join(tags),
-                            "RSS",
-                            src["name"],
-                            link,
-                            raw_summary[:320],
-                            0,
-                            0,
-                            now_str,
-                        )
-                    )
-                    if link:
-                        existing_urls.add(link)
-                    existing_titles.add(raw_title)
+            pub_id, category, tags = classify_text(
+                clean_title,
+                "" if is_duplicate_summary else raw_summary,
+                publishers,
+                fallback_publisher_id=src.get("publisher_id") or "",
+            )
 
-                with get_db() as conn:
-                    for row in inserted_rows:
-                        conn.execute(
-                            """
-                            INSERT INTO intelligence_items
-                            (publisher_id, segment_id, title, summary, category, event_date, tags, source_type, source_title, source_url, evidence_quote, verified, starred, created_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                            row,
-                        )
-                        new_items += 1
-                    conn.execute(
-                        "UPDATE rss_sources SET last_fetched_at = ? WHERE id = ?",
-                        (now_str, src["id"]),
-                    )
-            except Exception as exc:
-                errors.append(f"{src['name']}: {type(exc).__name__}")
+            title = clean_title
+            if is_duplicate_summary:
+                summary = f"【{source_label}】{clean_title}。点击标题可查看媒体原文报道。"
+                evidence_quote = ""
+            else:
+                summary = raw_summary[:420] + ("..." if len(raw_summary) > 420 else "")
+                evidence_quote = raw_summary[:320]
+
+            # Optional LLM Chinese summary only for non-Chinese entries within batch budget
+            has_cjk = bool(re.search(r"[\u4e00-\u9fff]", clean_title))
+            if not has_cjk and llm_budget > 0 and not is_duplicate_summary:
+                llm_budget -= 1
+                llm_result = await summarize_with_llm(clean_title, raw_summary)
+                if llm_result:
+                    title = llm_result.get("title_zh") or title
+                    summary = llm_result.get("summary_zh") or summary
+                    if isinstance(llm_result.get("tags"), list) and llm_result["tags"]:
+                        tags = list(dict.fromkeys([str(t) for t in llm_result["tags"]] + tags))[:6]
+
+            event_date = _parse_entry_date(entry)
+            inserted_rows.append(
+                (
+                    pub_id,
+                    "",
+                    title,
+                    summary,
+                    category,
+                    event_date,
+                    ",".join(tags),
+                    "RSS",
+                    source_label,
+                    link,
+                    evidence_quote,
+                    0,
+                    0,
+                    now_str,
+                )
+            )
+            if link:
+                existing_urls.add(link)
+            existing_titles.add(clean_title)
+            existing_titles.add(title)
+
+        with get_db() as conn:
+            for row in inserted_rows:
+                conn.execute(
+                    """
+                    INSERT INTO intelligence_items
+                    (publisher_id, segment_id, title, summary, category, event_date, tags, source_type, source_title, source_url, evidence_quote, verified, starred, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    row,
+                )
+                new_items += 1
+            conn.execute(
+                "UPDATE rss_sources SET last_fetched_at = ? WHERE id = ?",
+                (now_str, src["id"]),
+            )
 
     status = "OK" if not errors else ("PARTIAL" if new_items > 0 or len(errors) < sources_checked else "ERROR")
     message = f"检查 {sources_checked} 个信源，新增 {new_items} 条情报。"

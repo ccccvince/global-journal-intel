@@ -46,9 +46,11 @@ const state = {
   currentDocMeta: null,
   pubSectorFilter: "",
   pubRegionFilter: "",
+  radarMediaFilter: "",
   cdGroupFilter: "",
   cdStageFilter: "",
   cdIntelScope: "SHORT_DRAMA",
+  cdMediaFilter: "",
   siteTranslateLabel: "本站内置免费翻译",
   charts: { financials: null, categories: null },
   journalCache: {},
@@ -2344,12 +2346,24 @@ function getFilterParams() {
   if (pub) params.set("publisher_id", pub);
   if (cat) params.set("category", cat);
   if (q) params.set("q", q);
+  if (state.radarMediaFilter) params.set("source_q", state.radarMediaFilter);
   if (starred) params.set("starred", "1");
   return params;
 }
 
+async function loadMediaSourcesMeta() {
+  try {
+    const res = await api("/api/media-sources");
+    const el = document.getElementById("radar-media-meta");
+    if (el && res) {
+      el.textContent = `已接入 ${res.cn_count || 0} 个国内媒体 + ${res.global_count || 0} 个国际信源 · 每日自动抓取`;
+    }
+  } catch {}
+}
+
 async function loadIntelligence() {
   const params = getFilterParams();
+  loadMediaSourcesMeta();
   const items = await api(`/api/intelligence?${params.toString()}`);
   const container = document.getElementById("intel-list");
 
@@ -2366,18 +2380,20 @@ async function loadIntelligence() {
         .map((t) => `<span class="px-2 py-0.5 rounded tag-muted text-[11px]">${esc(t.trim())}</span>`)
         .join("");
       const cite = `${it.source_title || it.source_type}${it.page_number ? `, p.${it.page_number}` : ""}`;
+      const isEnglish = !/[\u4e00-\u9fff]/.test(it.title || "");
+      const pubLabel = !isEnglish && it.publisher_name_zh ? it.publisher_name_zh : it.publisher_name;
       return `
         <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-4 sm:p-5 transition">
           <div class="flex flex-wrap items-start justify-between gap-2 text-xs">
             <div class="flex flex-wrap items-center gap-2">
               <span class="px-2 py-0.5 rounded tag-ssci font-medium">${esc(SECTOR_LABELS[it.publisher_sector] || it.publisher_sector)}</span>
-              <span class="font-semibold text-[#1c1917]">${esc(it.publisher_name)}</span>
+              <span class="font-semibold text-[#1c1917]">${esc(pubLabel)}</span>
               ${it.segment_name ? `<span class="text-stone-500">· ${esc(it.segment_name)}</span>` : ""}
-              <span class="px-2 py-0.5 rounded tag-esci">${esc(CATEGORY_LABELS[it.category] || it.category)}</span>
+              <span class="px-2 py-0.5 rounded ${it.category === "SHORT_DRAMA" ? "bg-[#faf0ec] text-[#9c351e] border border-[#e6c8ba] font-medium" : "tag-esci"}">${esc(CATEGORY_LABELS[it.category] || it.category)}</span>
               <span class="text-stone-400 font-mono">${esc(it.event_date)}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>
+              ${isEnglish ? `<button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>` : ""}
               <button type="button" data-starred="${it.starred ? 1 : 0}" onclick="toggleStar(${it.id}, this)" class="btn-save-star ${it.starred ? "is-saved" : ""} px-2 py-1 rounded border border-stone-300 text-stone-600 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${it.starred ? "已标星" : "标星"}</span></button>
               <span class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-200 bg-stone-50 text-stone-500"}">${it.verified ? "已核验" : "待核验"}</span>
             </div>
@@ -2540,6 +2556,7 @@ function getCdIntelParams() {
   const params = new URLSearchParams();
   params.set("region", "CN");
   if (state.cdIntelScope) params.set("category", state.cdIntelScope);
+  if (state.cdMediaFilter) params.set("source_q", state.cdMediaFilter);
   const pub = document.getElementById("cd-intel-publisher")?.value || "";
   const q = document.getElementById("cd-intel-q")?.value.trim() || "";
   if (pub) params.set("publisher_id", pub);
@@ -3535,7 +3552,27 @@ function bindEvents() {
     document.getElementById("filter-category").value = "";
     document.getElementById("filter-q").value = "";
     document.getElementById("filter-starred").checked = false;
+    state.radarMediaFilter = "";
+    document.querySelectorAll(".radar-media-btn").forEach((b) => {
+      const active = (b.dataset.radarMedia || "") === "";
+      b.className = active
+        ? "radar-media-btn sub-tab-active px-2.5 py-1 rounded border text-[11px]"
+        : "radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]";
+    });
     loadIntelligence();
+  });
+
+  document.querySelectorAll(".radar-media-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.radarMediaFilter = btn.dataset.radarMedia || "";
+      document.querySelectorAll(".radar-media-btn").forEach((b) => {
+        b.className =
+          b === btn
+            ? "radar-media-btn sub-tab-active px-2.5 py-1 rounded border text-[11px]"
+            : "radar-media-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b] text-[11px]";
+      });
+      loadIntelligence();
+    });
   });
 
   document.getElementById("gov-sector").addEventListener("change", loadEcosystemAndGovernance);
@@ -3593,6 +3630,29 @@ function bindEvents() {
             ? "cd-scope-btn sub-tab-active px-2.5 py-1.5 rounded text-xs border"
             : "cd-scope-btn px-2.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700";
       });
+      loadChinaShortDramaIntel();
+    });
+  });
+
+  document.querySelectorAll(".cd-media-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.cdMediaFilter = btn.dataset.cdMedia || "";
+      document.querySelectorAll(".cd-media-btn").forEach((b) => {
+        b.className =
+          b === btn
+            ? "cd-media-btn sub-tab-active px-2 py-0.5 rounded border"
+            : "cd-media-btn px-2 py-0.5 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#bf462b] hover:text-[#bf462b]";
+      });
+      // When choosing a specific domestic media outlet, widen scope to all domestic news so users see full coverage
+      if (state.cdMediaFilter && state.cdIntelScope === "SHORT_DRAMA") {
+        state.cdIntelScope = "";
+        document.querySelectorAll(".cd-scope-btn").forEach((b) => {
+          const active = (b.dataset.cdScope || "") === "";
+          b.className = active
+            ? "cd-scope-btn sub-tab-active px-2.5 py-1.5 rounded text-xs border"
+            : "cd-scope-btn px-2.5 py-1.5 rounded text-xs border border-stone-300 bg-white text-stone-700";
+        });
+      }
       loadChinaShortDramaIntel();
     });
   });
