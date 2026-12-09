@@ -88,10 +88,11 @@ def run_all_tests() -> None:
                 ("/api/review/generate", {"topic": "digital publishing"}),
                 ("/api/papers/analyze", {"item_key": "k1", "title": "Test"}),
                 ("/api/translate/text", {"text": "Open access"}),
+                ("/api/intelligence/1/article/translate", {"start_idx": 0, "batch_size": 4}),
             ]:
                 r = client.post(url, json=body)
                 assert r.status_code == 401, f"Guest should get 401 on {url}, got {r.status_code}"
-            print("[PASS] All 4 AI/translation endpoints require authentication (401 for guests)")
+            print("[PASS] All 5 AI/translation endpoints require authentication (401 for guests)")
 
             # 4. 6-digit email verification code burns after 5 wrong guesses
             now_ts = int(time.time())
@@ -252,6 +253,10 @@ def run_all_tests() -> None:
             t_art, p_art = extract_clean_article(sample_html)
             assert t_art == "测试报道" and len(p_art) == 2 and "ICP备" not in " ".join(p_art)
             assert client.get("/api/intelligence/999999/article").status_code == 404
+            assert client.post("/api/intelligence/999999/article/translate", json={"start_idx": 0}, cookies=admin_cookie).status_code == 404
+            from app.services.article_reader import _is_mostly_english
+            assert _is_mostly_english("The Questions That Defined Scholarly Communication", ["This reflects an important shift in open access."])
+            assert not _is_mostly_english("中国出版传媒商报讯 多家出版社布局微短剧", ["传统国有大社正通过联合出品破冰精品微短剧。"])
             print("[PASS] Media sources directory (中国出版传媒商报 + 17 media), source_q filter, CJK classifier & article reader verified")
 
             # 9. Foreground vs Admin HTML separation check
@@ -259,6 +264,7 @@ def run_all_tests() -> None:
             for forbidden in ["btn-quick-fetch", "btn-open-seg-modal", "btn-open-fin-modal", "pdf-upload-form", "rss-add-form", "modal-intel", "modal-seg", "modal-fin", "adm-form-sd"]:
                 assert forbidden not in fg_html, f"Admin control {forbidden} leaked into foreground index.html!"
             assert "pub-sub-china_drama" in fg_html and 'data-pub-sub="china_drama"' in fg_html
+            assert "reader-tr-bar" in fg_html and "btn-reader-translate" in fg_html
             adm_html = client.get("/admin").text
             for required in ["adm-form-intel", "adm-form-sd", "adm-pdf-form", "adm-form-fin", "adm-form-seg", "adm-rss-add-form", "btn-run-backup"]:
                 assert required in adm_html, f"Admin control {required} missing from admin.html!"

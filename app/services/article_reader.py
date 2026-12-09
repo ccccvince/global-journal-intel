@@ -294,6 +294,26 @@ def extract_clean_article(html_text: str) -> Tuple[str, List[str]]:
     return parser.page_title.strip(), paras[:60]
 
 
+def _is_mostly_english(title: str, paragraphs: List[str], summary: str = "") -> bool:
+    sample = " ".join([title or "", summary or "", *paragraphs[:4]])
+    non_space = re.sub(r"\s+", "", sample)
+    if not non_space:
+        return False
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", non_space))
+    latin = len(re.findall(r"[A-Za-z]", non_space))
+    return latin >= 20 and (cjk / max(1, len(non_space))) < 0.15
+
+
+def _load_zh_map(raw_json: str) -> Dict[str, str]:
+    try:
+        data = json.loads(raw_json or "{}")
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items() if v}
+    except Exception:
+        pass
+    return {}
+
+
 async def fetch_and_cache_intel_article(intel_id: int, force: bool = False) -> Dict[str, Any]:
     """Resolve direct URL and extract/cache clean full-text paragraphs for an intelligence item."""
     with get_db() as conn:
@@ -318,9 +338,12 @@ async def fetch_and_cache_intel_article(intel_id: int, force: bool = False) -> D
                     paras = json.loads(c.get("paragraphs_json") or "[]")
                 except Exception:
                     paras = []
+                zh_map = _load_zh_map(c.get("paragraphs_zh_json") or "{}")
+                is_en = _is_mostly_english(item["title"], paras, item.get("summary") or "")
                 return {
                     "intel_id": intel_id,
                     "title": item["title"],
+                    "title_zh": c.get("title_zh") or "",
                     "publisher_name": item["publisher_name_zh"] or item["publisher_name"],
                     "event_date": item["event_date"],
                     "source_title": item["source_title"] or item["source_type"],
@@ -328,6 +351,10 @@ async def fetch_and_cache_intel_article(intel_id: int, force: bool = False) -> D
                     "summary": item["summary"],
                     "evidence_quote": item["evidence_quote"],
                     "paragraphs": paras,
+                    "paragraphs_zh": zh_map,
+                    "translated_count": sum(1 for i in range(len(paras)) if str(i) in zh_map),
+                    "translate_engine": c.get("translate_engine") or "",
+                    "is_english": is_en,
                     "word_count": c.get("word_count") or 0,
                     "fetch_status": c.get("fetch_status") or "ok",
                     "fetched_at": c.get("fetched_at") or "",
@@ -370,12 +397,15 @@ async def fetch_and_cache_intel_article(intel_id: int, force: bool = False) -> D
     with get_db() as conn:
         conn.execute(
             """
-            INSERT INTO article_cache (intel_id, resolved_url, title, paragraphs_json, word_count, fetch_status, fetched_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO article_cache (intel_id, resolved_url, title, title_zh, paragraphs_json, paragraphs_zh_json, translate_engine, word_count, fetch_status, fetched_at)
+            VALUES (?, ?, ?, '', ?, '{}', '', ?, ?, ?)
             ON CONFLICT(intel_id) DO UPDATE SET
                 resolved_url = excluded.resolved_url,
                 title = excluded.title,
+                title_zh = '',
                 paragraphs_json = excluded.paragraphs_json,
+                paragraphs_zh_json = '{}',
+                translate_engine = '',
                 word_count = excluded.word_count,
                 fetch_status = excluded.fetch_status,
                 fetched_at = excluded.fetched_at
@@ -383,9 +413,11 @@ async def fetch_and_cache_intel_article(intel_id: int, force: bool = False) -> D
             (intel_id, resolved_url, item["title"], json.dumps(paragraphs, ensure_ascii=False), word_count, fetch_status, now_str),
         )
 
+    is_en = _is_mostly_english(item["title"], paragraphs, item.get("summary") or "")
     return {
         "intel_id": intel_id,
         "title": item["title"],
+        "title_zh": "",
         "publisher_name": item["publisher_name_zh"] or item["publisher_name"],
         "event_date": item["event_date"],
         "source_title": item["source_title"] or item["source_type"],
@@ -393,10 +425,137 @@ async def fetch_and_cache_intel_article(intel_id: int, force: bool = False) -> D
         "summary": item["summary"],
         "evidence_quote": item["evidence_quote"],
         "paragraphs": paragraphs,
+        "paragraphs_zh": {},
+        "translated_count": 0,
+        "translate_engine": "",
+        "is_english": is_en,
         "word_count": word_count,
         "fetch_status": fetch_status,
         "fetched_at": now_str,
         "cached": False,
+    }
+
+
+async def translate_cached_article_batch(
+    intel_id: int,
+    start_idx: int = 0,
+    batch_size: int = 6,
+    force: bool = False,
+    translate_mode: str = "site",
+    custom_base_url: str = "",
+    custom_model: str = "",
+    custom_api_key: str = "",
+    custom_deepl_key: str = "",
+    custom_deepl_endpoint: str = "",
+) -> Dict[str, Any]:
+    """Progressively translate an English article's title + paragraph slice and cache shared-engine results."""
+    from .paper_analyzer import translate_simple_text
+
+    article = await fetch_and_cache_intel_article(intel_id, force=False)
+    if article.get("error") == "not_found":
+        return {"error": "not_found"}
+
+    paras: List[str] = article.get("paragraphs") or []
+    total = len(paras)
+    start = max(0, int(start_idx))
+    size = max(1, min(10, int(batch_size)))
+    end = min(total, start + size)
+    allow_shared_cache = translate_mode in ("site", "builtin")
+
+    zh_map: Dict[str, str] = dict(article.get("paragraphs_zh") or {}) if (allow_shared_cache and not force) else {}
+    title_zh = (article.get("title_zh") or "") if (allow_shared_cache and not force) else ""
+    engine_label = article.get("translate_engine") or ""
+
+    async def _tr_one(text: str, ctx: str) -> Tuple[str, str]:
+        res = await translate_simple_text(
+            text=text,
+            context=ctx,
+            translate_mode=translate_mode,
+            custom_base_url=custom_base_url,
+            custom_model=custom_model,
+            custom_api_key=custom_api_key,
+            custom_deepl_key=custom_deepl_key,
+            custom_deepl_endpoint=custom_deepl_endpoint,
+        )
+        return (res.get("translated") or text).strip(), (res.get("engine_label") or "")
+
+    sem = asyncio.Semaphore(4)
+    batch_out: Dict[str, str] = {}
+    summary_zh = ""
+
+    async def _run_job(key: str, text: str, ctx: str) -> None:
+        nonlocal title_zh, summary_zh, engine_label
+        async with sem:
+            translated, lbl = await _tr_one(text, ctx)
+            if lbl:
+                engine_label = lbl
+            if key == "__title__":
+                title_zh = translated
+            elif key == "__summary__":
+                summary_zh = translated
+            else:
+                batch_out[key] = translated
+                zh_map[key] = translated
+
+    jobs = []
+    if start == 0 and (not title_zh) and article.get("title"):
+        if not re.search(r"[\u4e00-\u9fff]{4,}", article["title"]):
+            jobs.append(_run_job("__title__", article["title"], "国际出版业与学术传播报道标题"))
+        else:
+            title_zh = article["title"]
+
+    if total == 0 and start == 0 and article.get("summary"):
+        jobs.append(_run_job("__summary__", article["summary"], "国际出版业报道摘要"))
+
+    for idx in range(start, end):
+        k = str(idx)
+        if k in zh_map and not force:
+            batch_out[k] = zh_map[k]
+            continue
+        txt = (paras[idx] or "").strip()
+        if not txt:
+            continue
+        cjk_ratio = len(re.findall(r"[\u4e00-\u9fff]", txt)) / max(1, len(txt))
+        if cjk_ratio > 0.35:
+            batch_out[k] = txt
+            zh_map[k] = txt
+        else:
+            jobs.append(_run_job(k, txt, "国际出版业与学术传播正文段落"))
+
+    if jobs:
+        await asyncio.gather(*jobs)
+
+    if allow_shared_cache and (title_zh or zh_map):
+        with get_db() as conn:
+            # Merge with latest DB zh_map to stay safe across concurrent batch calls
+            row = conn.execute("SELECT title_zh, paragraphs_zh_json FROM article_cache WHERE intel_id = ?", (intel_id,)).fetchone()
+            merged = _load_zh_map(row["paragraphs_zh_json"]) if (row and not force) else {}
+            merged.update(zh_map)
+            final_title_zh = title_zh or (row["title_zh"] if row else "")
+            conn.execute(
+                """
+                UPDATE article_cache
+                SET title_zh = ?, paragraphs_zh_json = ?, translate_engine = ?
+                WHERE intel_id = ?
+                """,
+                (final_title_zh, json.dumps(merged, ensure_ascii=False), engine_label, intel_id),
+            )
+            zh_map = merged
+            title_zh = final_title_zh
+
+    translated_count = sum(1 for i in range(total) if str(i) in zh_map)
+    return {
+        "intel_id": intel_id,
+        "title_zh": title_zh,
+        "summary_zh": summary_zh,
+        "batch_translations": batch_out,
+        "start_idx": start,
+        "end_idx": end,
+        "next_idx": end if end < total else None,
+        "done": end >= total,
+        "translated_count": translated_count,
+        "total_count": total,
+        "engine_label": engine_label or "本站翻译",
     }
 
 

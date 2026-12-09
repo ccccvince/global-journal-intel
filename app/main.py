@@ -58,7 +58,11 @@ from .services.paper_analyzer import (
 from .services.pdf_processor import extract_pdf_pages
 from .services.review_generator import generate_literature_review
 from .services.rss_fetcher import run_rss_fetch
-from .services.article_reader import fetch_and_cache_intel_article, repair_existing_google_news_urls
+from .services.article_reader import (
+    fetch_and_cache_intel_article,
+    repair_existing_google_news_urls,
+    translate_cached_article_batch,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 APP_STARTED_AT = time.time()
@@ -1719,12 +1723,51 @@ class IntelStarRequest(BaseModel):
     starred: Optional[int] = None
 
 
+class ArticleTranslateRequest(BaseModel):
+    start_idx: int = 0
+    batch_size: int = 6
+    force: bool = False
+    translate_mode: str = "site"
+    custom_base_url: str = ""
+    custom_model: str = ""
+    custom_api_key: str = ""
+    custom_deepl_key: str = ""
+    custom_deepl_endpoint: str = ""
+
+
 @app.get("/api/intelligence/{item_id}/article")
 async def get_intelligence_article(item_id: int, force: bool = False):
     """Fetch and return clean full-text reader content + decoded direct URL for an intelligence item."""
     res = await fetch_and_cache_intel_article(item_id, force=force)
     if res.get("error") == "not_found":
         raise HTTPException(status_code=404, detail="情报条目不存在")
+    return res
+
+
+@app.post("/api/intelligence/{item_id}/article/translate")
+async def translate_intelligence_article(item_id: int, payload: ArticleTranslateRequest, request: Request):
+    """Progressively translate cached English full-text article paragraphs into Chinese."""
+    actor = require_user_or_admin(request)
+    if payload.translate_mode.strip() not in ("custom_llm", "custom_deepl"):
+        if payload.start_idx == 0:
+            _enforce_ai_quota(actor, request, "article_translate", user_daily=60, ip_daily=90)
+        _enforce_ai_quota(actor, request, "article_translate_batch", user_daily=450, ip_daily=650)
+    res = await translate_cached_article_batch(
+        intel_id=item_id,
+        start_idx=payload.start_idx,
+        batch_size=payload.batch_size,
+        force=payload.force,
+        translate_mode=payload.translate_mode.strip(),
+        custom_base_url=payload.custom_base_url.strip(),
+        custom_model=payload.custom_model.strip(),
+        custom_api_key=payload.custom_api_key.strip(),
+        custom_deepl_key=payload.custom_deepl_key.strip(),
+        custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
+    )
+    if res.get("error") == "not_found":
+        raise HTTPException(status_code=404, detail="情报条目不存在")
+    if payload.start_idx == 0:
+        _log_event(request, "paper_translate", f"article:{item_id}", user_id=actor["id"] if actor["role"] == "user" else None)
     return res
 
 

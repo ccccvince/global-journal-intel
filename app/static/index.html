@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_03" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_04" />
   <style>
     :root {
       --ink: #1c1917;
@@ -1279,8 +1279,23 @@
             <span id="reader-date" class="font-mono text-stone-400"></span>
           </div>
           <h3 id="reader-title" class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-1 leading-snug">正在加载原文...</h3>
+          <div id="reader-title-zh" class="hidden text-sm font-semibold text-[#1b2a4a] mt-1 leading-snug"></div>
         </div>
         <button type="button" id="btn-close-reader" class="text-stone-400 hover:text-[#1c1917] text-2xl leading-none px-1 shrink-0" aria-label="关闭阅读器">&times;</button>
+      </div>
+
+      <!-- English Full-Text Translation Control Bar (auto-shown for English articles) -->
+      <div id="reader-tr-bar" class="hidden px-4 sm:px-6 py-2 bg-[#f4f7fb] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <div class="flex items-center gap-1" id="reader-mode-tabs">
+          <button type="button" data-reader-mode="orig" class="reader-mode-btn sub-tab-active px-2.5 py-1 rounded border text-[11px]">原文</button>
+          <button type="button" data-reader-mode="bilingual" class="reader-mode-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#1b2a4a] text-[11px]">双语对照</button>
+          <button type="button" data-reader-mode="zh" class="reader-mode-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#1b2a4a] text-[11px]">纯中文</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="reader-tr-status" class="text-[11px] text-slate-600"></span>
+          <button type="button" id="btn-reader-translate" class="px-3 py-1 rounded bg-[#1b2a4a] hover:bg-[#bf462b] text-white font-medium text-[11px] transition">翻译全文</button>
+          <button type="button" onclick="openTranslateModal()" class="text-[11px] text-slate-500 hover:text-[#1c1917] underline">切换引擎</button>
+        </div>
       </div>
 
       <div id="reader-body" class="flex-1 overflow-y-auto px-4 sm:px-7 py-5 space-y-4 text-sm sm:text-[15px] text-stone-800 leading-[1.85]">
@@ -1300,6 +1315,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261209_03"></script>
+  <script src="/static/app.js?v=20261209_04"></script>
 </body>
 </html>

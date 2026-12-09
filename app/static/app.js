@@ -3110,22 +3110,284 @@ async function triggerFetch() {
   }
 }
 
-// ---------- In-App Full-Text Article Reader Modal ----------
+// ---------- In-App Full-Text Article Reader Modal (with Progressive English -> Chinese Translation) ----------
 let currentReaderIntelId = null;
-let currentReaderPlainText = "";
+let currentReaderArticle = null;
+let currentReaderMode = "orig"; // orig | bilingual | zh
+let readerTranslateRunning = false;
+let readerTranslateRunId = 0;
 
 function closeArticleReader() {
+  readerTranslateRunId += 1;
+  readerTranslateRunning = false;
   document.getElementById("modal-article-reader")?.classList.add("hidden");
   document.body.style.overflow = "";
 }
 
+function getReaderPlainTextForCopy() {
+  const art = currentReaderArticle;
+  if (!art) return "";
+  const url = (art.resolved_url || "").trim();
+  const paras = Array.isArray(art.paragraphs) ? art.paragraphs : [];
+  const zhMap = art.paragraphs_zh || {};
+  const titleLine =
+    currentReaderMode === "zh" && art.title_zh
+      ? art.title_zh
+      : currentReaderMode === "bilingual" && art.title_zh
+        ? `${art.title}\n${art.title_zh}`
+        : art.title;
+  const header = `${titleLine}\n来源：${art.source_title} (${art.event_date})${url ? `\n链接：${url}` : ""}\n\n`;
+  if (!paras.length) {
+    const sum = currentReaderMode !== "orig" && art.summary_zh ? `${art.summary_zh}` : `${art.summary || ""}`;
+    return header + sum + (art.evidence_quote ? `\n\n${art.evidence_quote}` : "");
+  }
+  const lines = paras.map((p, i) => {
+    const zh = zhMap[String(i)] || "";
+    if (currentReaderMode === "zh") return zh || p;
+    if (currentReaderMode === "bilingual") return zh ? `${p}\n${zh}` : p;
+    return p;
+  });
+  return header + lines.join("\n\n");
+}
+
+function syncReaderModeButtons() {
+  document.querySelectorAll(".reader-mode-btn").forEach((b) => {
+    const active = b.dataset.readerMode === currentReaderMode;
+    b.className = active
+      ? "reader-mode-btn sub-tab-active px-2.5 py-1 rounded border text-[11px]"
+      : "reader-mode-btn px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-700 hover:border-[#1b2a4a] text-[11px]";
+  });
+}
+
+function syncReaderTranslateStatus() {
+  const art = currentReaderArticle;
+  const bar = document.getElementById("reader-tr-bar");
+  const statusEl = document.getElementById("reader-tr-status");
+  const btn = document.getElementById("btn-reader-translate");
+  if (!art || !bar || !statusEl || !btn) return;
+
+  if (!art.is_english) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.remove("hidden");
+  syncReaderModeButtons();
+
+  const total = (art.paragraphs || []).length;
+  const zhMap = art.paragraphs_zh || {};
+  const doneCnt = total ? art.paragraphs.filter((_, i) => !!zhMap[String(i)]).length : (art.summary_zh ? 1 : 0);
+  const eng = art.translate_engine ? `${art.translate_engine} · ` : "";
+
+  if (readerTranslateRunning) {
+    btn.textContent = "停止翻译";
+    btn.className = "px-3 py-1 rounded bg-[#9c351e] hover:bg-[#7c2815] text-white font-medium text-[11px] transition";
+    statusEl.textContent = total ? `正在逐段翻译 ${doneCnt}/${total} 段...` : "正在翻译摘要...";
+  } else if ((total > 0 && doneCnt >= total) || (total === 0 && art.summary_zh)) {
+    btn.textContent = "重新翻译";
+    btn.className = "px-3 py-1 rounded border border-slate-300 bg-white hover:border-[#1b2a4a] text-slate-700 font-medium text-[11px] transition";
+    statusEl.textContent = total ? `${eng}已译完 ${doneCnt}/${total} 段（已缓存）` : `${eng}摘要已翻译`;
+  } else if (doneCnt > 0) {
+    btn.textContent = "继续翻译";
+    btn.className = "px-3 py-1 rounded bg-[#1b2a4a] hover:bg-[#bf462b] text-white font-medium text-[11px] transition";
+    statusEl.textContent = `${eng}已译 ${doneCnt}/${total} 段`;
+  } else {
+    btn.textContent = "翻译全文";
+    btn.className = "px-3 py-1 rounded bg-[#1b2a4a] hover:bg-[#bf462b] text-white font-medium text-[11px] transition";
+    statusEl.textContent = total ? `英文原文共 ${total} 段 · ${getCurrentTranslateShortLabel()}` : `英文摘要 · ${getCurrentTranslateShortLabel()}`;
+  }
+}
+
+function renderReaderContent() {
+  const art = currentReaderArticle;
+  const bodyEl = document.getElementById("reader-body");
+  const titleEl = document.getElementById("reader-title");
+  const titleZhEl = document.getElementById("reader-title-zh");
+  const noteEl = document.getElementById("reader-meta-note");
+  if (!art || !bodyEl) return;
+
+  if (currentReaderMode === "zh" && art.title_zh) {
+    if (titleEl) titleEl.textContent = art.title_zh;
+    if (titleZhEl) {
+      titleZhEl.textContent = art.title || "";
+      titleZhEl.className = "text-xs text-stone-500 mt-0.5 leading-snug";
+    }
+  } else {
+    if (titleEl) titleEl.textContent = art.title || "";
+    if (titleZhEl) {
+      if (currentReaderMode === "bilingual" && art.title_zh) {
+        titleZhEl.textContent = art.title_zh;
+        titleZhEl.className = "text-sm font-semibold text-[#1b2a4a] mt-1 leading-snug";
+      } else {
+        titleZhEl.className = "hidden";
+      }
+    }
+  }
+
+  const paras = Array.isArray(art.paragraphs) ? art.paragraphs : [];
+  const zhMap = art.paragraphs_zh || {};
+  const blocks = [];
+
+  if (paras.length >= 2 || (art.word_count || 0) >= 120) {
+    if (noteEl) {
+      noteEl.textContent = `已提取正文约 ${art.word_count || 0} 字${art.cached ? "（缓存秒开）" : ""}`;
+    }
+    paras.forEach((p, idx) => {
+      const zh = zhMap[String(idx)] || "";
+      const isShortHeading = p.length <= 58 && !/[。！？.!?]$/.test(p);
+      if (currentReaderMode === "orig") {
+        blocks.push(
+          isShortHeading
+            ? `<h4 class="font-editorial font-bold text-[#1c1917] text-base pt-2">${esc(p)}</h4>`
+            : `<p class="text-stone-800">${esc(p)}</p>`
+        );
+      } else if (currentReaderMode === "zh") {
+        if (zh) {
+          blocks.push(
+            isShortHeading
+              ? `<h4 class="font-editorial font-bold text-[#1c1917] text-base pt-2">${esc(zh)}</h4>`
+              : `<p class="text-stone-800">${esc(zh)}</p>`
+          );
+        } else {
+          blocks.push(
+            `<p class="text-stone-400 text-xs sm:text-sm italic border-l-2 border-stone-200 pl-3">${esc(p)}${readerTranslateRunning ? ' <span class="not-italic text-[10px] text-[#1b2a4a] ml-1">[待译]</span>' : ""}</p>`
+          );
+        }
+      } else {
+        // bilingual
+        const enHtml = isShortHeading
+          ? `<h4 class="font-editorial font-bold text-[#1c1917] text-base pt-2">${esc(p)}</h4>`
+          : `<p class="text-stone-700">${esc(p)}</p>`;
+        const zhHtml = zh
+          ? `<p class="${isShortHeading ? "font-semibold text-[#1b2a4a] text-sm" : "text-[#1b2a4a] text-sm sm:text-[15px]"} mt-1.5 pl-3 border-l-2 border-[#1b2a4a]/40 bg-[#f4f7fb]/80 py-1.5 pr-2.5 rounded-r">${esc(zh)}</p>`
+          : (readerTranslateRunning ? `<div class="mt-1 text-[11px] text-slate-400 pl-3">等待翻译该段...</div>` : "");
+        blocks.push(`<div class="space-y-0.5">${enHtml}${zhHtml}</div>`);
+      }
+    });
+  } else {
+    if (noteEl) {
+      noteEl.textContent = "原站点有防爬/付费墙或动态渲染限制，已展示核心摘要与直达原网页入口";
+    }
+    blocks.push(`
+      <div class="p-3.5 rounded bg-[#faf6f2] border border-[#e6c8ba] text-xs text-stone-700 leading-relaxed">
+        <div class="font-semibold text-[#9c351e] mb-1">站内正文提取提示</div>
+        该媒体原页面存在动态渲染、登录或防抓取限制，暂无法直接抽取出完整正文段落。您可以先阅读下方情报摘要，或点击右下角按钮直接跳转至媒体原网页阅读。
+      </div>
+    `);
+    if (art.summary) {
+      if (currentReaderMode === "zh" && art.summary_zh) {
+        blocks.push(`<p class="text-stone-800">${esc(art.summary_zh)}</p>`);
+      } else if (currentReaderMode === "bilingual" && art.summary_zh) {
+        blocks.push(`<p class="text-stone-700">${esc(art.summary)}</p><p class="text-[#1b2a4a] pl-3 border-l-2 border-[#1b2a4a]/40 bg-[#f4f7fb]/80 py-2 pr-3 rounded-r">${esc(art.summary_zh)}</p>`);
+      } else {
+        blocks.push(`<p class="text-stone-800">${esc(art.summary)}</p>`);
+      }
+    }
+    if (art.evidence_quote && art.evidence_quote !== art.summary) {
+      blocks.push(
+        `<blockquote class="p-3.5 rounded bg-[#f8f7f4] border-l-2 border-[#bf462b] text-xs sm:text-sm text-stone-700">${esc(art.evidence_quote)}</blockquote>`
+      );
+    }
+    if (paras.length === 1) {
+      const z0 = zhMap["0"] || "";
+      if (currentReaderMode === "zh" && z0) blocks.push(`<p class="text-stone-800">${esc(z0)}</p>`);
+      else if (currentReaderMode === "bilingual" && z0) blocks.push(`<p class="text-stone-700">${esc(paras[0])}</p><p class="text-[#1b2a4a] pl-3 border-l-2 border-[#1b2a4a]/40 bg-[#f4f7fb]/80 py-1.5 pr-2.5 rounded-r">${esc(z0)}</p>`);
+      else blocks.push(`<p class="text-stone-700">${esc(paras[0])}</p>`);
+    }
+  }
+
+  bodyEl.innerHTML = blocks.join("");
+  syncReaderTranslateStatus();
+}
+
+async function startReaderTranslation(force = false) {
+  const art = currentReaderArticle;
+  if (!art || !currentReaderIntelId) return;
+  if (readerTranslateRunning) {
+    readerTranslateRunId += 1;
+    readerTranslateRunning = false;
+    syncReaderTranslateStatus();
+    renderReaderContent();
+    return;
+  }
+  if (!requireLoginForAi("使用英文全文翻译")) return;
+
+  if (currentReaderMode === "orig") currentReaderMode = "bilingual";
+  if (force) {
+    art.title_zh = "";
+    art.summary_zh = "";
+    art.paragraphs_zh = {};
+  }
+
+  const runId = ++readerTranslateRunId;
+  readerTranslateRunning = true;
+  renderReaderContent();
+
+  const total = (art.paragraphs || []).length;
+  const batchSize = 6;
+  const payloadBase = getTranslatePayload();
+
+  try {
+    let startIdx = 0;
+    while (runId === readerTranslateRunId) {
+      // Skip already-translated slices when resuming
+      if (!force && total > 0) {
+        while (startIdx < total && art.paragraphs_zh && art.paragraphs_zh[String(startIdx)]) {
+          startIdx += 1;
+        }
+        if (startIdx >= total && art.title_zh) break;
+      }
+
+      const res = await api(`/api/intelligence/${art.intel_id}/article/translate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          start_idx: startIdx,
+          batch_size: batchSize,
+          force,
+          ...payloadBase,
+        }),
+      });
+      if (runId !== readerTranslateRunId) return;
+
+      if (res.title_zh) art.title_zh = res.title_zh;
+      if (res.summary_zh) art.summary_zh = res.summary_zh;
+      if (res.engine_label) art.translate_engine = res.engine_label;
+      art.paragraphs_zh = { ...(art.paragraphs_zh || {}), ...(res.batch_translations || {}) };
+      renderReaderContent();
+
+      if (res.done || res.next_idx === null || res.next_idx === undefined || total === 0) {
+        break;
+      }
+      startIdx = res.next_idx;
+    }
+    if (runId === readerTranslateRunId) {
+      showToast("英文全文翻译完成");
+    }
+  } catch (err) {
+    if (runId === readerTranslateRunId) {
+      showToast(`翻译中断：${err.message}`, true);
+    }
+  } finally {
+    if (runId === readerTranslateRunId) {
+      readerTranslateRunning = false;
+      renderReaderContent();
+    }
+  }
+}
+
 window.openArticleReader = async (intelId, force = false) => {
+  readerTranslateRunId += 1;
+  readerTranslateRunning = false;
   currentReaderIntelId = intelId;
-  currentReaderPlainText = "";
+  currentReaderArticle = null;
+  currentReaderMode = "orig";
+
   const modal = document.getElementById("modal-article-reader");
   const bodyEl = document.getElementById("reader-body");
   const origBtn = document.getElementById("btn-reader-open-orig");
   const noteEl = document.getElementById("reader-meta-note");
+  const trBar = document.getElementById("reader-tr-bar");
+  const titleZhEl = document.getElementById("reader-title-zh");
   if (!modal || !bodyEl) return;
 
   modal.classList.remove("hidden");
@@ -3134,20 +3396,22 @@ window.openArticleReader = async (intelId, force = false) => {
   document.getElementById("reader-source").textContent = "加载中...";
   document.getElementById("reader-date").textContent = "";
   document.getElementById("reader-title").textContent = "正在解析直链并提取站内全文...";
+  if (titleZhEl) titleZhEl.className = "hidden";
+  if (trBar) trBar.classList.add("hidden");
   bodyEl.innerHTML = `<div class="py-12 text-center text-stone-400 text-sm">正在由服务器抓取洁净正文（已抓取条目将自动缓存秒开）...</div>`;
   if (origBtn) origBtn.classList.add("hidden");
   if (noteEl) noteEl.textContent = "";
 
   try {
     const res = await api(`/api/intelligence/${intelId}/article${force ? "?force=true" : ""}`);
+    currentReaderArticle = res;
     document.getElementById("reader-pub").textContent = res.publisher_name || "";
     document.getElementById("reader-source").textContent = res.source_title || "";
     document.getElementById("reader-date").textContent = res.event_date || "";
-    document.getElementById("reader-title").textContent = res.title || "";
 
     const url = (res.resolved_url || "").trim();
-    let hostLabel = "";
     if (url && !url.includes("news.google.com")) {
+      let hostLabel = "";
       try {
         hostLabel = new URL(url).hostname.replace(/^www\./, "");
       } catch {}
@@ -3158,47 +3422,11 @@ window.openArticleReader = async (intelId, force = false) => {
       }
     }
 
-    const paras = Array.isArray(res.paragraphs) ? res.paragraphs : [];
-    const blocks = [];
-
-    if (paras.length >= 2 || (res.word_count || 0) >= 120) {
-      currentReaderPlainText = `${res.title}\n来源：${res.source_title} (${res.event_date})\n${url ? `链接：${url}\n` : ""}\n${paras.join("\n\n")}`;
-      if (noteEl) {
-        noteEl.textContent = `已提取正文约 ${res.word_count || 0} 字${res.cached ? "（缓存秒开）" : ""}`;
-      }
-      blocks.push(
-        ...paras.map((p) => {
-          const isShortHeading = p.length <= 42 && !/[。！？.!?]$/.test(p);
-          return isShortHeading
-            ? `<h4 class="font-editorial font-bold text-[#1c1917] text-base pt-2">${esc(p)}</h4>`
-            : `<p class="text-stone-800">${esc(p)}</p>`;
-        })
-      );
-    } else {
-      currentReaderPlainText = `${res.title}\n${res.summary || ""}\n${res.evidence_quote || ""}`;
-      if (noteEl) {
-        noteEl.textContent = "原站点有防爬/付费墙或动态渲染限制，已展示核心摘要与直达原网页入口";
-      }
-      blocks.push(`
-        <div class="p-3.5 rounded bg-[#faf6f2] border border-[#e6c8ba] text-xs text-stone-700 leading-relaxed">
-          <div class="font-semibold text-[#9c351e] mb-1">站内正文提取提示</div>
-          该媒体原页面存在动态渲染、登录或防抓取限制，暂无法直接抽取出完整正文段落。您可以先阅读下方情报摘要，或点击右下角按钮直接跳转至媒体原网页阅读。
-        </div>
-      `);
-      if (res.summary) {
-        blocks.push(`<p class="text-stone-800">${esc(res.summary)}</p>`);
-      }
-      if (res.evidence_quote && res.evidence_quote !== res.summary) {
-        blocks.push(
-          `<blockquote class="p-3.5 rounded bg-[#f8f7f4] border-l-2 border-[#bf462b] text-xs sm:text-sm text-stone-700">${esc(res.evidence_quote)}</blockquote>`
-        );
-      }
-      if (paras.length === 1) {
-        blocks.push(`<p class="text-stone-700">${esc(paras[0])}</p>`);
-      }
+    // If cached translations already exist for an English article, default straight to bilingual reading!
+    if (res.is_english && (res.translated_count || 0) > 0) {
+      currentReaderMode = "bilingual";
     }
-
-    bodyEl.innerHTML = blocks.join("");
+    renderReaderContent();
   } catch (err) {
     bodyEl.innerHTML = `<div class="p-4 rounded bg-red-50 border border-red-200 text-red-800 text-sm">原文加载失败：${esc(err.message)}</div>`;
   }
@@ -3820,13 +4048,39 @@ function bindEvents() {
     if (currentReaderIntelId) window.openArticleReader(currentReaderIntelId, true);
   });
   document.getElementById("btn-reader-copy")?.addEventListener("click", async () => {
-    if (!currentReaderPlainText) return showToast("暂无可复制的正文", true);
+    const txt = getReaderPlainTextForCopy();
+    if (!txt) return showToast("暂无可复制的正文", true);
     try {
-      await navigator.clipboard.writeText(currentReaderPlainText);
+      await navigator.clipboard.writeText(txt);
       showToast("已复制正文到剪贴板");
     } catch {
       showToast("复制失败，请手动选中文本复制", true);
     }
+  });
+  document.getElementById("btn-reader-translate")?.addEventListener("click", () => {
+    const art = currentReaderArticle;
+    if (!art) return;
+    const total = (art.paragraphs || []).length;
+    const zhMap = art.paragraphs_zh || {};
+    const doneCnt = total ? art.paragraphs.filter((_, i) => !!zhMap[String(i)]).length : (art.summary_zh ? 1 : 0);
+    const isCompleted = (total > 0 && doneCnt >= total) || (total === 0 && !!art.summary_zh);
+    startReaderTranslation(!readerTranslateRunning && isCompleted);
+  });
+  document.querySelectorAll(".reader-mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetMode = btn.dataset.readerMode || "orig";
+      currentReaderMode = targetMode;
+      renderReaderContent();
+      const art = currentReaderArticle;
+      if (art && art.is_english && targetMode !== "orig" && !readerTranslateRunning) {
+        const total = (art.paragraphs || []).length;
+        const zhMap = art.paragraphs_zh || {};
+        const doneCnt = total ? art.paragraphs.filter((_, i) => !!zhMap[String(i)]).length : (art.summary_zh ? 1 : 0);
+        if (doneCnt === 0) {
+          startReaderTranslation(false);
+        }
+      }
+    });
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !document.getElementById("modal-article-reader")?.classList.contains("hidden")) {

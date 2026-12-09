@@ -292,7 +292,10 @@ def init_db() -> None:
                 intel_id INTEGER PRIMARY KEY,
                 resolved_url TEXT DEFAULT '',
                 title TEXT DEFAULT '',
+                title_zh TEXT DEFAULT '',
                 paragraphs_json TEXT DEFAULT '[]',
+                paragraphs_zh_json TEXT DEFAULT '{}',
+                translate_engine TEXT DEFAULT '',
                 word_count INTEGER DEFAULT 0,
                 fetch_status TEXT DEFAULT 'ok',
                 fetched_at TEXT NOT NULL,
@@ -357,6 +360,16 @@ def init_db() -> None:
         ec_cols = [r[1] for r in conn.execute("PRAGMA table_info(email_codes)").fetchall()]
         if "attempts" not in ec_cols:
             conn.execute("ALTER TABLE email_codes ADD COLUMN attempts INTEGER DEFAULT 0")
+
+        # Article cache bilingual translation columns migration
+        ac_cols = [r[1] for r in conn.execute("PRAGMA table_info(article_cache)").fetchall()]
+        for col_name, col_def in [
+            ("title_zh", "TEXT DEFAULT ''"),
+            ("paragraphs_zh_json", "TEXT DEFAULT '{}'"),
+            ("translate_engine", "TEXT DEFAULT ''"),
+        ]:
+            if col_name not in ac_cols:
+                conn.execute(f"ALTER TABLE article_cache ADD COLUMN {col_name} {col_def}")
 
         # One-time migration of legacy global intelligence_items.starred=1 to owner account
         starred_migrated = conn.execute(
