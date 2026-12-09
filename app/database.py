@@ -288,6 +288,17 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_user_starred_intel_user ON user_starred_intel(user_id);
 
+            CREATE TABLE IF NOT EXISTS article_cache (
+                intel_id INTEGER PRIMARY KEY,
+                resolved_url TEXT DEFAULT '',
+                title TEXT DEFAULT '',
+                paragraphs_json TEXT DEFAULT '[]',
+                word_count INTEGER DEFAULT 0,
+                fetch_status TEXT DEFAULT 'ok',
+                fetched_at TEXT NOT NULL,
+                FOREIGN KEY (intel_id) REFERENCES intelligence_items(id) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS user_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 event_type TEXT NOT NULL,

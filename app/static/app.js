@@ -2393,6 +2393,8 @@ async function loadIntelligence() {
               <span class="text-stone-400 font-mono">${esc(it.event_date)}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="openArticleReader(${it.id})" class="px-2.5 py-1 rounded border border-[#bf462b] bg-[#faf6f2] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-medium transition">阅读全文</button>
+              ${it.source_url && !it.source_url.includes("news.google.com") ? `<a href="${esc(it.source_url)}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1c1917]">原网页 ↗</a>` : ""}
               ${isEnglish ? `<button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>` : ""}
               <button type="button" data-starred="${it.starred ? 1 : 0}" onclick="toggleStar(${it.id}, this)" class="btn-save-star ${it.starred ? "is-saved" : ""} px-2 py-1 rounded border border-stone-300 text-stone-600 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${it.starred ? "已标星" : "标星"}</span></button>
               <span class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-200 bg-stone-50 text-stone-500"}">${it.verified ? "已核验" : "待核验"}</span>
@@ -2400,7 +2402,7 @@ async function loadIntelligence() {
           </div>
 
           <h3 class="font-editorial text-base font-bold text-[#1c1917] mt-2 leading-snug">
-            ${it.source_url ? `<a href="${esc(it.source_url)}" target="_blank" rel="noopener" class="hover:text-[#bf462b] hover:underline">${esc(it.title)}</a>` : esc(it.title)}
+            <button type="button" onclick="openArticleReader(${it.id})" class="text-left hover:text-[#bf462b] hover:underline transition">${esc(it.title)}</button>
           </h3>
           <p class="text-sm text-stone-600 mt-1.5 leading-relaxed">${esc(it.summary)}</p>
           <div id="intel-zh-${it.id}" class="hidden mt-2.5 p-3 rounded bg-[#f4f7fb] border border-slate-200 text-xs"></div>
@@ -2718,6 +2720,8 @@ async function loadChinaShortDramaIntel() {
               <span class="text-stone-400 font-mono">${esc(it.event_date)}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="openArticleReader(${it.id})" class="px-2.5 py-1 rounded border border-[#bf462b] bg-[#faf6f2] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-medium transition">阅读全文</button>
+              ${it.source_url && !it.source_url.includes("news.google.com") ? `<a href="${esc(it.source_url)}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1c1917]">原网页 ↗</a>` : ""}
               ${isEnglish ? `<button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>` : ""}
               <button type="button" data-starred="${it.starred ? 1 : 0}" onclick="toggleStar(${it.id}, this)" class="btn-save-star ${it.starred ? "is-saved" : ""} px-2 py-1 rounded border border-stone-300 text-stone-600 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${it.starred ? "已标星" : "标星"}</span></button>
               <span class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-200 bg-stone-50 text-stone-500"}">${it.verified ? "已核验" : "待核验"}</span>
@@ -2725,7 +2729,7 @@ async function loadChinaShortDramaIntel() {
           </div>
 
           <h3 class="font-editorial text-base font-bold text-[#1c1917] mt-2 leading-snug">
-            ${it.source_url ? `<a href="${esc(it.source_url)}" target="_blank" rel="noopener" class="hover:text-[#bf462b] hover:underline">${esc(it.title)}</a>` : esc(it.title)}
+            <button type="button" onclick="openArticleReader(${it.id})" class="text-left hover:text-[#bf462b] hover:underline transition">${esc(it.title)}</button>
           </h3>
           <p class="text-sm text-stone-600 mt-1.5 leading-relaxed">${esc(it.summary)}</p>
           <div id="intel-zh-${it.id}" class="hidden mt-2.5 p-3 rounded bg-[#f4f7fb] border border-slate-200 text-xs"></div>
@@ -3105,6 +3109,100 @@ async function triggerFetch() {
     showToast(`同步失败：${err.message}`, true);
   }
 }
+
+// ---------- In-App Full-Text Article Reader Modal ----------
+let currentReaderIntelId = null;
+let currentReaderPlainText = "";
+
+function closeArticleReader() {
+  document.getElementById("modal-article-reader")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+window.openArticleReader = async (intelId, force = false) => {
+  currentReaderIntelId = intelId;
+  currentReaderPlainText = "";
+  const modal = document.getElementById("modal-article-reader");
+  const bodyEl = document.getElementById("reader-body");
+  const origBtn = document.getElementById("btn-reader-open-orig");
+  const noteEl = document.getElementById("reader-meta-note");
+  if (!modal || !bodyEl) return;
+
+  modal.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  document.getElementById("reader-pub").textContent = "情报原文";
+  document.getElementById("reader-source").textContent = "加载中...";
+  document.getElementById("reader-date").textContent = "";
+  document.getElementById("reader-title").textContent = "正在解析直链并提取站内全文...";
+  bodyEl.innerHTML = `<div class="py-12 text-center text-stone-400 text-sm">正在由服务器抓取洁净正文（已抓取条目将自动缓存秒开）...</div>`;
+  if (origBtn) origBtn.classList.add("hidden");
+  if (noteEl) noteEl.textContent = "";
+
+  try {
+    const res = await api(`/api/intelligence/${intelId}/article${force ? "?force=true" : ""}`);
+    document.getElementById("reader-pub").textContent = res.publisher_name || "";
+    document.getElementById("reader-source").textContent = res.source_title || "";
+    document.getElementById("reader-date").textContent = res.event_date || "";
+    document.getElementById("reader-title").textContent = res.title || "";
+
+    const url = (res.resolved_url || "").trim();
+    let hostLabel = "";
+    if (url && !url.includes("news.google.com")) {
+      try {
+        hostLabel = new URL(url).hostname.replace(/^www\./, "");
+      } catch {}
+      if (origBtn) {
+        origBtn.href = url;
+        origBtn.textContent = hostLabel ? `打开 ${hostLabel} 原网页 ↗` : "在新标签页打开原网页 ↗";
+        origBtn.classList.remove("hidden");
+      }
+    }
+
+    const paras = Array.isArray(res.paragraphs) ? res.paragraphs : [];
+    const blocks = [];
+
+    if (paras.length >= 2 || (res.word_count || 0) >= 120) {
+      currentReaderPlainText = `${res.title}\n来源：${res.source_title} (${res.event_date})\n${url ? `链接：${url}\n` : ""}\n${paras.join("\n\n")}`;
+      if (noteEl) {
+        noteEl.textContent = `已提取正文约 ${res.word_count || 0} 字${res.cached ? "（缓存秒开）" : ""}`;
+      }
+      blocks.push(
+        ...paras.map((p) => {
+          const isShortHeading = p.length <= 42 && !/[。！？.!?]$/.test(p);
+          return isShortHeading
+            ? `<h4 class="font-editorial font-bold text-[#1c1917] text-base pt-2">${esc(p)}</h4>`
+            : `<p class="text-stone-800">${esc(p)}</p>`;
+        })
+      );
+    } else {
+      currentReaderPlainText = `${res.title}\n${res.summary || ""}\n${res.evidence_quote || ""}`;
+      if (noteEl) {
+        noteEl.textContent = "原站点有防爬/付费墙或动态渲染限制，已展示核心摘要与直达原网页入口";
+      }
+      blocks.push(`
+        <div class="p-3.5 rounded bg-[#faf6f2] border border-[#e6c8ba] text-xs text-stone-700 leading-relaxed">
+          <div class="font-semibold text-[#9c351e] mb-1">站内正文提取提示</div>
+          该媒体原页面存在动态渲染、登录或防抓取限制，暂无法直接抽取出完整正文段落。您可以先阅读下方情报摘要，或点击右下角按钮直接跳转至媒体原网页阅读。
+        </div>
+      `);
+      if (res.summary) {
+        blocks.push(`<p class="text-stone-800">${esc(res.summary)}</p>`);
+      }
+      if (res.evidence_quote && res.evidence_quote !== res.summary) {
+        blocks.push(
+          `<blockquote class="p-3.5 rounded bg-[#f8f7f4] border-l-2 border-[#bf462b] text-xs sm:text-sm text-stone-700">${esc(res.evidence_quote)}</blockquote>`
+        );
+      }
+      if (paras.length === 1) {
+        blocks.push(`<p class="text-stone-700">${esc(paras[0])}</p>`);
+      }
+    }
+
+    bodyEl.innerHTML = blocks.join("");
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="p-4 rounded bg-red-50 border border-red-200 text-red-800 text-sm">原文加载失败：${esc(err.message)}</div>`;
+  }
+};
 
 // ---------- AI Research Drawer ----------
 window.openAiDrawer = function openAiDrawer() {
@@ -3712,6 +3810,29 @@ function bindEvents() {
   document.getElementById("btn-open-ai-drawer").addEventListener("click", window.openAiDrawer);
   document.getElementById("btn-close-ai-drawer").addEventListener("click", closeAiDrawer);
   document.getElementById("ai-drawer-backdrop").addEventListener("click", closeAiDrawer);
+
+  // Full-Text Article Reader Modal events
+  document.getElementById("btn-close-reader")?.addEventListener("click", closeArticleReader);
+  document.getElementById("modal-article-reader")?.addEventListener("click", (e) => {
+    if (e.target && e.target.id === "modal-article-reader") closeArticleReader();
+  });
+  document.getElementById("btn-reader-refresh")?.addEventListener("click", () => {
+    if (currentReaderIntelId) window.openArticleReader(currentReaderIntelId, true);
+  });
+  document.getElementById("btn-reader-copy")?.addEventListener("click", async () => {
+    if (!currentReaderPlainText) return showToast("暂无可复制的正文", true);
+    try {
+      await navigator.clipboard.writeText(currentReaderPlainText);
+      showToast("已复制正文到剪贴板");
+    } catch {
+      showToast("复制失败，请手动选中文本复制", true);
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !document.getElementById("modal-article-reader")?.classList.contains("hidden")) {
+      closeArticleReader();
+    }
+  });
   document.getElementById("form-ai-ask").addEventListener("submit", (e) => {
     e.preventDefault();
     const q = document.getElementById("ai-question-input").value.trim();

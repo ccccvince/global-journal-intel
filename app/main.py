@@ -58,6 +58,7 @@ from .services.paper_analyzer import (
 from .services.pdf_processor import extract_pdf_pages
 from .services.review_generator import generate_literature_review
 from .services.rss_fetcher import run_rss_fetch
+from .services.article_reader import fetch_and_cache_intel_article, repair_existing_google_news_urls
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 APP_STARTED_AT = time.time()
@@ -327,11 +328,12 @@ async def _scheduled_rss_fetch() -> None:
 
 
 async def _warmup_unfetched_rss() -> None:
-    """After blue-green traffic cutover, fetch newly seeded RSS sources that have never been synced."""
+    """After blue-green traffic cutover, repair legacy Google News redirect URLs and sync any unfetched RSS feeds."""
     try:
         await asyncio.sleep(15)
         if not _is_active_slot():
             return
+        await repair_existing_google_news_urls(limit=150)
         with get_db() as conn:
             pending = conn.execute(
                 "SELECT COUNT(*) FROM rss_sources WHERE enabled = 1 AND (last_fetched_at IS NULL OR last_fetched_at = '')"
@@ -1715,6 +1717,15 @@ def list_public_media_sources():
 
 class IntelStarRequest(BaseModel):
     starred: Optional[int] = None
+
+
+@app.get("/api/intelligence/{item_id}/article")
+async def get_intelligence_article(item_id: int, force: bool = False):
+    """Fetch and return clean full-text reader content + decoded direct URL for an intelligence item."""
+    res = await fetch_and_cache_intel_article(item_id, force=force)
+    if res.get("error") == "not_found":
+        raise HTTPException(status_code=404, detail="情报条目不存在")
+    return res
 
 
 @app.post("/api/intelligence/{item_id}/star")

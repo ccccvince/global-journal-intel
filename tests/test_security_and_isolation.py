@@ -238,7 +238,21 @@ def run_all_tests() -> None:
             assert p2 == "china_pub_industry" and c2 == "MA_REORG", f"Got {p2}, {c2}"
             p3, c3, _ = classify_text("国内多家出版社推进人工智能大模型与数字出版融合", "", pubs_all, fallback_publisher_id="china_pub_industry")
             assert p3 == "china_pub_industry" and c3 == "AI", f"Got {p3}, {c3}"
-            print("[PASS] Media sources directory (中国出版传媒商报 + 17 media), source_q filter & CJK classifier verified")
+
+            # 8.6 Article reader endpoint + SSRF URL safety + HTML extractor
+            from app.services.article_reader import extract_clean_article, is_safe_public_url
+            assert not is_safe_public_url("http://127.0.0.1:8000/api/health")
+            assert not is_safe_public_url("http://169.254.169.254/latest/meta-data/")
+            assert not is_safe_public_url("file:///etc/passwd")
+            sample_html = """<html><head><title>测试报道</title></head><body>
+                <nav><a href="/">首页</a><a href="/a">栏目</a></nav>
+                <article><p>中国出版传媒商报讯 近日多家国有出版集团推进精品微短剧与书剧联动，取得显著成效。</p>
+                <p>业内专家指出，传统出版社应立足优质版权资源与合规优势，探索轻资产合作与AI漫剧降本路径。</p></article>
+                <footer>版权所有 ICP备12345号</footer></body></html>"""
+            t_art, p_art = extract_clean_article(sample_html)
+            assert t_art == "测试报道" and len(p_art) == 2 and "ICP备" not in " ".join(p_art)
+            assert client.get("/api/intelligence/999999/article").status_code == 404
+            print("[PASS] Media sources directory (中国出版传媒商报 + 17 media), source_q filter, CJK classifier & article reader verified")
 
             # 9. Foreground vs Admin HTML separation check
             fg_html = client.get("/").text

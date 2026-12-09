@@ -1,12 +1,14 @@
 import asyncio
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+import json
 import re
 from typing import Any, Dict, List, Tuple
 import feedparser
 import httpx
 
 from ..database import get_db
+from .article_reader import BROWSER_HEADERS, decode_google_news_url, extract_clean_article
 from .classifier import classify_text, strip_html, summarize_with_llm
 
 MEDIA_NAME_ALIASES = {
@@ -124,7 +126,7 @@ async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -
                         await asyncio.sleep(0.8)
             return src, None, f"{src['name']}: {type(last_exc).__name__}"
 
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, headers=headers) as client:
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, headers=BROWSER_HEADERS) as client:
         tasks = []
         gn_idx = 0
         for s in sources:
@@ -135,105 +137,141 @@ async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -
             tasks.append(fetch_feed(client, s, d))
         fetched = await asyncio.gather(*tasks)
 
-    llm_budget = 6  # Cap LLM translation/summarization per fetch batch to prevent timeouts
-    for src, parsed, err in fetched:
-        sources_checked += 1
-        if err or parsed is None:
-            errors.append(err or f"{src['name']}: ParseError")
-            continue
-
-        # Sort entries newest-first (Google News RSS defaults to relevance order)
-        raw_entries = list(parsed.entries or [])
-        raw_entries.sort(key=_parse_entry_date, reverse=True)
-        is_broad_news = "news.google.com/rss" in (src.get("url") or "") and "site%3Acbbr.com.cn" not in (src.get("url") or "")
-
-        inserted_rows = []
-        for entry in raw_entries:
-            if len(inserted_rows) >= max_per_source:
-                break
-            link = (entry.get("link") or "").strip()
-            clean_title, source_label = _extract_media_and_clean_title(entry, src["name"])
-            if not clean_title or re.search(r"_(最新|首页|频道)", clean_title):
-                continue
-            if is_broad_news and not PUBLISHING_RELEVANCE_RE.search(clean_title):
-                continue
-            if (link and link in existing_urls) or (clean_title in existing_titles):
+        llm_budget = 6  # Cap LLM translation/summarization per fetch batch to prevent timeouts
+        for src, parsed, err in fetched:
+            sources_checked += 1
+            if err or parsed is None:
+                errors.append(err or f"{src['name']}: ParseError")
                 continue
 
-            raw_summary = strip_html(entry.get("summary") or entry.get("description") or "")
-            # Google News RSS summary typically repeats the title + media name; detect & avoid ugly duplication
-            summary_norm = re.sub(r"\s+", "", raw_summary)
-            title_norm = re.sub(r"\s+", "", clean_title)
-            is_duplicate_summary = (
-                not raw_summary
-                or (title_norm and title_norm in summary_norm and len(summary_norm) <= len(title_norm) + 45)
-            )
+            # Sort entries newest-first (Google News RSS defaults to relevance order)
+            raw_entries = list(parsed.entries or [])
+            raw_entries.sort(key=_parse_entry_date, reverse=True)
+            is_broad_news = "news.google.com/rss" in (src.get("url") or "") and "site%3Acbbr.com.cn" not in (src.get("url") or "")
 
-            pub_id, category, tags = classify_text(
-                clean_title,
-                "" if is_duplicate_summary else raw_summary,
-                publishers,
-                fallback_publisher_id=src.get("publisher_id") or "",
-            )
+            inserted_rows = []
+            for entry in raw_entries:
+                if len(inserted_rows) >= max_per_source:
+                    break
+                link = (entry.get("link") or "").strip()
+                clean_title, source_label = _extract_media_and_clean_title(entry, src["name"])
+                if not clean_title or re.search(r"_(最新|首页|频道)", clean_title):
+                    continue
+                if is_broad_news and not PUBLISHING_RELEVANCE_RE.search(clean_title):
+                    continue
+                if (link and link in existing_urls) or (clean_title in existing_titles):
+                    continue
 
-            title = clean_title
-            if is_duplicate_summary:
-                summary = f"【{source_label}】{clean_title}。点击标题可查看媒体原文报道。"
-                evidence_quote = ""
-            else:
-                summary = raw_summary[:420] + ("..." if len(raw_summary) > 420 else "")
-                evidence_quote = raw_summary[:320]
+                # Decode Google News redirect URL directly into the real media URL so mainland China users can open directly!
+                if link and "news.google.com" in link:
+                    decoded_link = await decode_google_news_url(client, link)
+                    if decoded_link and "news.google.com" not in decoded_link:
+                        link = decoded_link
+                        if link in existing_urls:
+                            continue
 
-            # Optional LLM Chinese summary only for non-Chinese entries within batch budget
-            has_cjk = bool(re.search(r"[\u4e00-\u9fff]", clean_title))
-            if not has_cjk and llm_budget > 0 and not is_duplicate_summary:
-                llm_budget -= 1
-                llm_result = await summarize_with_llm(clean_title, raw_summary)
-                if llm_result:
-                    title = llm_result.get("title_zh") or title
-                    summary = llm_result.get("summary_zh") or summary
-                    if isinstance(llm_result.get("tags"), list) and llm_result["tags"]:
-                        tags = list(dict.fromkeys([str(t) for t in llm_result["tags"]] + tags))[:6]
+                # Check if RSS feed itself already ships full HTML body (<content:encoded>)
+                full_html = ""
+                content_list = entry.get("content")
+                if isinstance(content_list, list) and content_list:
+                    full_html = content_list[0].get("value") or ""
+                raw_desc_html = entry.get("summary") or entry.get("description") or ""
+                if not full_html and len(raw_desc_html) >= 400:
+                    full_html = raw_desc_html
 
-            event_date = _parse_entry_date(entry)
-            inserted_rows.append(
-                (
-                    pub_id,
-                    "",
-                    title,
-                    summary,
-                    category,
-                    event_date,
-                    ",".join(tags),
-                    "RSS",
-                    source_label,
-                    link,
-                    evidence_quote,
-                    0,
-                    0,
-                    now_str,
+                rss_paras: List[str] = []
+                if full_html and "<" in full_html:
+                    _, rss_paras = extract_clean_article(full_html)
+                elif full_html and len(full_html.strip()) >= 260:
+                    rss_paras = [p.strip() for p in re.split(r"\n{2,}", strip_html(full_html)) if len(p.strip()) >= 20]
+
+                raw_summary = strip_html(raw_desc_html)
+                # Google News RSS summary typically repeats the title + media name; detect & avoid ugly duplication
+                summary_norm = re.sub(r"\s+", "", raw_summary)
+                title_norm = re.sub(r"\s+", "", clean_title)
+                is_duplicate_summary = (
+                    not raw_summary
+                    or (title_norm and title_norm in summary_norm and len(summary_norm) <= len(title_norm) + 45)
                 )
-            )
-            if link:
-                existing_urls.add(link)
-            existing_titles.add(clean_title)
-            existing_titles.add(title)
 
-        with get_db() as conn:
-            for row in inserted_rows:
+                pub_id, category, tags = classify_text(
+                    clean_title,
+                    "" if is_duplicate_summary else raw_summary,
+                    publishers,
+                    fallback_publisher_id=src.get("publisher_id") or "",
+                )
+
+                title = clean_title
+                if is_duplicate_summary:
+                    summary = f"【{source_label}】{clean_title}。支持站内「阅读全文」或点击标题直达原网页。"
+                    evidence_quote = ""
+                else:
+                    summary = raw_summary[:420] + ("..." if len(raw_summary) > 420 else "")
+                    evidence_quote = raw_summary[:320]
+
+                # Optional LLM Chinese summary only for non-Chinese entries within batch budget
+                has_cjk = bool(re.search(r"[\u4e00-\u9fff]", clean_title))
+                if not has_cjk and llm_budget > 0 and not is_duplicate_summary:
+                    llm_budget -= 1
+                    llm_result = await summarize_with_llm(clean_title, raw_summary)
+                    if llm_result:
+                        title = llm_result.get("title_zh") or title
+                        summary = llm_result.get("summary_zh") or summary
+                        if isinstance(llm_result.get("tags"), list) and llm_result["tags"]:
+                            tags = list(dict.fromkeys([str(t) for t in llm_result["tags"]] + tags))[:6]
+
+                event_date = _parse_entry_date(entry)
+                inserted_rows.append(
+                    (
+                        (
+                            pub_id,
+                            "",
+                            title,
+                            summary,
+                            category,
+                            event_date,
+                            ",".join(tags),
+                            "RSS",
+                            source_label,
+                            link,
+                            evidence_quote,
+                            0,
+                            0,
+                            now_str,
+                        ),
+                        rss_paras,
+                    )
+                )
+                if link:
+                    existing_urls.add(link)
+                existing_titles.add(clean_title)
+                existing_titles.add(title)
+
+            with get_db() as conn:
+                for row, rss_paras in inserted_rows:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO intelligence_items
+                        (publisher_id, segment_id, title, summary, category, event_date, tags, source_type, source_title, source_url, evidence_quote, verified, starred, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        row,
+                    )
+                    new_id = cur.lastrowid
+                    if rss_paras and sum(len(p) for p in rss_paras) >= 240:
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO article_cache
+                            (intel_id, resolved_url, title, paragraphs_json, word_count, fetch_status, fetched_at)
+                            VALUES (?, ?, ?, ?, ?, 'rss_full', ?)
+                            """,
+                            (new_id, row[9], row[2], json.dumps(rss_paras, ensure_ascii=False), sum(len(p) for p in rss_paras), now_str),
+                        )
+                    new_items += 1
                 conn.execute(
-                    """
-                    INSERT INTO intelligence_items
-                    (publisher_id, segment_id, title, summary, category, event_date, tags, source_type, source_title, source_url, evidence_quote, verified, starred, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    row,
+                    "UPDATE rss_sources SET last_fetched_at = ? WHERE id = ?",
+                    (now_str, src["id"]),
                 )
-                new_items += 1
-            conn.execute(
-                "UPDATE rss_sources SET last_fetched_at = ? WHERE id = ?",
-                (now_str, src["id"]),
-            )
 
     status = "OK" if not errors else ("PARTIAL" if new_items > 0 or len(errors) < sources_checked else "ERROR")
     message = f"检查 {sources_checked} 个信源，新增 {new_items} 条情报。"
