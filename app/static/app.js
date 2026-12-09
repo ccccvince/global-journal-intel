@@ -126,6 +126,7 @@ const state = {
   overview: null,
   currentMainTab: "journals",
   frontierLoading: false,
+  canAccessFrontier: false,
   currentPubSub: "radar",
   journalMode: "pub", // pub | comm | live
   savedTab: "papers", // review | papers | network | journals
@@ -260,6 +261,10 @@ window.cacheFrontierPaper = function cacheFrontierPaper(paper) {
 };
 
 window.switchMainTab = function switchMainTab(tabName) {
+  if (tabName === "frontier" && !state.canAccessFrontier) {
+    showToast("「出版学前沿」仅限授权账号访问", true);
+    return;
+  }
   state.currentMainTab = tabName;
   document.querySelectorAll(".main-panel").forEach((p) => p.classList.add("hidden"));
   const target = document.getElementById(`panel-${tabName}`);
@@ -3716,9 +3721,32 @@ function syncSavedLoginUI() {
   if (banner) banner.classList.toggle("hidden", !!state.currentUser);
 }
 
+function syncFrontierNavUI() {
+  const allowed = !!state.canAccessFrontier;
+  const topBtn = document.querySelector('.main-nav-btn[data-main-tab="frontier"]');
+  const mobBtn = document.querySelector('.mob-nav-btn[data-mob-tab="frontier"]');
+  const mobNav = document.getElementById("mobile-bottom-nav");
+  if (topBtn) topBtn.classList.toggle("hidden", !allowed);
+  if (mobBtn) mobBtn.classList.toggle("hidden", !allowed);
+  if (mobNav) {
+    mobNav.classList.toggle("grid-cols-5", allowed);
+    mobNav.classList.toggle("grid-cols-4", !allowed);
+  }
+  if (!allowed) {
+    const drawer = document.getElementById("frontier-drawer");
+    const backdrop = document.getElementById("frontier-drawer-backdrop");
+    if (drawer) drawer.classList.add("hidden");
+    if (backdrop) backdrop.classList.add("hidden");
+    if (state.currentMainTab === "frontier") {
+      switchMainTab("journals");
+    }
+  }
+}
+
 function applyAuthData(res) {
   state.currentUser = res.user;
   state.isAdmin = !!res.is_admin;
+  state.canAccessFrontier = !!res.can_access_frontier;
   const slot = document.getElementById("user-auth-slot");
   if (res.user) {
     const display = esc(res.user.nickname || res.user.email);
@@ -3736,6 +3764,7 @@ function applyAuthData(res) {
       : "管理员尚未在管理后台配置发信邮箱 API";
   }
   syncSavedLoginUI();
+  syncFrontierNavUI();
 }
 
 async function refreshUserScopedViews() {

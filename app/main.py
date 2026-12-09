@@ -60,6 +60,7 @@ from .services.review_generator import generate_literature_review
 from .services.rss_fetcher import run_rss_fetch
 from .services.frontier.db import create_frontier_backup, init_frontier_db, list_frontier_backups
 from .services.frontier.routes import admin_router as frontier_admin_router
+from .services.frontier.routes import is_frontier_user_allowed
 from .services.frontier.routes import router as frontier_router
 from .services.frontier.sync import sync_frontier
 from .services.article_reader import (
@@ -791,9 +792,11 @@ def root_txt_verification(verify_file: str):
 def auth_me(request: Request):
     user = get_current_user(request)
     admin = verify_signed_token(request.cookies.get("gji_admin_token"))
+    is_admin = bool(admin and admin.get("role") == "admin")
     return {
         "user": user,
-        "is_admin": bool(admin and admin.get("role") == "admin"),
+        "is_admin": is_admin,
+        "can_access_frontier": is_frontier_user_allowed(user, is_admin),
         "email_configured": is_email_configured(),
     }
 

@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+from ...database import get_db
 from ...services.auth_service import verify_signed_token
 from .analytics import (
     _EFFECTIVE_SCOPE_SQL,
@@ -56,7 +58,59 @@ from .sync import (
     sync_frontier,
 )
 
-router = APIRouter(prefix="/api/frontier", tags=["frontier"])
+DEFAULT_FRONTIER_ALLOWED_EMAILS = "vinceyuan@gmail.com"
+
+
+def get_frontier_allowed_emails() -> Set[str]:
+    raw = os.getenv("FRONTIER_ALLOWED_EMAILS", DEFAULT_FRONTIER_ALLOWED_EMAILS)
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
+def is_frontier_user_allowed(user: Optional[Dict[str, Any]], is_admin: bool = False) -> bool:
+    if is_admin:
+        return True
+    if not user:
+        return False
+    email = (user.get("email") or "").strip().lower()
+    return bool(email and email in get_frontier_allowed_emails())
+
+
+def require_frontier_access(request: Request) -> Dict[str, Any]:
+    """Restrict the Publishing Studies Frontier workspace strictly to allowed owner email(s) or admin."""
+    admin_data = verify_signed_token(request.cookies.get("gji_admin_token"))
+    if admin_data and admin_data.get("role") == "admin":
+        return {"role": "admin", "email": "admin"}
+
+    user_data = verify_signed_token(request.cookies.get("gji_user_token"))
+    if not user_data or user_data.get("role") != "user":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="「出版学前沿」为个人专属工作区，请先使用授权账号登录",
+        )
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id, email, is_active FROM users WHERE id = ?",
+            (user_data.get("uid"),),
+        ).fetchone()
+    if not row or not row["is_active"]:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="登录状态已失效，请重新登录",
+        )
+    email = (row["email"] or "").strip().lower()
+    if email not in get_frontier_allowed_emails():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="无权访问「出版学前沿」个人专属工作区",
+        )
+    return {"role": "user", "id": int(row["id"]), "email": email}
+
+
+router = APIRouter(
+    prefix="/api/frontier",
+    tags=["frontier"],
+    dependencies=[Depends(require_frontier_access)],
+)
 admin_router = APIRouter(prefix="/api/admin/frontier", tags=["frontier-admin"])
 
 

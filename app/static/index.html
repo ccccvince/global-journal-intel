@@ -329,7 +329,7 @@
         <button data-main-tab="publisher_hub" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
           出版商情报
         </button>
-        <button data-main-tab="frontier" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
+        <button data-main-tab="frontier" class="main-nav-btn hidden py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
           出版学前沿
         </button>
         <button data-main-tab="saved" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
@@ -1404,12 +1404,12 @@
     </div>
   </footer>
 
-  <!-- Mobile Bottom Bar (Clean Chinese, 0 Emoji) -->
-  <nav id="mobile-bottom-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#e5e2dc] grid grid-cols-5 text-[11px] text-stone-600 pb-safe">
+  <!-- Mobile Bottom Bar (Clean Chinese, 0 Emoji; frontier tab revealed only for authorized owner) -->
+  <nav id="mobile-bottom-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#e5e2dc] grid grid-cols-4 text-[11px] text-stone-600 pb-safe">
     <button data-mob-tab="journals" class="mob-nav-btn mob-tab-active py-3 text-center">期刊库</button>
     <button data-mob-tab="papers" class="mob-nav-btn py-3 text-center">论文检索</button>
     <button data-mob-tab="publisher_hub" class="mob-nav-btn py-3 text-center">出版商</button>
-    <button data-mob-tab="frontier" class="mob-nav-btn py-3 text-center">出版学前沿</button>
+    <button data-mob-tab="frontier" class="mob-nav-btn hidden py-3 text-center">出版学前沿</button>
     <button data-mob-tab="saved" class="mob-nav-btn py-3 text-center">收藏夹</button>
   </nav>
 
@@ -1637,6 +1637,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261209_07"></script>
+  <script src="/static/app.js?v=20261209_08"></script>
 </body>
 </html>

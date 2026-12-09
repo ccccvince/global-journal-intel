@@ -206,13 +206,50 @@ def run_all_tests() -> None:
             )
 
         clear_analysis_cache()
+        from app.database import get_db
+
+        with get_db() as uconn:
+            owner_uid = int(
+                uconn.execute(
+                    "INSERT INTO users (email, password_hash, nickname, is_active, created_at) VALUES ('vinceyuan@gmail.com', 'hash', 'Vince', 1, ?)",
+                    (now,),
+                ).lastrowid
+            )
+            alice_uid = int(
+                uconn.execute(
+                    "INSERT INTO users (email, password_hash, nickname, is_active, created_at) VALUES ('alice@example.com', 'hash', 'Alice', 1, ?)",
+                    (now,),
+                ).lastrowid
+            )
+
         admin_token = create_signed_token({"role": "admin"})
         admin_cookie = {"gji_admin_token": admin_token}
+        owner_cookie = {"gji_user_token": create_signed_token({"role": "user", "uid": owner_uid, "email": "vinceyuan@gmail.com"})}
+        alice_cookie = {"gji_user_token": create_signed_token({"role": "user", "uid": alice_uid, "email": "alice@example.com"})}
 
         with TestClient(app) as client:
+            # Verify strict access control: guest -> 401, alice -> 403, vinceyuan@gmail.com -> 200
+            assert client.get("/api/auth/me").json()["can_access_frontier"] is False
+            assert client.get("/api/auth/me", cookies=alice_cookie).json()["can_access_frontier"] is False
+            assert client.get("/api/auth/me", cookies=owner_cookie).json()["can_access_frontier"] is True
+            assert client.get("/api/auth/me", cookies=admin_cookie).json()["can_access_frontier"] is True
+
+            for path in (
+                "/api/frontier/meta",
+                "/api/frontier/overview?scope_mode=filtered",
+                "/api/frontier/countries",
+                "/api/frontier/knowledge-flow",
+                "/api/frontier/north-south",
+                "/api/frontier/export/works.csv",
+            ):
+                assert client.get(path).status_code == 401, f"Guest should get 401 on {path}"
+                assert client.get(path, cookies=alice_cookie).status_code == 403, f"Other user should get 403 on {path}"
+                assert client.get(path, cookies=owner_cookie).status_code == 200, f"Owner should get 200 on {path}"
+
             # HTML & static checks (including Bug #1 drawer fix & Bug #5 Tailwind rebuild)
             home = client.get("/")
             assert home.status_code == 200 and 'id="panel-frontier"' in home.text and "frontier-view-north_south" in home.text
+            assert 'data-main-tab="frontier" class="main-nav-btn hidden' in home.text
             fjs = client.get("/static/frontier.js")
             assert fjs.status_code == 200 and "paper-zh-" in fjs.text and "paper-struct-" in fjs.text
             assert client.get("/static/echarts.min.js").status_code == 200
@@ -220,6 +257,9 @@ def run_all_tests() -> None:
             assert tw.status_code == 200 and "grid-cols-5" in tw.text
             admin_home = client.get("/admin")
             assert admin_home.status_code == 200 and 'id="sec-frontier"' in admin_home.text
+
+            # Authenticate client as authorized owner vinceyuan@gmail.com for workspace assertions
+            client.cookies.set("gji_user_token", owner_cookie["gji_user_token"])
 
             # Overview: Bug #4 (Book History disabled -> W7 excluded) & Bug #7 (US distinct works = 1, not 3!)
             ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
@@ -291,7 +331,7 @@ def run_all_tests() -> None:
             bib = client.get("/api/frontier/export/bibtex")
             assert bib.status_code == 200 and "author = {" in bib.text, bib.text
 
-            # Admin auth isolation (401 for guests)
+            # Admin auth isolation (401 even for regular owner user without admin cookie!)
             for method, url, body in [
                 ("GET", "/api/admin/frontier/status", None),
                 ("POST", "/api/admin/frontier/sync", None),
