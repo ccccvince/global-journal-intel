@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .database import (
     BACKUP_DIR,
@@ -59,9 +59,12 @@ from .services.pdf_processor import extract_pdf_pages
 from .services.review_generator import generate_literature_review
 from .services.rss_fetcher import run_rss_fetch
 from .services.frontier.db import create_frontier_backup, init_frontier_db, list_frontier_backups
-from .services.frontier.routes import admin_router as frontier_admin_router
-from .services.frontier.routes import is_frontier_user_allowed
-from .services.frontier.routes import router as frontier_router
+from .services.frontier.routes import (
+    admin_router as frontier_admin_router,
+    get_user_vip_status,
+    is_frontier_user_allowed,
+    router as frontier_router,
+)
 from .services.frontier.sync import sync_frontier
 from .services.article_reader import (
     fetch_and_cache_intel_article,
@@ -132,7 +135,7 @@ def get_current_user(request: Request) -> Optional[Dict[str, Any]]:
         return None
     with get_db() as conn:
         row = conn.execute(
-            "SELECT id, email, nickname, is_active, created_at FROM users WHERE id = ?",
+            "SELECT id, email, nickname, is_active, is_vip, vip_expires_at, vip_note, created_at FROM users WHERE id = ?",
             (data.get("uid"),),
         ).fetchone()
     if not row or not row["is_active"]:
@@ -793,10 +796,16 @@ def auth_me(request: Request):
     user = get_current_user(request)
     admin = verify_signed_token(request.cookies.get("gji_admin_token"))
     is_admin = bool(admin and admin.get("role") == "admin")
+    vip = get_user_vip_status(user, is_admin)
+    if user:
+        user = {**user, "is_vip": 1 if vip["is_vip"] else 0, "vip_expires_at": vip["expires_at"]}
     return {
         "user": user,
         "is_admin": is_admin,
-        "can_access_frontier": is_frontier_user_allowed(user, is_admin),
+        "is_vip": bool(vip["is_vip"]),
+        "vip_expires_at": vip["expires_at"],
+        "vip_source": vip["source"],
+        "can_access_frontier": bool(vip["is_vip"]),
         "email_configured": is_email_configured(),
     }
 
@@ -986,22 +995,131 @@ def admin_download_backup(filename: str):
     )
 
 
+class VipGrantPayload(BaseModel):
+    email: str = Field(..., min_length=3, max_length=200)
+    expires_at: str = Field("", max_length=32)
+    note: str = Field("", max_length=200)
+
+
+class UserVipUpdatePayload(BaseModel):
+    is_vip: int = Field(..., ge=0, le=1)
+    vip_expires_at: str = Field("", max_length=32)
+    vip_note: str = Field("", max_length=200)
+
+
 @app.get("/api/admin/users", dependencies=[Depends(require_admin)])
 def admin_list_users():
     with get_db() as conn:
-        return [
+        rows = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, email, nickname, is_active, created_at, last_login_at FROM users ORDER BY id DESC"
+                "SELECT id, email, nickname, is_active, is_vip, vip_expires_at, vip_note, created_at, last_login_at FROM users ORDER BY id DESC"
             ).fetchall()
         ]
+    for u in rows:
+        vip = get_user_vip_status(u, is_admin=False)
+        u["vip_effective"] = bool(vip["is_vip"])
+        u["vip_source"] = vip["source"]
+        if not u.get("vip_expires_at") and vip["expires_at"]:
+            u["vip_expires_at"] = vip["expires_at"]
+    return rows
 
 
 @app.patch("/api/admin/users/{uid}", dependencies=[Depends(require_admin)])
-def admin_toggle_user(uid: int, is_active: int = Query(...)):
+def admin_toggle_user(
+    uid: int,
+    is_active: Optional[int] = Query(None),
+    is_vip: Optional[int] = Query(None),
+    vip_expires_at: Optional[str] = Query(None),
+    vip_note: Optional[str] = Query(None),
+):
     with get_db() as conn:
-        conn.execute("UPDATE users SET is_active = ? WHERE id = ?", (1 if is_active else 0, uid))
+        row = conn.execute("SELECT email FROM users WHERE id = ?", (uid,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="用户不存在")
+        email = (row["email"] or "").strip().lower()
+        if is_active is not None:
+            conn.execute("UPDATE users SET is_active = ? WHERE id = ?", (1 if is_active else 0, uid))
+        if is_vip is not None:
+            exp = (vip_expires_at or "").strip()[:10]
+            if exp and not re.match(r"^\d{4}-\d{2}-\d{2}$", exp):
+                raise HTTPException(status_code=400, detail="到期日期格式需为 YYYY-MM-DD")
+            note = (vip_note or "").strip()[:200]
+            if is_vip:
+                conn.execute(
+                    "UPDATE users SET is_vip = 1, vip_expires_at = ?, vip_note = ? WHERE id = ?",
+                    (exp, note, uid),
+                )
+            else:
+                conn.execute(
+                    "UPDATE users SET is_vip = 0, vip_expires_at = '', vip_note = '' WHERE id = ?",
+                    (uid,),
+                )
+                conn.execute("DELETE FROM vip_email_grants WHERE email = ?", (email,))
     return {"status": "updated"}
+
+
+@app.post("/api/admin/users/{uid}/vip", dependencies=[Depends(require_admin)])
+def admin_set_user_vip(uid: int, payload: UserVipUpdatePayload):
+    return admin_toggle_user(
+        uid=uid,
+        is_vip=payload.is_vip,
+        vip_expires_at=payload.vip_expires_at,
+        vip_note=payload.vip_note,
+    )
+
+
+@app.get("/api/admin/vip-grants", dependencies=[Depends(require_admin)])
+def admin_list_vip_grants():
+    with get_db() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT g.email, g.expires_at, g.note, g.created_at,
+                       u.id AS user_id, u.nickname AS user_nickname
+                FROM vip_email_grants g
+                LEFT JOIN users u ON lower(u.email) = lower(g.email)
+                ORDER BY g.created_at DESC
+                """
+            ).fetchall()
+        ]
+    return rows
+
+
+@app.post("/api/admin/vip-grants", dependencies=[Depends(require_admin)])
+def admin_grant_vip_email(payload: VipGrantPayload):
+    email = payload.email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="请输入有效的邮箱地址")
+    exp = payload.expires_at.strip()[:10]
+    if exp and not re.match(r"^\d{4}-\d{2}-\d{2}$", exp):
+        raise HTTPException(status_code=400, detail="到期日期格式需为 YYYY-MM-DD")
+    note = payload.note.strip()[:200]
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO vip_email_grants (email, expires_at, note, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(email) DO UPDATE SET expires_at = excluded.expires_at, note = excluded.note, created_at = excluded.created_at
+            """,
+            (email, exp, note, now_str),
+        )
+        conn.execute(
+            "UPDATE users SET is_vip = 1, vip_expires_at = ?, vip_note = ? WHERE lower(email) = ?",
+            (exp, note, email),
+        )
+    return {"status": "granted", "email": email, "expires_at": exp}
+
+
+@app.delete("/api/admin/vip-grants/{email}", dependencies=[Depends(require_admin)])
+def admin_revoke_vip_email(email: str):
+    clean = email.strip().lower()
+    with get_db() as conn:
+        conn.execute("DELETE FROM vip_email_grants WHERE lower(email) = ?", (clean,))
+        conn.execute("UPDATE users SET is_vip = 0, vip_expires_at = '', vip_note = '' WHERE lower(email) = ?", (clean,))
+    return {"status": "revoked", "email": clean}
 
 
 @app.delete("/api/admin/users/{uid}", dependencies=[Depends(require_admin)])

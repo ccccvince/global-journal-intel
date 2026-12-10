@@ -6,6 +6,7 @@
     mounted: false,
     view: "overview",
     meta: null,
+    vipLocked: true,
     charts: {},
     echartsLoading: null,
     flowData: null,
@@ -102,13 +103,125 @@
     el.innerHTML = `<div class="h-full flex items-center justify-center text-xs text-stone-400 border border-dashed border-stone-200 rounded bg-[#faf9f6] px-4 text-center">${esc(text)}</div>`;
   }
 
-  function tableShell(headers, rows) {
+  function syncVipBanner() {
+    const locked = !!state.vipLocked;
+    const banner = $("frontier-vip-banner");
+    const txt = $("frontier-vip-banner-text");
+    const loginBtn = $("frontier-vip-login-btn");
+    const loggedIn = typeof window.isUserLoggedIn === "function" ? window.isUserLoggedIn() : false;
+    if (banner) banner.classList.toggle("hidden", !locked);
+    if (txt) {
+      txt.textContent = loggedIn
+        ? "当前账号为普通试看权限：可视化图表已马赛克保护，下方榜单开放前 3 项试看；完整图表、全量榜单、证据下钻与数据导出仅限管理员授予的 VIP 账号。"
+        : "当前为试看模式：可视化图表已马赛克保护，下方榜单开放前 3 项试看；完整图表、全量榜单、证据下钻与数据导出仅限管理员授予的 VIP 账号。";
+    }
+    if (loginBtn) loginBtn.classList.toggle("hidden", !locked || loggedIn);
+    ["frontier-export-csv", "frontier-export-bib", "frontier-export-prisma"].forEach((id) => {
+      const btn = $(id);
+      if (!btn) return;
+      btn.classList.toggle("opacity-60", locked);
+    });
+  }
+
+  function renderMosaicChart(domId, variant, title) {
+    const el = $(domId);
+    if (!el) return;
+    if (state.charts[domId]) {
+      try { state.charts[domId].dispose(); } catch (_) {}
+      delete state.charts[domId];
+    }
+    const loggedIn = typeof window.isUserLoggedIn === "function" ? window.isUserLoggedIn() : false;
+    const cols = variant === "heatmap" ? 14 : variant === "sankey" ? 12 : 16;
+    const rows = variant === "heatmap" ? 8 : 7;
+    const colors = {
+      bar: ["#f5f3ef", "#ebe7df", "#d88a6c", "#bf462b", "#1b2a4a"],
+      scatter: ["#f5f3ef", "#efeae2", "#2d6a6a", "#bf462b", "#1b2a4a"],
+      heatmap: ["#f5f4f0", "#e6d8cc", "#d88a6c", "#bf462b", "#7c2312"],
+      sankey: ["#f5f3ef", "#e5e2dc", "#2d6a6a", "#bf462b", "#1b2a4a"],
+      divergence: ["#f5f3ef", "#e7e4de", "#1b2a4a", "#64748b", "#bf462b"],
+    }[variant] || ["#f5f3ef", "#e5e2dc", "#d88a6c", "#bf462b", "#1b2a4a"];
+
+    const cells = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        let level = 0;
+        if (variant === "bar") {
+          const barH = ((c * 5 + 3) % (rows - 1)) + 1;
+          level = rows - r <= barH ? (c % 3 === 0 ? 4 : 3) : ((r + c) % 4 === 0 ? 1 : 0);
+        } else if (variant === "scatter") {
+          const hash = (r * 17 + c * 31) % 19;
+          level = hash < 2 ? 3 : hash < 4 ? 4 : hash < 6 ? 2 : 0;
+        } else if (variant === "heatmap") {
+          level = (r * 7 + c * 11 + (r ^ c)) % 5;
+        } else if (variant === "sankey") {
+          if (c < 2 || c >= cols - 2) level = (r % 2 === 0 ? 4 : 3);
+          else if (c >= Math.floor(cols / 2) - 1 && c <= Math.floor(cols / 2)) level = 3;
+          else level = ((r + c) % 3 === 0 ? 2 : 1);
+        } else {
+          const mid = Math.floor(cols / 2);
+          const span = ((r * 3 + 2) % 4) + 1;
+          if (r % 2 === 0 && c >= mid && c < mid + span) level = 4;
+          else if (r % 2 === 1 && c < mid && c >= mid - span) level = 2;
+          else level = 0;
+        }
+        cells.push(`<span style="background:${colors[level]};border-radius:2px;"></span>`);
+      }
+    }
+
+    const actionHtml = loggedIn
+      ? `<div class="mt-2.5 inline-block px-2.5 py-1 rounded bg-stone-100 text-stone-500 text-[11px]">当前账号暂未获得 VIP 授权</div>`
+      : `<button type="button" onclick="openAuthModal()" class="mt-2.5 px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-[11px] font-medium transition">已获 VIP 授权？登录查看</button>`;
+
+    el.innerHTML = `
+      <div class="frontier-mosaic-stage">
+        <div class="frontier-mosaic-pixels" style="grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));">
+          ${cells.join("")}
+        </div>
+        <div class="frontier-mosaic-veil">
+          <div class="bg-white/95 border border-[#e5e2dc] rounded-md shadow-sm px-4 py-3.5 max-w-xs text-center">
+            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[10px] font-semibold tracking-wider">VIP 专属图表</div>
+            <div class="font-editorial text-sm font-bold text-[#1c1917] mt-1.5">${esc(title || "可视化图表已锁定")}</div>
+            <div class="text-[11px] text-stone-500 mt-1 leading-relaxed">仅限管理员授予的 VIP 账号查看完整图表与交互下钻</div>
+            ${actionHtml}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function vipTableTail(colspan, shown, total) {
+    if (!state.vipLocked || !total || total <= shown) return "";
+    const fakeCells = (seed) =>
+      Array.from({ length: colspan }, (_, idx) => {
+        const w = idx === 0 ? 55 + ((seed * 17) % 30) : 34 + (((seed + idx) * 19) % 40);
+        return `<td class="px-3 py-2.5"><span class="frontier-mosaic-bar" style="width:${w}%"></span></td>`;
+      }).join("");
+    return `
+      <tr class="border-t border-stone-100 bg-stone-50/40 select-none pointer-events-none">${fakeCells(1)}</tr>
+      <tr class="border-t border-stone-100 bg-stone-50/40 select-none pointer-events-none">${fakeCells(2)}</tr>
+      <tr class="border-t border-[#e6c8ba] bg-[#faf9f6]">
+        <td colspan="${colspan}" class="px-3 py-3 text-center text-xs text-stone-600">
+          <span class="px-1.5 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[10px] font-semibold mr-1.5">VIP</span>
+          已试看前 <b>${fmt(shown)}</b> 项 · 完整榜单共 <b>${fmt(total)}</b> 项（仅限管理员授予的 VIP 账号查看）
+        </td>
+      </tr>`;
+  }
+
+  function vipListTail(shown, total, unit = "项") {
+    if (!state.vipLocked || !total || total <= shown) return "";
+    return `<div class="mt-2 rounded border border-dashed border-[#e6c8ba] bg-[#faf9f6] px-3 py-2.5 text-center text-[11px] text-stone-500">
+      <span class="px-1.5 py-0.5 rounded bg-[#faf0ec] text-[#bf462b] text-[10px] font-semibold mr-1">VIP</span>
+      已试看前 ${fmt(shown)} ${unit}（完整共 ${fmt(total)} ${unit}）· VIP 账号解锁全量与下钻
+    </div>`;
+  }
+
+  function tableShell(headers, rows, totalCount = null) {
     if (!rows.length) {
       return `<tbody><tr><td colspan="${headers.length}" class="py-10 text-center text-stone-400">暂无数据，请先在管理后台启动同步或放宽筛选条件。</td></tr></tbody>`;
     }
+    const tail = totalCount !== null ? vipTableTail(headers.length, rows.length, totalCount) : "";
     return `<thead><tr class="bg-stone-50 text-stone-500 border-b border-[#e5e2dc]">${headers
       .map((h) => `<th class="px-3 py-2 text-left font-medium whitespace-nowrap">${esc(h)}</th>`)
-      .join("")}</tr></thead><tbody>${rows.join("")}</tbody>`;
+      .join("")}</tr></thead><tbody>${rows.join("")}${tail}</tbody>`;
   }
 
   function setSnapshot() {
@@ -122,6 +235,8 @@
   // ==================== View 1: Overview & PRISMA ====================
   async function loadOverview() {
     const data = await api(`/api/frontier/overview?${params()}`);
+    state.vipLocked = !!data.vip_locked;
+    syncVipBanner();
     const t = data.totals || {};
     const cards = [
       ["当前切片文献", fmt(t.works), `OA 占比 ${pct(t.oa_share)}`],
@@ -178,7 +293,7 @@
     const maxDom = Math.max(1, ...domRows.map((d) => d.works || 0));
     const domBox = $("frontier-domains");
     if (domBox) {
-      domBox.innerHTML = domRows
+      const domCards = domRows
         .map((d) => {
           const w = Math.max(3, ((d.works || 0) / maxDom) * 100);
           return `<button type="button" class="text-left rounded border border-[#e5e2dc] hover:border-[#bf462b] bg-[#faf9f6] p-3 transition group" data-drill-domain="${esc(d.code)}" data-drill-title="出版学核心领域：${esc(d.name)}">
@@ -191,13 +306,18 @@
           </button>`;
         })
         .join("");
+      const domTail =
+        state.vipLocked && (data.domains_total || 0) > domRows.length
+          ? `<div class="sm:col-span-2 lg:col-span-3">${vipListTail(domRows.length, data.domains_total, "大领域")}</div>`
+          : "";
+      domBox.innerHTML = domCards + domTail;
     }
 
     // Orientations (clickable)
     const oriRows = data.orientations || [];
     const maxOri = Math.max(1, ...oriRows.map((r) => r.works || 0));
     $("frontier-orientations").innerHTML =
-      oriRows
+      (oriRows
         .map((r) => {
           const label = state.meta?.research_orientations?.[r.orientation] || r.orientation;
           const w = Math.max(3, (r.works / maxOri) * 100);
@@ -209,13 +329,14 @@
             <div class="h-2 rounded bg-stone-100 overflow-hidden"><div class="h-full bg-[#1b2a4a]" style="width:${w}%"></div></div>
           </button>`;
         })
-        .join("") || `<div class="text-xs text-stone-400">暂无数据</div>`;
+        .join("") || `<div class="text-xs text-stone-400">暂无数据</div>`) +
+      vipListTail(oriRows.length, data.orientations_total || oriRows.length, "类取向");
 
     // Countries Top 15 (clickable)
     const cRows = (data.countries || []).slice(0, 15);
     const maxC = Math.max(1, ...cRows.map((r) => r.works || 0));
     $("frontier-countries").innerHTML =
-      cRows
+      (cRows
         .map((r) => {
           const w = Math.max(3, (r.works / maxC) * 100);
           return `<button type="button" class="w-full text-left group" data-drill-country="${esc(r.country)}" data-drill-title="作者机构国：${esc(r.name_zh)} (${esc(r.country)})">
@@ -226,9 +347,14 @@
             <div class="h-1.5 rounded bg-stone-100 overflow-hidden"><div class="h-full bg-[#bf462b]" style="width:${w}%"></div></div>
           </button>`;
         })
-        .join("") || `<div class="text-xs text-stone-400">暂无数据</div>`;
+        .join("") || `<div class="text-xs text-stone-400">暂无数据</div>`) +
+      vipListTail(cRows.length, data.countries_total || cRows.length, "个国家");
 
-    // Annual Chart (ECharts)
+    // Annual Chart (ECharts or VIP Mosaic)
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-annual-chart", "bar", "年度发文量与全局被引演进图");
+      return;
+    }
     const annual = data.annual || [];
     if (!annual.length) {
       emptyChart("frontier-annual-chart");
@@ -258,6 +384,8 @@
       api(`/api/frontier/journals?${params()}`),
       api(`/api/frontier/topics?${params()}`),
     ]);
+    state.vipLocked = !!(jRes.vip_locked || tRes.vip_locked);
+    syncVipBanner();
     const jItems = jRes.items || [];
     const tItems = tRes.items || [];
 
@@ -274,7 +402,8 @@
           <td class="px-3 py-2.5 font-mono">${Number(j.mean_citations || 0).toFixed(1)}</td>
           <td class="px-3 py-2.5 font-mono ${j.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${signedPct(j.growth_rate)}</td>
         </tr>`
-      )
+      ),
+      jRes.total_count ?? jItems.length
     );
 
     const quadColors = {
@@ -284,7 +413,9 @@
       "缓行/小众": PALETTE.muted,
     };
     const activeTopics = tItems.filter((t) => t.works > 0);
-    if (!activeTopics.length) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-topic-quadrant-chart", "scatter", "前沿议题动量四象限散点图");
+    } else if (!activeTopics.length) {
       emptyChart("frontier-topic-quadrant-chart");
     } else {
       await ensureEcharts();
@@ -363,7 +494,8 @@
           <td class="px-3 py-2 font-mono">${fmt(t.recent_works)}</td>
           <td class="px-3 py-2 font-mono ${t.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${signedPct(t.growth_rate)}</td>
         </tr>`
-      )
+      ),
+      tRes.total_count ?? tItems.length
     );
   }
 
@@ -372,11 +504,15 @@
     const perspective = $("frontier-country-perspective")?.value || "producer";
     const counting = $("frontier-country-counting")?.value || "full";
     const data = await api(`/api/frontier/countries?${params({ perspective, counting })}`);
+    state.vipLocked = !!data.vip_locked;
+    syncVipBanner();
 
     $("frontier-country-coverage").textContent = `覆盖 ${fmt(data.coverage_works)} / ${fmt(data.total_works)} 篇（${pct(data.coverage_rate)}）`;
 
     const hm = data.rca_heatmap || { countries: [], topics: [], cells: [] };
-    if (!hm.countries.length || !hm.topics.length) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-rca-chart", "heatmap", "国家 × 出版议题 RCA 比较优势热力图");
+    } else if (!hm.countries.length || !hm.topics.length) {
       emptyChart("frontier-rca-chart", "当前视角暂无足够国家 × 主题交叉样本。");
     } else {
       await ensureEcharts();
@@ -447,7 +583,8 @@
           <td class="px-3 py-2 font-mono">${Number(c.mean_citations || 0).toFixed(1)}</td>
           <td class="px-3 py-2 font-mono">${pct(c.oa_share)}</td>
         </tr>`
-      )
+      ),
+      data.top_countries_total ?? (data.top_countries || []).length
     );
 
     $("frontier-self-ext-table").innerHTML = tableShell(
@@ -460,26 +597,30 @@
           <td class="px-2.5 py-2 font-mono text-[#bf462b]">${fmt(r.externally_studied)}</td>
           <td class="px-2.5 py-2 font-mono">${pct(r.external_share)}</td>
         </tr>`
-      )
+      ),
+      data.self_vs_external_total ?? (data.self_vs_external || []).length
     );
 
     const pairs = (data.coauthorship_pairs || []).slice(0, 15);
     const maxP = Math.max(1, ...pairs.map((p) => p.works));
     $("frontier-coauth-pairs").innerHTML =
-      pairs
+      (pairs
         .map(
           (p) => `<div>
           <div class="flex justify-between mb-0.5"><span class="text-stone-700">${esc(p.source_zh)} ↔ ${esc(p.target_zh)}</span><span class="font-mono text-stone-500">${fmt(p.works)} 篇</span></div>
           <div class="h-1.5 rounded bg-stone-100 overflow-hidden"><div class="h-full bg-[#1b2a4a]" style="width:${Math.max(4, (p.works / maxP) * 100)}%"></div></div>
         </div>`
         )
-        .join("") || `<div class="text-stone-400">暂无跨国合著样本。</div>`;
+        .join("") || `<div class="text-stone-400">暂无跨国合著样本。</div>`) +
+      vipListTail(pairs.length, data.coauthorship_pairs_total || pairs.length, "组连线");
   }
 
   // ==================== View 4: Authors & Community ====================
   async function loadAuthors() {
     const sortBy = $("frontier-author-sort")?.value || "prolific";
     const data = await api(`/api/frontier/authors?${params({ sort_by: sortBy, limit: 100 })}`);
+    state.vipLocked = !!data.vip_locked;
+    syncVipBanner();
     $("frontier-authors-table").innerHTML = tableShell(
       ["作者与主机构", "核心发文", "L1 专精度", "本地被引 LCS", "全局被引 GCS", "近三年", "涉主题数", "跨国数 / 国家"],
       (data.items || []).map(
@@ -496,7 +637,8 @@
           <td class="px-3 py-2.5 font-mono">${fmt(a.topic_count)}</td>
           <td class="px-3 py-2.5 text-stone-500">${fmt(a.country_count)} · ${esc(a.countries || "—")}</td>
         </tr>`
-      )
+      ),
+      data.total_count ?? (data.items || []).length
     );
   }
 
@@ -504,6 +646,8 @@
   async function loadCited() {
     const metric = $("frontier-cited-metric")?.value || "lcs";
     const data = await api(`/api/frontier/highly-cited?${params({ metric, limit: 100 })}`);
+    state.vipLocked = !!data.vip_locked;
+    syncVipBanner();
     const items = data.items || [];
 
     if (metric === "external_seminal") {
@@ -523,14 +667,17 @@
             <td class="px-3 py-2.5 font-mono">${fmt(w.cited_by_count)}</td>
             <td class="px-3 py-2.5 whitespace-nowrap"><a class="text-[#bf462b] hover:underline" href="${url}" target="_blank" rel="noopener">查看 ↗</a></td>
           </tr>`;
-        })
+        }),
+        data.total_count ?? items.length
       );
       return;
     }
 
     $("frontier-scatter-wrap").classList.remove("hidden");
     const scatter = data.scatter || [];
-    if (!scatter.length) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-cited-scatter", "scatter", "GCS vs LCS 双口径被引定位散点图");
+    } else if (!scatter.length) {
       emptyChart("frontier-cited-scatter");
     } else {
       await ensureEcharts();
@@ -581,12 +728,18 @@
           <td class="px-3 py-2.5">${esc(w.language || "—")}</td>
           <td class="px-3 py-2.5">${esc(w.oa_status || "—")}</td>
         </tr>`
-      )
+      ),
+      data.total_count ?? items.length
     );
   }
 
   // ==================== View 6: Knowledge Flow & Theories ====================
   function renderDiffusionChart(code) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-diffusion-chart", "bar", "L2 交叉刊 → L1 核心刊概念扩散滞后图");
+      $("frontier-diffusion-summary").textContent = "VIP 账号可切换全部前沿概念查看 L2 → L1 扩散时差";
+      return;
+    }
     const list = state.flowData?.diffusion_lag || [];
     const item = list.find((x) => x.code === code) || list[0];
     if (!item || (!item.l1_total && !item.l2_total)) {
@@ -621,13 +774,17 @@
   async function loadFlow() {
     const data = await api(`/api/frontier/knowledge-flow?${params()}`);
     state.flowData = data;
-    await ensureEcharts();
+    state.vipLocked = !!data.vip_locked;
+    syncVipBanner();
+    if (!state.vipLocked) await ensureEcharts();
 
     $("frontier-flow-meta").textContent =
       `流入学科 ${fmt((data.inflow_fields || []).length)} 类 · 外溢采样源文献 ${fmt(data.outflow_sampled_works)} 篇`;
 
     const sankey = data.sankey || { nodes: [], links: [] };
-    if (!sankey.links.length) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-sankey-chart", "sankey", "宏观学科知识流入 / 外溢桑基图");
+    } else if (!sankey.links.length) {
       emptyChart("frontier-sankey-chart", "尚未补全外部参考文献学科或施引外溢采样；请到 /admin → 出版学前沿 点击「补全外部文献与外溢采样」。");
     } else {
       mountChart("frontier-sankey-chart", {
@@ -652,7 +809,9 @@
     }
 
     const ann = data.inflow_annual || { fields: [], rows: [] };
-    if (!ann.rows.length) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-inflow-trend-chart", "bar", "外部学科年度知识输入趋势图");
+    } else if (!ann.rows.length) {
       emptyChart("frontier-inflow-trend-chart", "等待外部参考文献学科补全后呈现年度输入趋势。");
     } else {
       const colors = [PALETTE.accent, PALETTE.navy, PALETTE.teal, PALETTE.ochre, "#7c3aed", "#64748b"];
@@ -676,10 +835,15 @@
     const sel = $("frontier-diffusion-concept");
     const list = data.diffusion_lag || [];
     if (sel) {
-      const prev = sel.value;
-      sel.innerHTML = list.map((d) => `<option value="${esc(d.code)}">${esc(d.name)} (L1:${d.l1_total}/L2:${d.l2_total})</option>`).join("");
-      if (prev && list.some((d) => d.code === prev)) sel.value = prev;
-      renderDiffusionChart(sel.value);
+      if (state.vipLocked) {
+        sel.innerHTML = `<option value="">VIP 专属概念扩散追踪</option>`;
+        renderDiffusionChart("");
+      } else {
+        const prev = sel.value;
+        sel.innerHTML = list.map((d) => `<option value="${esc(d.code)}">${esc(d.name)} (L1:${d.l1_total}/L2:${d.l2_total})</option>`).join("");
+        if (prev && list.some((d) => d.code === prev)) sel.value = prev;
+        renderDiffusionChart(sel.value);
+      }
     }
 
     $("frontier-theories-table").innerHTML = tableShell(
@@ -694,7 +858,8 @@
           <td class="px-3 py-2.5 font-mono">${fmt(th.citations)}</td>
           <td class="px-3 py-2.5 font-mono ${th.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${signedPct(th.growth_rate)}</td>
         </tr>`
-      )
+      ),
+      data.theories_total ?? (data.theories || []).length
     );
   }
 
@@ -703,11 +868,13 @@
     const scheme = $("frontier-ns-scheme")?.value || "china_separate";
     const data = await api(`/api/frontier/north-south?${params({ geography_scheme: scheme })}`);
     state.nsData = data;
+    state.vipLocked = !!data.vip_locked;
+    syncVipBanner();
     await renderNorthSouth(data, scheme);
   }
 
   async function renderNorthSouth(data, scheme) {
-    await ensureEcharts();
+    if (!state.vipLocked) await ensureEcharts();
     const groups = data.groups || [];
     const filteredGroups =
       state.nsFocus === "south"
@@ -737,7 +904,9 @@
     // Topic Divergence Mirror Bar
     const mob = isMobile();
     const divRows = (data.topic_divergence || []).slice(0, 14).reverse();
-    if (!divRows.length) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-ns-divergence-chart", "divergence", "南北议题偏好镜像差图");
+    } else if (!divRows.length) {
       emptyChart("frontier-ns-divergence-chart");
     } else {
       mountChart(
@@ -797,7 +966,9 @@
       )
       .join("");
 
-    if (!pr.annual || !pr.annual.length) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-ns-parachute-chart", "bar", "降落伞研究逐年团队构成图");
+    } else if (!pr.annual || !pr.annual.length) {
       emptyChart("frontier-ns-parachute-chart", "当前切片内研究全球南方的样本较少，暂无法绘制逐年构成。");
     } else {
       mountChart("frontier-ns-parachute-chart", {
@@ -817,7 +988,9 @@
 
     // OA Breakdown Stacked 100% Bar
     const oaRows = data.oa_breakdown || [];
-    if (!oaRows.length) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-ns-oa-chart", "bar", "南北 OA 模式与 APC 结构图");
+    } else if (!oaRows.length) {
       emptyChart("frontier-ns-oa-chart");
     } else {
       const oaBuckets = [
@@ -890,7 +1063,8 @@
           <td class="px-3 py-2 font-mono">${Number(r.mean_citations || 0).toFixed(1)}</td>
           <td class="px-3 py-2 text-stone-600">${esc(r.top_topic)}</td>
         </tr>`
-      )
+      ),
+      data.regional_slices_total ?? (data.regional_slices || []).length
     );
   }
 
@@ -1105,16 +1279,22 @@
   }
 
   // ==================== Event Delegation & Mount ====================
+  function notifyVipRequired(feature = "该功能") {
+    showToast(`${feature}仅限管理员授予的 VIP 账号使用`, true);
+  }
+
   function bindDelegatedClicks() {
     const panel = $("panel-frontier");
     const handleClick = (e) => {
       const workEl = e.target.closest("[data-open-work]");
       if (workEl) {
+        if (state.vipLocked) return notifyVipRequired("证据论文下钻");
         openWork(Number(workEl.dataset.openWork));
         return;
       }
       const authorEl = e.target.closest("[data-open-author]");
       if (authorEl) {
+        if (state.vipLocked) return notifyVipRequired("作者合作网络与论文档案");
         openAuthor(Number(authorEl.dataset.openAuthor));
         return;
       }
@@ -1130,41 +1310,49 @@
       }
       const srcEl = e.target.closest("[data-drill-source]");
       if (srcEl) {
+        if (state.vipLocked) return notifyVipRequired("期刊论文下钻");
         openWorksList(srcEl.dataset.drillTitle || "期刊文献", params({ source_id: srcEl.dataset.drillSource, per_page: 100 }).toString());
         return;
       }
       const topEl = e.target.closest("[data-drill-topic]");
       if (topEl) {
+        if (state.vipLocked) return notifyVipRequired("主题论文下钻");
         openWorksList(topEl.dataset.drillTitle || "主题文献", params({ topic_code: topEl.dataset.drillTopic, per_page: 100 }).toString());
         return;
       }
       const domEl = e.target.closest("[data-drill-domain]");
       if (domEl) {
+        if (state.vipLocked) return notifyVipRequired("领域论文下钻");
         openWorksList(domEl.dataset.drillTitle || "核心领域文献", params({ domain_code: domEl.dataset.drillDomain, per_page: 100 }).toString());
         return;
       }
       const thEl = e.target.closest("[data-drill-theory]");
       if (thEl) {
+        if (state.vipLocked) return notifyVipRequired("理论论文下钻");
         openWorksList(thEl.dataset.drillTitle || "理论框架文献", params({ theory_code: thEl.dataset.drillTheory, per_page: 100 }).toString());
         return;
       }
       const oriEl = e.target.closest("[data-drill-orientation]");
       if (oriEl) {
+        if (state.vipLocked) return notifyVipRequired("研究取向论文下钻");
         openWorksList(oriEl.dataset.drillTitle || "研究取向文献", params({ orientation: oriEl.dataset.drillOrientation, per_page: 100 }).toString());
         return;
       }
       const cEl = e.target.closest("[data-drill-country]");
       if (cEl) {
+        if (state.vipLocked) return notifyVipRequired("国家论文下钻");
         openWorksList(cEl.dataset.drillTitle || "国家文献", params({ country: cEl.dataset.drillCountry, per_page: 100 }).toString());
         return;
       }
       const scEl = e.target.closest("[data-drill-study-country]");
       if (scEl) {
+        if (state.vipLocked) return notifyVipRequired("研究对象国论文下钻");
         openWorksList(scEl.dataset.drillTitle || "研究对象国文献", params({ study_country: scEl.dataset.drillStudyCountry, per_page: 100 }).toString());
         return;
       }
       const grpEl = e.target.closest("[data-drill-group]");
       if (grpEl) {
+        if (state.vipLocked) return notifyVipRequired("南北阵营论文下钻");
         openWorksList(
           grpEl.dataset.drillTitle || "阵营文献",
           params({ analytical_group: grpEl.dataset.drillGroup, geography_scheme: grpEl.dataset.drillScheme || "china_separate", per_page: 100 }).toString()
@@ -1173,6 +1361,7 @@
       }
       const regEl = e.target.closest("[data-drill-region]");
       if (regEl) {
+        if (state.vipLocked) return notifyVipRequired("区域论文下钻");
         openWorksList(regEl.dataset.drillTitle || "区域文献", params({ m49_region: regEl.dataset.drillRegion, per_page: 100 }).toString());
       }
     };
@@ -1184,6 +1373,8 @@
 
   async function mount() {
     state.meta = await api("/api/frontier/meta");
+    state.vipLocked = !!state.meta.vip_locked;
+    syncVipBanner();
     setSnapshot();
     if (!state.mounted) {
       bindDelegatedClicks();
@@ -1226,12 +1417,15 @@
         });
       });
       $("frontier-export-csv")?.addEventListener("click", () => {
+        if (state.vipLocked) return notifyVipRequired("CSV 数据导出");
         window.location.href = `/api/frontier/export/works.csv?${params()}`;
       });
       $("frontier-export-bib")?.addEventListener("click", () => {
+        if (state.vipLocked) return notifyVipRequired("BibTeX 导出");
         window.location.href = `/api/frontier/export/bibtex?${params()}`;
       });
       $("frontier-export-prisma")?.addEventListener("click", () => {
+        if (state.vipLocked) return notifyVipRequired("PRISMA 审计表导出");
         window.location.href = "/api/frontier/export/prisma.csv";
       });
       document.querySelectorAll(".frontier-sub-btn").forEach((btn) => {
@@ -1272,5 +1466,14 @@
     switchView(state.view);
   }
 
-  window.FrontierWorkspace = { mount, switchView, openWork, openAuthor };
+  async function refreshAuth() {
+    if (!state.mounted) return;
+    state.meta = await api("/api/frontier/meta");
+    state.vipLocked = !!state.meta.vip_locked;
+    syncVipBanner();
+    setSnapshot();
+    switchView(state.view);
+  }
+
+  window.FrontierWorkspace = { mount, switchView, openWork, openAuthor, refreshAuth };
 })();

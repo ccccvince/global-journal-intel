@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_01" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_02" />
   <style>
     :root {
       --ink: #1c1917;
@@ -35,6 +35,48 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+    /* Editorial Mosaic Lock for Non-VIP Frontier Charts */
+    .frontier-mosaic-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      border-radius: 0.375rem;
+      background: #faf9f6;
+      border: 1px solid #e5e2dc;
+      user-select: none;
+    }
+    .frontier-mosaic-pixels {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      gap: 3px;
+      padding: 12px;
+      filter: blur(1.4px) saturate(0.85);
+      opacity: 0.88;
+      pointer-events: none;
+    }
+    .frontier-mosaic-veil {
+      position: absolute;
+      inset: 0;
+      background:
+        repeating-linear-gradient(0deg, rgba(250, 249, 246, 0.28) 0 10px, rgba(229, 226, 220, 0.14) 10px 20px),
+        repeating-linear-gradient(90deg, rgba(250, 249, 246, 0.28) 0 10px, rgba(229, 226, 220, 0.14) 10px 20px);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .frontier-mosaic-bar {
+      display: inline-block;
+      height: 0.65rem;
+      border-radius: 2px;
+      background: repeating-linear-gradient(90deg, #d6d3cd 0 8px, #e7e5e4 8px 16px, #cbc5bc 16px 24px);
+      filter: blur(0.6px);
+      vertical-align: middle;
+    }
     /* Editorial geometric motif (DOAJ-inspired) */
     .hero-motif {
       background-image:
@@ -329,7 +371,7 @@
         <button data-main-tab="publisher_hub" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
           出版商情报
         </button>
-        <button data-main-tab="frontier" class="main-nav-btn hidden py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
+        <button data-main-tab="frontier" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
           出版学前沿
         </button>
         <button data-main-tab="saved" class="main-nav-btn py-3.5 px-2 sm:px-1 whitespace-nowrap text-stone-600 hover:text-[#bf462b] transition">
@@ -922,6 +964,15 @@
       </div>
 
       <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5">
+        <!-- Non-VIP Preview Status Banner -->
+        <div id="frontier-vip-banner" class="hidden bg-white border border-[#e6c8ba] rounded px-3.5 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div class="flex items-start sm:items-center gap-2.5 min-w-0">
+            <span class="px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-semibold tracking-wide shrink-0">VIP 试看</span>
+            <span id="frontier-vip-banner-text" class="text-stone-600 leading-relaxed">当前为访客试看模式：可视化图表已马赛克保护，下方榜单开放前 3 项试看；完整图表、全量榜单、证据下钻与数据导出仅限管理员授予的 VIP 账号。</span>
+          </div>
+          <button type="button" id="frontier-vip-login-btn" onclick="openAuthModal()" class="hidden px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white font-medium whitespace-nowrap shrink-0 self-start sm:self-center transition">登录 VIP 账号</button>
+        </div>
+
         <!-- View 1: Overview & PRISMA -->
         <div id="frontier-view-overview" class="frontier-view space-y-4 sm:space-y-5">
           <div id="frontier-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3"></div>
@@ -1469,12 +1520,12 @@
     </div>
   </footer>
 
-  <!-- Mobile Bottom Bar (Clean Chinese, 0 Emoji; frontier tab revealed only for authorized owner) -->
-  <nav id="mobile-bottom-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#e5e2dc] grid grid-cols-4 text-[11px] text-stone-600 pb-safe">
+  <!-- Mobile Bottom Bar (Clean Chinese, 0 Emoji; always shows 5 tabs including Frontier) -->
+  <nav id="mobile-bottom-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#e5e2dc] grid grid-cols-5 text-[11px] text-stone-600 pb-safe">
     <button data-mob-tab="journals" class="mob-nav-btn mob-tab-active py-3 px-1 text-center whitespace-nowrap">期刊库</button>
     <button data-mob-tab="papers" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">论文检索</button>
     <button data-mob-tab="publisher_hub" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">出版商</button>
-    <button data-mob-tab="frontier" class="mob-nav-btn hidden py-3 px-1 text-center whitespace-nowrap">出版前沿</button>
+    <button data-mob-tab="frontier" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">出版前沿</button>
     <button data-mob-tab="saved" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">收藏夹</button>
   </nav>
 
@@ -1702,6 +1753,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261210_01"></script>
+  <script src="/static/app.js?v=20261210_02"></script>
 </body>
 </html>

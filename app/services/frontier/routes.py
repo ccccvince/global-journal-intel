@@ -59,6 +59,7 @@ from .sync import (
 )
 
 DEFAULT_FRONTIER_ALLOWED_EMAILS = "vinceyuan@gmail.com"
+PREVIEW_TOP_LIMIT = 3
 
 
 def get_frontier_allowed_emails() -> Set[str]:
@@ -66,50 +67,150 @@ def get_frontier_allowed_emails() -> Set[str]:
     return {e.strip().lower() for e in raw.split(",") if e.strip()}
 
 
-def is_frontier_user_allowed(user: Optional[Dict[str, Any]], is_admin: bool = False) -> bool:
-    if is_admin:
+def _is_not_expired(expires_at: Optional[str]) -> bool:
+    exp = (expires_at or "").strip()
+    if not exp:
         return True
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return exp[:10] >= today
+
+
+def get_user_vip_status(user: Optional[Dict[str, Any]], is_admin: bool = False) -> Dict[str, Any]:
+    """Compute effective VIP status from admin session, owner allowlist, users.is_vip, or vip_email_grants."""
+    if is_admin:
+        return {"is_vip": True, "expires_at": "", "source": "admin"}
     if not user:
-        return False
+        return {"is_vip": False, "expires_at": "", "source": ""}
     email = (user.get("email") or "").strip().lower()
-    return bool(email and email in get_frontier_allowed_emails())
+    if email and email in get_frontier_allowed_emails():
+        return {"is_vip": True, "expires_at": "", "source": "owner"}
+    if int(user.get("is_vip") or 0) == 1 and _is_not_expired(user.get("vip_expires_at")):
+        return {"is_vip": True, "expires_at": (user.get("vip_expires_at") or "").strip(), "source": "vip"}
+    if email:
+        with get_db() as conn:
+            grant = conn.execute(
+                "SELECT expires_at FROM vip_email_grants WHERE email = ?",
+                (email,),
+            ).fetchone()
+        if grant and _is_not_expired(grant["expires_at"]):
+            return {"is_vip": True, "expires_at": (grant["expires_at"] or "").strip(), "source": "grant"}
+    return {"is_vip": False, "expires_at": "", "source": ""}
 
 
-def require_frontier_access(request: Request) -> Dict[str, Any]:
-    """Restrict the Publishing Studies Frontier workspace strictly to allowed owner email(s) or admin."""
+def is_frontier_user_allowed(user: Optional[Dict[str, Any]], is_admin: bool = False) -> bool:
+    return bool(get_user_vip_status(user, is_admin)["is_vip"])
+
+
+def resolve_frontier_access(request: Request) -> Dict[str, Any]:
+    """Resolve visitor VIP status without blocking previewable analytics endpoints."""
     admin_data = verify_signed_token(request.cookies.get("gji_admin_token"))
     if admin_data and admin_data.get("role") == "admin":
-        return {"role": "admin", "email": "admin"}
+        return {"is_vip": True, "role": "admin", "email": "admin", "vip_expires_at": "", "vip_source": "admin"}
 
     user_data = verify_signed_token(request.cookies.get("gji_user_token"))
     if not user_data or user_data.get("role") != "user":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="「出版学前沿」为个人专属工作区，请先使用授权账号登录",
-        )
+        return {"is_vip": False, "role": "guest", "email": "", "vip_expires_at": "", "vip_source": ""}
+
     with get_db() as conn:
         row = conn.execute(
-            "SELECT id, email, is_active FROM users WHERE id = ?",
+            "SELECT id, email, is_active, is_vip, vip_expires_at FROM users WHERE id = ?",
             (user_data.get("uid"),),
         ).fetchone()
     if not row or not row["is_active"]:
+        return {"is_vip": False, "role": "guest", "email": "", "vip_expires_at": "", "vip_source": ""}
+
+    user_dict = dict(row)
+    vip = get_user_vip_status(user_dict, is_admin=False)
+    return {
+        "is_vip": bool(vip["is_vip"]),
+        "role": "user",
+        "id": int(user_dict["id"]),
+        "email": (user_dict["email"] or "").strip().lower(),
+        "vip_expires_at": vip["expires_at"],
+        "vip_source": vip["source"],
+    }
+
+
+def require_frontier_access(request: Request) -> Dict[str, Any]:
+    """Require VIP (admin-granted, owner, or admin) for evidence drill-down and exports."""
+    access = resolve_frontier_access(request)
+    if access["is_vip"]:
+        return access
+    if access["role"] == "guest":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="登录状态已失效，请重新登录",
+            detail="该内容为 VIP 专属权限，请先登录已获授权的账号",
         )
-    email = (row["email"] or "").strip().lower()
-    if email not in get_frontier_allowed_emails():
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="无权访问「出版学前沿」个人专属工作区",
-        )
-    return {"role": "user", "id": int(row["id"]), "email": email}
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="该内容仅限管理员授予的 VIP 账号访问",
+    )
+
+
+def _preview_slice(items: List[Any], limit: int = PREVIEW_TOP_LIMIT) -> tuple[List[Any], int]:
+    arr = list(items or [])
+    return arr[:limit], len(arr)
+
+
+def _sanitize_overview_preview(data: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(data)
+    out["vip_locked"] = True
+    out["preview_limit"] = PREVIEW_TOP_LIMIT
+    out["annual"] = []
+    out["domains"], out["domains_total"] = _preview_slice(data.get("domains", []))
+    out["orientations"], out["orientations_total"] = _preview_slice(data.get("orientations", []))
+    out["countries"], out["countries_total"] = _preview_slice(data.get("countries", []))
+    return out
+
+
+def _sanitize_countries_preview(data: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(data)
+    out["vip_locked"] = True
+    out["preview_limit"] = PREVIEW_TOP_LIMIT
+    out["rca_heatmap"] = {"countries": [], "topics": [], "cells": []}
+    out["top_countries"], out["top_countries_total"] = _preview_slice(data.get("top_countries", []))
+    out["self_vs_external"], out["self_vs_external_total"] = _preview_slice(data.get("self_vs_external", []))
+    out["coauthorship_pairs"], out["coauthorship_pairs_total"] = _preview_slice(data.get("coauthorship_pairs", []))
+    return out
+
+
+def _sanitize_cited_preview(data: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(data)
+    out["vip_locked"] = True
+    out["preview_limit"] = PREVIEW_TOP_LIMIT
+    out["scatter"] = []
+    out["items"], out["total_count"] = _preview_slice(data.get("items", []))
+    return out
+
+
+def _sanitize_flow_preview(data: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(data)
+    out["vip_locked"] = True
+    out["preview_limit"] = PREVIEW_TOP_LIMIT
+    out["sankey"] = {"nodes": [], "links": []}
+    out["inflow_annual"] = {"fields": [], "rows": []}
+    out["diffusion_lag"] = []
+    out["theories"], out["theories_total"] = _preview_slice(data.get("theories", []))
+    return out
+
+
+def _sanitize_north_south_preview(data: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(data)
+    out["vip_locked"] = True
+    out["preview_limit"] = PREVIEW_TOP_LIMIT
+    out["topic_divergence"] = []
+    pr = dict(data.get("parachute_research") or {})
+    pr["annual"] = []
+    out["parachute_research"] = pr
+    out["oa_breakdown"] = []
+    out["publisher_gatekeeping"], out["publisher_gatekeeping_total"] = _preview_slice(data.get("publisher_gatekeeping", []))
+    out["regional_slices"], out["regional_slices_total"] = _preview_slice(data.get("regional_slices", []))
+    return out
 
 
 router = APIRouter(
     prefix="/api/frontier",
     tags=["frontier"],
-    dependencies=[Depends(require_frontier_access)],
 )
 admin_router = APIRouter(prefix="/api/admin/frontier", tags=["frontier-admin"])
 
@@ -173,8 +274,12 @@ def _validate_slice(scope_mode: str, from_year: int, to_year: int, orientation: 
 # ---------------------------------------------------------------------------
 
 @router.get("/meta")
-def frontier_meta() -> Dict[str, Any]:
-    return get_meta()
+def frontier_meta(access: Dict[str, Any] = Depends(resolve_frontier_access)) -> Dict[str, Any]:
+    data = dict(get_meta())
+    data["vip_locked"] = not access["is_vip"]
+    data["is_vip"] = bool(access["is_vip"])
+    data["preview_limit"] = PREVIEW_TOP_LIMIT
+    return data
 
 
 @router.get("/overview")
@@ -187,9 +292,13 @@ def frontier_overview(
     domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation)
-    return get_overview(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code)
+    data = get_overview(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code)
+    if not access["is_vip"]:
+        return _sanitize_overview_preview(data)
+    return {**data, "vip_locked": False}
 
 
 @router.get("/journals")
@@ -201,9 +310,14 @@ def frontier_journals(
     domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    return {"items": get_journal_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code)}
+    items = get_journal_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code)
+    if not access["is_vip"]:
+        sliced, total = _preview_slice(items)
+        return {"items": sliced, "total_count": total, "vip_locked": True, "preview_limit": PREVIEW_TOP_LIMIT}
+    return {"items": items, "total_count": len(items), "vip_locked": False}
 
 
 @router.get("/topics")
@@ -215,9 +329,14 @@ def frontier_topics(
     domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    return {"items": get_topic_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code)}
+    items = get_topic_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code)
+    if not access["is_vip"]:
+        sliced, total = _preview_slice(items)
+        return {"items": sliced, "total_count": total, "vip_locked": True, "preview_limit": PREVIEW_TOP_LIMIT}
+    return {"items": items, "total_count": len(items), "vip_locked": False}
 
 
 @router.get("/countries")
@@ -233,9 +352,10 @@ def frontier_countries(
     geography_scheme: str = Query("china_separate"),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation, geography_scheme)
-    return get_country_analytics(
+    data = get_country_analytics(
         scope_mode=scope_mode,
         from_year=from_year,
         to_year=to_year,
@@ -248,6 +368,9 @@ def frontier_countries(
         exclude_book_history=exclude_book_history,
         domain_code=domain_code,
     )
+    if not access["is_vip"]:
+        return _sanitize_countries_preview(data)
+    return {**data, "vip_locked": False}
 
 
 @router.get("/authors")
@@ -261,16 +384,19 @@ def frontier_authors(
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     limit: int = Query(50, ge=1, le=200),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    return {
-        "items": get_author_stats(
-            scope_mode, from_year, to_year, _parse_types(types), sort_by, exclude_publications, exclude_book_history, domain_code, limit
-        )
-    }
+    items = get_author_stats(
+        scope_mode, from_year, to_year, _parse_types(types), sort_by, exclude_publications, exclude_book_history, domain_code, limit
+    )
+    if not access["is_vip"]:
+        sliced, total = _preview_slice(items)
+        return {"items": sliced, "total_count": total, "vip_locked": True, "preview_limit": PREVIEW_TOP_LIMIT}
+    return {"items": items, "total_count": len(items), "vip_locked": False}
 
 
-@router.get("/authors/{author_id}")
+@router.get("/authors/{author_id}", dependencies=[Depends(require_frontier_access)])
 def frontier_author_detail(
     author_id: int,
     scope_mode: str = Query("filtered"),
@@ -296,9 +422,13 @@ def frontier_highly_cited(
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     limit: int = Query(50, ge=1, le=200),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    return get_highly_cited(metric, scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code, limit)
+    data = get_highly_cited(metric, scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code, limit)
+    if not access["is_vip"]:
+        return _sanitize_cited_preview(data)
+    return {**data, "vip_locked": False}
 
 
 @router.get("/knowledge-flow")
@@ -311,9 +441,13 @@ def frontier_knowledge_flow(
     domain_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation)
-    return get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code)
+    data = get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code)
+    if not access["is_vip"]:
+        return _sanitize_flow_preview(data)
+    return {**data, "vip_locked": False}
 
 
 @router.get("/north-south")
@@ -327,9 +461,10 @@ def frontier_north_south(
     geography_scheme: str = Query("china_separate"),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation, geography_scheme)
-    return get_north_south_comparison(
+    data = get_north_south_comparison(
         scope_mode=scope_mode,
         from_year=from_year,
         to_year=to_year,
@@ -340,9 +475,12 @@ def frontier_north_south(
         exclude_book_history=exclude_book_history,
         domain_code=domain_code,
     )
+    if not access["is_vip"]:
+        return _sanitize_north_south_preview(data)
+    return {**data, "vip_locked": False}
 
 
-@router.get("/works")
+@router.get("/works", dependencies=[Depends(require_frontier_access)])
 def frontier_works(
     scope_mode: str = Query("filtered"),
     from_year: int = Query(2016, ge=1980, le=2100),
@@ -390,7 +528,7 @@ def frontier_works(
     )
 
 
-@router.get("/works/{work_id}")
+@router.get("/works/{work_id}", dependencies=[Depends(require_frontier_access)])
 def frontier_work_detail(work_id: int) -> Dict[str, Any]:
     result = get_work_detail(work_id)
     if not result:
@@ -402,7 +540,7 @@ def frontier_work_detail(work_id: int) -> Dict[str, Any]:
 # Reproducible Exports (CSV / PRISMA / BibTeX)
 # ---------------------------------------------------------------------------
 
-@router.get("/export/works.csv")
+@router.get("/export/works.csv", dependencies=[Depends(require_frontier_access)])
 def export_works_csv(
     scope_mode: str = Query("filtered"),
     from_year: int = Query(2016, ge=1980, le=2100),
@@ -465,7 +603,7 @@ def export_works_csv(
     return _csv_response([dict(r) for r in rows], f"frontier_works_{scope_mode}_{from_year}_{to_year}.csv")
 
 
-@router.get("/export/prisma.csv")
+@router.get("/export/prisma.csv", dependencies=[Depends(require_frontier_access)])
 def export_prisma_csv() -> Response:
     with get_frontier_db() as conn:
         rows = compute_prisma_live(conn)
@@ -484,7 +622,7 @@ def export_prisma_csv() -> Response:
     return _csv_response(flat, "frontier_prisma_audit.csv")
 
 
-@router.get("/export/bibtex")
+@router.get("/export/bibtex", dependencies=[Depends(require_frontier_access)])
 def export_bibtex(
     scope_mode: str = Query("filtered"),
     from_year: int = Query(2016, ge=1980, le=2100),

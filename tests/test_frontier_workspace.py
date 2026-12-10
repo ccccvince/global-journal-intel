@@ -256,35 +256,84 @@ def run_all_tests() -> None:
         alice_cookie = {"gji_user_token": create_signed_token({"role": "user", "uid": alice_uid, "email": "alice@example.com"})}
 
         with TestClient(app) as client:
-            # Verify strict access control: guest -> 401, alice -> 403, vinceyuan@gmail.com -> 200
+            # Verify VIP status in /api/auth/me: guest/alice -> False, owner/admin -> True
+            assert client.get("/api/auth/me").json()["is_vip"] is False
             assert client.get("/api/auth/me").json()["can_access_frontier"] is False
-            assert client.get("/api/auth/me", cookies=alice_cookie).json()["can_access_frontier"] is False
-            assert client.get("/api/auth/me", cookies=owner_cookie).json()["can_access_frontier"] is True
-            assert client.get("/api/auth/me", cookies=admin_cookie).json()["can_access_frontier"] is True
+            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is False
+            assert client.get("/api/auth/me", cookies=owner_cookie).json()["is_vip"] is True
+            assert client.get("/api/auth/me", cookies=admin_cookie).json()["is_vip"] is True
 
+            # Verify strictly VIP-only endpoints (drill-down & exports) reject guests (401) & non-VIP users (403)
             for path in (
-                "/api/frontier/meta",
-                "/api/frontier/overview?scope_mode=filtered",
-                "/api/frontier/countries",
-                "/api/frontier/knowledge-flow",
-                "/api/frontier/north-south",
+                "/api/frontier/works?scope_mode=filtered",
                 "/api/frontier/export/works.csv",
+                "/api/frontier/export/bibtex",
+                "/api/frontier/export/prisma.csv",
             ):
                 assert client.get(path).status_code == 401, f"Guest should get 401 on {path}"
-                assert client.get(path, cookies=alice_cookie).status_code == 403, f"Other user should get 403 on {path}"
+                assert client.get(path, cookies=alice_cookie).status_code == 403, f"Non-VIP should get 403 on {path}"
                 assert client.get(path, cookies=owner_cookie).status_code == 200, f"Owner should get 200 on {path}"
 
-            # HTML & static checks (including Bug #1 drawer fix & Bug #5 Tailwind rebuild)
+            # Verify previewable endpoints return 200 with server-side mosaic sanitization (no chart data, Top-3 lists only!)
+            guest_ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
+            assert guest_ov["vip_locked"] is True
+            assert guest_ov["annual"] == [], "Annual chart series must be stripped for non-VIP"
+            assert len(guest_ov["domains"]) <= 3 and guest_ov["domains_total"] == 9
+            guest_ctry = client.get("/api/frontier/countries").json()
+            assert guest_ctry["vip_locked"] is True and guest_ctry["rca_heatmap"]["cells"] == []
+            assert len(guest_ctry["top_countries"]) <= 3
+            guest_flow = client.get("/api/frontier/knowledge-flow").json()
+            assert guest_flow["vip_locked"] is True and guest_flow["sankey"]["links"] == []
+            assert len(guest_flow["theories"]) <= 3
+            guest_ns = client.get("/api/frontier/north-south").json()
+            assert guest_ns["vip_locked"] is True and guest_ns["topic_divergence"] == [] and guest_ns["oa_breakdown"] == []
+            guest_cited = client.get("/api/frontier/highly-cited").json()
+            assert guest_cited["vip_locked"] is True and guest_cited["scatter"] == [] and len(guest_cited["items"]) <= 3
+
+            # Verify admin manual VIP grant unlocks full charts, lists & exports for Alice, and revocation/expiry re-locks!
+            assert client.post(
+                f"/api/admin/users/{alice_uid}/vip",
+                json={"is_vip": 1, "vip_expires_at": "", "vip_note": "Partner scholar"},
+                cookies=admin_cookie,
+            ).status_code == 200
+            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is True
+            alice_ov = client.get("/api/frontier/overview?scope_mode=filtered", cookies=alice_cookie).json()
+            assert alice_ov["vip_locked"] is False and len(alice_ov["annual"]) > 0 and len(alice_ov["domains"]) == 9
+            assert client.get("/api/frontier/works?scope_mode=filtered", cookies=alice_cookie).status_code == 200
+            assert client.get("/api/frontier/export/works.csv", cookies=alice_cookie).status_code == 200
+
+            # Expired VIP automatically loses access
+            assert client.post(
+                f"/api/admin/users/{alice_uid}/vip",
+                json={"is_vip": 1, "vip_expires_at": "2020-01-01", "vip_note": "Expired"},
+                cookies=admin_cookie,
+            ).status_code == 200
+            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is False
+            assert client.get("/api/frontier/export/works.csv", cookies=alice_cookie).status_code == 403
+
+            # Pre-grant by email + revoke
+            assert client.post(
+                "/api/admin/vip-grants",
+                json={"email": "alice@example.com", "expires_at": "2099-12-31", "note": "Pre-grant"},
+                cookies=admin_cookie,
+            ).status_code == 200
+            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is True
+            assert client.delete("/api/admin/vip-grants/alice@example.com", cookies=admin_cookie).status_code == 200
+            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is False
+            assert client.get("/api/frontier/works?scope_mode=filtered", cookies=alice_cookie).status_code == 403
+
+            # HTML & static checks (always-visible Frontier entry + mosaic lock classes + admin VIP UI)
             home = client.get("/")
             assert home.status_code == 200 and 'id="panel-frontier"' in home.text and "frontier-view-north_south" in home.text
-            assert 'data-main-tab="frontier" class="main-nav-btn hidden' in home.text
+            assert 'data-main-tab="frontier" class="main-nav-btn py-3.5' in home.text
+            assert "frontier-mosaic-stage" in home.text
             fjs = client.get("/static/frontier.js")
-            assert fjs.status_code == 200 and "paper-zh-" in fjs.text and "paper-struct-" in fjs.text
+            assert fjs.status_code == 200 and "paper-zh-" in fjs.text and "paper-struct-" in fjs.text and "renderMosaicChart" in fjs.text
             assert client.get("/static/echarts.min.js").status_code == 200
             tw = client.get("/static/tailwind.min.css")
             assert tw.status_code == 200 and "grid-cols-5" in tw.text
             admin_home = client.get("/admin")
-            assert admin_home.status_code == 200 and 'id="sec-frontier"' in admin_home.text
+            assert admin_home.status_code == 200 and 'id="sec-frontier"' in admin_home.text and 'id="form-vip-grant"' in admin_home.text
 
             # Authenticate client as authorized owner vinceyuan@gmail.com for workspace assertions
             client.cookies.set("gji_user_token", owner_cookie["gji_user_token"])

@@ -260,11 +260,15 @@ window.cacheFrontierPaper = function cacheFrontierPaper(paper) {
   state.paperCache[paper.id] = paper;
 };
 
+window.isUserLoggedIn = function isUserLoggedIn() {
+  return !!state.currentUser;
+};
+
+window.isFrontierVip = function isFrontierVip() {
+  return !!state.canAccessFrontier;
+};
+
 window.switchMainTab = function switchMainTab(tabName) {
-  if (tabName === "frontier" && !state.canAccessFrontier) {
-    showToast("「出版学前沿」仅限授权账号访问", true);
-    return;
-  }
   state.currentMainTab = tabName;
   document.querySelectorAll(".main-panel").forEach((p) => p.classList.add("hidden"));
   const target = document.getElementById(`panel-${tabName}`);
@@ -288,7 +292,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261210_01";
+      script.src = "/static/frontier.js?v=20261210_02";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -3726,27 +3730,27 @@ function syncFrontierNavUI() {
   const topBtn = document.querySelector('.main-nav-btn[data-main-tab="frontier"]');
   const mobBtn = document.querySelector('.mob-nav-btn[data-mob-tab="frontier"]');
   const mobNav = document.getElementById("mobile-bottom-nav");
-  if (topBtn) topBtn.classList.toggle("hidden", !allowed);
-  if (mobBtn) mobBtn.classList.toggle("hidden", !allowed);
+  if (topBtn) topBtn.classList.remove("hidden");
+  if (mobBtn) mobBtn.classList.remove("hidden");
   if (mobNav) {
-    mobNav.classList.toggle("grid-cols-5", allowed);
-    mobNav.classList.toggle("grid-cols-4", !allowed);
+    mobNav.classList.add("grid-cols-5");
+    mobNav.classList.remove("grid-cols-4");
   }
   if (!allowed) {
     const drawer = document.getElementById("frontier-drawer");
     const backdrop = document.getElementById("frontier-drawer-backdrop");
     if (drawer) drawer.classList.add("hidden");
     if (backdrop) backdrop.classList.add("hidden");
-    if (state.currentMainTab === "frontier") {
-      switchMainTab("journals");
-    }
+  }
+  if (window.FrontierWorkspace?.refreshAuth && state.currentMainTab === "frontier") {
+    window.FrontierWorkspace.refreshAuth();
   }
 }
 
 function applyAuthData(res) {
   state.currentUser = res.user;
   state.isAdmin = !!res.is_admin;
-  state.canAccessFrontier = !!res.can_access_frontier;
+  state.canAccessFrontier = !!res.is_vip || !!res.can_access_frontier;
   const adminLink = document.getElementById("nav-admin-link");
   if (adminLink) {
     adminLink.classList.toggle("hidden", !state.isAdmin);
@@ -3755,8 +3759,13 @@ function applyAuthData(res) {
   const slot = document.getElementById("user-auth-slot");
   if (res.user) {
     const display = esc(res.user.nickname || res.user.email);
+    const vipTag = state.canAccessFrontier
+      ? `<span class="px-1.5 py-0.5 rounded bg-[#bf462b] text-white text-[10px] font-semibold tracking-wider leading-none shrink-0">VIP</span>`
+      : "";
     slot.innerHTML = `
-      <span class="px-2 sm:px-2.5 py-1 rounded bg-stone-800 border border-stone-600 text-stone-100 text-xs max-w-[84px] sm:max-w-[110px] truncate">${display}</span>
+      <span class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded bg-stone-800 border border-stone-600 text-stone-100 text-xs max-w-[108px] sm:max-w-[140px]">
+        ${vipTag}<span class="truncate">${display}</span>
+      </span>
       <button onclick="logoutUser()" class="text-stone-400 hover:text-white text-xs whitespace-nowrap">退出</button>
     `;
   } else {
@@ -3770,10 +3779,6 @@ function applyAuthData(res) {
   }
   syncSavedLoginUI();
   syncFrontierNavUI();
-  if (state.pendingFrontierHash && state.canAccessFrontier) {
-    state.pendingFrontierHash = false;
-    switchMainTab("frontier");
-  }
 }
 
 async function refreshUserScopedViews() {
@@ -4584,13 +4589,7 @@ function bindEvents() {
       window.location.hash === "#frontier" ||
       new URLSearchParams(window.location.search).get("tab") === "frontier";
     if (wantsFrontier) {
-      if (state.canAccessFrontier) {
-        switchMainTab("frontier");
-      } else {
-        state.pendingFrontierHash = true;
-        window.openAuthModal?.();
-        showToast("请登录授权账号后进入「出版学前沿」");
-      }
+      switchMainTab("frontier");
     }
   }
 })();

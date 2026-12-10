@@ -282,8 +282,18 @@ def init_db() -> None:
                 nickname TEXT DEFAULT '',
                 role TEXT DEFAULT 'user',
                 is_active INTEGER DEFAULT 1,
+                is_vip INTEGER DEFAULT 0,
+                vip_expires_at TEXT DEFAULT '',
+                vip_note TEXT DEFAULT '',
                 created_at TEXT NOT NULL,
                 last_login_at TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS vip_email_grants (
+                email TEXT PRIMARY KEY,
+                expires_at TEXT DEFAULT '',
+                note TEXT DEFAULT '',
+                created_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS email_codes (
@@ -378,6 +388,16 @@ def init_db() -> None:
         ec_cols = [r[1] for r in conn.execute("PRAGMA table_info(email_codes)").fetchall()]
         if "attempts" not in ec_cols:
             conn.execute("ALTER TABLE email_codes ADD COLUMN attempts INTEGER DEFAULT 0")
+
+        # Users VIP columns migration
+        u_cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
+        for col_name, col_def in [
+            ("is_vip", "INTEGER DEFAULT 0"),
+            ("vip_expires_at", "TEXT DEFAULT ''"),
+            ("vip_note", "TEXT DEFAULT ''"),
+        ]:
+            if col_name not in u_cols:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
 
         # Article cache bilingual translation columns migration
         ac_cols = [r[1] for r in conn.execute("PRAGMA table_info(article_cache)").fetchall()]

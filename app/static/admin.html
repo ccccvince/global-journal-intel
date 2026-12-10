@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261209_06" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_02" />
   <script defer src="/static/chart.umd.min.js?v=4.4.3"></script>
   <style>
     html, body { overflow-x: hidden; background: #f8f7f4; color: #1c1917; }
@@ -675,15 +675,44 @@
         </form>
       </section>
 
-      <!-- 2. Registered Users -->
+      <!-- 2. Registered Users & VIP Authorization -->
       <section id="sec-users" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h2 class="font-editorial text-base font-bold text-[#1c1917]">前台注册用户列表</h2>
+          <div>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">前台注册用户与 VIP 权限授予</h2>
+            <p class="text-xs text-stone-500 mt-0.5">「出版学前沿」对未授权访客默认马赛克锁定图表并仅试看榜单前 3 项；由你在此手动授予 VIP 的账号可解锁全部图表、全量榜单、证据下钻与导出。</p>
+          </div>
           <div class="flex items-center gap-2">
             <input id="users-filter-q" type="text" placeholder="按邮箱或昵称筛选..." class="px-2.5 py-1 text-xs border border-stone-300 rounded w-44" />
             <button onclick="loadUsers()" class="text-xs text-[#bf462b] hover:underline">刷新列表</button>
           </div>
         </div>
+
+        <!-- Quick Grant VIP by Email (supports pre-granting before user registers) -->
+        <form id="form-vip-grant" class="mb-4 p-3.5 rounded bg-[#faf9f6] border border-[#e5e2dc] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end text-xs">
+          <div class="sm:col-span-4">
+            <label class="block text-[11px] text-stone-500 mb-1">按邮箱授予 VIP（未注册也可提前授权）</label>
+            <input id="vip-grant-email" type="email" required placeholder="输入对方邮箱，如 scholar@uni.edu" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-[11px] text-stone-500 mb-1">到期日期（留空 = 永久 VIP）</label>
+            <input id="vip-grant-expires" type="date" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-[11px] text-stone-500 mb-1">备注（选填）</label>
+            <input id="vip-grant-note" type="text" maxlength="120" placeholder="如：合作学者 / 课题组成员" class="w-full px-2.5 py-1.5 border border-stone-300 rounded bg-white" />
+          </div>
+          <div class="sm:col-span-2">
+            <button type="submit" class="w-full px-3 py-1.5 rounded bg-[#bf462b] hover:bg-[#9c351e] text-white font-medium transition">授予 VIP</button>
+          </div>
+        </form>
+
+        <!-- Active Pre-Granted / Whitelisted VIP Emails -->
+        <div id="vip-grants-wrap" class="hidden mb-4 text-xs">
+          <div class="text-[11px] text-stone-500 mb-1.5">已手动授权 VIP 邮箱清单（含未注册预授权）：</div>
+          <div id="vip-grants-list" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
         <div class="overflow-x-auto">
           <table class="w-full text-sm border-collapse">
             <thead>
@@ -691,6 +720,7 @@
                 <th class="text-left py-2.5 px-3">ID</th>
                 <th class="text-left py-2.5 px-3">注册邮箱</th>
                 <th class="text-left py-2.5 px-3">昵称</th>
+                <th class="text-center py-2.5 px-3">VIP 权限</th>
                 <th class="text-left py-2.5 px-3">注册时间</th>
                 <th class="text-left py-2.5 px-3">最近登录</th>
                 <th class="text-center py-2.5 px-3">状态</th>
@@ -1400,6 +1430,36 @@
       toggleProviderFields();
     }
 
+    function escAdmin(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderVipGrants(grants) {
+      const wrap = document.getElementById("vip-grants-wrap");
+      const box = document.getElementById("vip-grants-list");
+      if (!wrap || !box) return;
+      if (!grants || !grants.length) {
+        wrap.classList.add("hidden");
+        box.innerHTML = "";
+        return;
+      }
+      wrap.classList.remove("hidden");
+      box.innerHTML = grants.map(g => {
+        const exp = g.expires_at ? `至 ${escAdmin(g.expires_at)}` : "永久";
+        const reg = g.user_id ? "已注册" : "待注册";
+        const note = g.note ? ` · ${escAdmin(g.note)}` : "";
+        return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#1c1917]">
+          <span class="font-medium">${escAdmin(g.email)}</span>
+          <span class="text-[10px] text-[#bf462b]">${exp} · ${reg}${note}</span>
+          <button type="button" data-revoke-vip-email="${escAdmin(g.email)}" class="text-stone-400 hover:text-[#9c351e] font-bold px-0.5" title="撤销 VIP">&times;</button>
+        </span>`;
+      }).join("");
+    }
+
     function renderUsersTable() {
       const q = (document.getElementById("users-filter-q")?.value || "").trim().toLowerCase();
       const users = q
@@ -1407,29 +1467,96 @@
         : cachedUsers;
       const tbody = document.getElementById("users-tbody");
       if (!users.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-stone-400 text-xs">${q ? "无匹配注册用户" : "暂无前台注册用户"}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-stone-400 text-xs">${q ? "无匹配注册用户" : "暂无前台注册用户"}</td></tr>`;
         return;
       }
-      tbody.innerHTML = users.map(u => `
+      tbody.innerHTML = users.map(u => {
+        const isOwner = u.vip_source === "owner";
+        const isVip = !!u.vip_effective;
+        const vipBadge = isOwner
+          ? `<span class="px-2 py-0.5 rounded text-xs bg-[#1c1917] text-white font-medium">永久 VIP（站主）</span>`
+          : isVip
+          ? `<span class="px-2 py-0.5 rounded text-xs bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-semibold">VIP${u.vip_expires_at ? ` · 至 ${escAdmin(u.vip_expires_at)}` : " · 永久"}</span>`
+          : `<span class="px-2 py-0.5 rounded text-xs bg-stone-100 text-stone-500">普通试看</span>`;
+        const vipBtn = isOwner
+          ? ""
+          : isVip
+          ? `<button onclick="toggleUserVip(${u.id}, 0)" class="text-amber-700 hover:underline">取消 VIP</button>`
+          : `<button onclick="toggleUserVip(${u.id}, 1)" class="text-[#bf462b] font-semibold hover:underline">设为 VIP</button>`;
+        return `
         <tr class="border-b border-stone-100 hover:bg-[#f8f7f4]">
           <td class="py-2.5 px-3 text-xs text-stone-500">${u.id}</td>
-          <td class="py-2.5 px-3 font-medium text-[#1c1917]">${u.email}</td>
-          <td class="py-2.5 px-3 text-stone-600">${u.nickname || "-"}</td>
-          <td class="py-2.5 px-3 text-xs text-stone-500 font-mono">${u.created_at}</td>
-          <td class="py-2.5 px-3 text-xs text-stone-500 font-mono">${u.last_login_at || "-"}</td>
+          <td class="py-2.5 px-3 font-medium text-[#1c1917]">${escAdmin(u.email)}</td>
+          <td class="py-2.5 px-3 text-stone-600">${escAdmin(u.nickname || "-")}</td>
+          <td class="py-2.5 px-3 text-center whitespace-nowrap">${vipBadge}</td>
+          <td class="py-2.5 px-3 text-xs text-stone-500 font-mono">${escAdmin(u.created_at)}</td>
+          <td class="py-2.5 px-3 text-xs text-stone-500 font-mono">${escAdmin(u.last_login_at || "-")}</td>
           <td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded text-xs ${u.is_active ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}">${u.is_active ? "正常" : "已停用"}</span></td>
-          <td class="py-2.5 px-3 text-right space-x-2 text-xs">
+          <td class="py-2.5 px-3 text-right space-x-2 text-xs whitespace-nowrap">
+            ${vipBtn}
             <button onclick="toggleUser(${u.id}, ${u.is_active ? 0 : 1})" class="text-[#1b2a4a] hover:underline">${u.is_active ? "停用" : "启用"}</button>
             <button onclick="deleteUser(${u.id})" class="text-[#9c351e] hover:underline">删除</button>
           </td>
-        </tr>
-      `).join("");
+        </tr>`;
+      }).join("");
     }
 
     window.loadUsers = async () => {
-      cachedUsers = await api("/api/admin/users");
+      const [users, grants] = await Promise.all([
+        api("/api/admin/users"),
+        api("/api/admin/vip-grants").catch(() => []),
+      ]);
+      cachedUsers = users;
       renderUsersTable();
+      renderVipGrants(grants);
     };
+
+    window.toggleUserVip = async (id, vip) => {
+      try {
+        await api(`/api/admin/users/${id}/vip`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_vip: vip ? 1 : 0, vip_expires_at: "", vip_note: "" }),
+        });
+        toast(vip ? "已授予该用户永久 VIP 权限" : "已取消该用户的 VIP 权限");
+        loadUsers();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
+
+    document.getElementById("form-vip-grant")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("vip-grant-email").value.trim();
+      const expires_at = document.getElementById("vip-grant-expires").value.trim();
+      const note = document.getElementById("vip-grant-note").value.trim();
+      try {
+        await api("/api/admin/vip-grants", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, expires_at, note }),
+        });
+        toast(`已授予 ${email} VIP 权限`);
+        document.getElementById("form-vip-grant").reset();
+        loadUsers();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById("vip-grants-list")?.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-revoke-vip-email]");
+      if (!btn) return;
+      const email = btn.dataset.revokeVipEmail;
+      if (!confirm(`确定撤销 ${email} 的 VIP 权限？`)) return;
+      try {
+        await api(`/api/admin/vip-grants/${encodeURIComponent(email)}`, { method: "DELETE" });
+        toast(`已撤销 ${email} 的 VIP 权限`);
+        loadUsers();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
 
     window.toggleUser = async (id, active) => {
       await api(`/api/admin/users/${id}?is_active=${active}`, { method: "PATCH" });
