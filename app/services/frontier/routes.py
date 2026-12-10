@@ -161,8 +161,10 @@ def _sanitize_overview_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     out["preview_limit"] = PREVIEW_TOP_LIMIT
     out["annual"] = []
     out["orientation_annual"] = []
+    out["method_annual"] = []
     out["domain_orientation_matrix"] = {"domains": [], "orientations": [], "cells": []}
     out["domains"], out["domains_total"] = _preview_slice(data.get("domains", []))
+    out["methods"], out["methods_total"] = _preview_slice(data.get("methods", []))
     out["orientations"], out["orientations_total"] = _preview_slice(data.get("orientations", []))
     out["countries"], out["countries_total"] = _preview_slice(data.get("countries", []))
     return out
@@ -300,6 +302,7 @@ def frontier_overview(
     types: str = Query("article,review"),
     orientation: str = Query(""),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     exclude_l3_comm: bool = Query(False),
@@ -308,7 +311,7 @@ def frontier_overview(
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation)
-    data = get_overview(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa)
+    data = get_overview(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
     if not access["is_vip"]:
         return _sanitize_overview_preview(data)
     return {**data, "vip_locked": False}
@@ -321,6 +324,7 @@ def frontier_journals(
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     exclude_l3_comm: bool = Query(False),
@@ -330,7 +334,7 @@ def frontier_journals(
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
     doc_types = _parse_types(types)
-    items = get_journal_stats(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa)
+    items = get_journal_stats(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
     if not access["is_vip"]:
         sliced, total = _preview_slice(items)
         return {
@@ -340,7 +344,7 @@ def frontier_journals(
             "vip_locked": True,
             "preview_limit": PREVIEW_TOP_LIMIT,
         }
-    cmat = get_journal_citation_matrix(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa)
+    cmat = get_journal_citation_matrix(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
     return {"items": items, "citation_matrix": cmat, "total_count": len(items), "vip_locked": False}
 
 
@@ -351,6 +355,7 @@ def frontier_topics(
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     exclude_l3_comm: bool = Query(False),
@@ -360,7 +365,7 @@ def frontier_topics(
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
     doc_types = _parse_types(types)
-    items = get_topic_stats(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa)
+    items = get_topic_stats(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
     if not access["is_vip"]:
         sliced, total = _preview_slice(items)
         return {
@@ -371,7 +376,7 @@ def frontier_topics(
             "vip_locked": True,
             "preview_limit": PREVIEW_TOP_LIMIT,
         }
-    evo = get_topic_evolution_and_bursts(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa)
+    evo = get_topic_evolution_and_bursts(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
     return {
         "items": items,
         "evolution": evo["evolution"],
@@ -389,6 +394,7 @@ def frontier_countries(
     types: str = Query("article,review"),
     orientation: str = Query(""),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     perspective: str = Query("producer", pattern="^(producer|subject)$"),
     counting: str = Query("full", pattern="^(full|fractional)$"),
     geography_scheme: str = Query("china_separate"),
@@ -415,6 +421,7 @@ def frontier_countries(
         exclude_l3_comm=exclude_l3_comm,
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
+        method_code=method_code,
     )
     if not access["is_vip"]:
         return _sanitize_countries_preview(data)
@@ -428,6 +435,7 @@ def frontier_authors(
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     sort_by: str = Query("prolific", pattern="^(prolific|local_impact|bridging)$"),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
@@ -440,7 +448,7 @@ def frontier_authors(
     _validate_slice(scope_mode, from_year, to_year)
     doc_types = _parse_types(types)
     items = get_author_stats(
-        scope_mode, from_year, to_year, doc_types, sort_by, exclude_publications, exclude_book_history, domain_code, limit, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa
+        scope_mode, from_year, to_year, doc_types, sort_by, exclude_publications, exclude_book_history, domain_code, limit, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code
     )
     if not access["is_vip"]:
         sliced, total = _preview_slice(items)
@@ -452,7 +460,7 @@ def frontier_authors(
             "preview_limit": PREVIEW_TOP_LIMIT,
         }
     graph = get_author_coauthorship_graph(
-        scope_mode, from_year, to_year, doc_types, sort_by, exclude_publications, exclude_book_history, domain_code, top_authors=items, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa
+        scope_mode, from_year, to_year, doc_types, sort_by, exclude_publications, exclude_book_history, domain_code, top_authors=items, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code
     )
     return {"items": items, "coauthorship_graph": graph, "total_count": len(items), "vip_locked": False}
 
@@ -480,6 +488,7 @@ def frontier_highly_cited(
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     exclude_l3_comm: bool = Query(False),
@@ -489,7 +498,7 @@ def frontier_highly_cited(
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    data = get_highly_cited(metric, scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code, limit, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa)
+    data = get_highly_cited(metric, scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code, limit, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code)
     if not access["is_vip"]:
         return _sanitize_cited_preview(data)
     return {**data, "vip_locked": False}
@@ -503,6 +512,7 @@ def frontier_knowledge_flow(
     types: str = Query("article,review"),
     orientation: str = Query(""),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     exclude_l3_comm: bool = Query(False),
@@ -511,7 +521,7 @@ def frontier_knowledge_flow(
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation)
-    data = get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa)
+    data = get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code)
     if not access["is_vip"]:
         return _sanitize_flow_preview(data)
     return {**data, "vip_locked": False}
@@ -525,6 +535,7 @@ def frontier_north_south(
     types: str = Query("article,review"),
     orientation: str = Query(""),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     geography_scheme: str = Query("china_separate"),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
@@ -547,6 +558,7 @@ def frontier_north_south(
         exclude_l3_comm=exclude_l3_comm,
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
+        method_code=method_code,
     )
     if not access["is_vip"]:
         return _sanitize_north_south_preview(data)
@@ -566,6 +578,7 @@ def frontier_works(
     topic_code: str = Query(""),
     theory_code: str = Query(""),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     author_id: Optional[int] = Query(None, ge=1),
     analytical_group: str = Query(""),
     geography_scheme: str = Query("china_separate"),
@@ -592,6 +605,7 @@ def frontier_works(
         topic_code=topic_code,
         theory_code=theory_code,
         domain_code=domain_code,
+        method_code=method_code,
         author_id=author_id,
         analytical_group=analytical_group,
         geography_scheme=geography_scheme,
@@ -632,6 +646,7 @@ def export_works_csv(
     topic_code: str = Query(""),
     theory_code: str = Query(""),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     exclude_l3_comm: bool = Query(False),
@@ -643,7 +658,7 @@ def export_works_csv(
     _validate_slice(scope_mode, from_year, to_year, orientation)
     where, params = _filters(
         scope_mode, from_year, to_year, _parse_types(types), orientation, country, study_country, source_id,
-        exclude_publications=exclude_publications, exclude_book_history=exclude_book_history, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, domain_code=domain_code,
+        exclude_publications=exclude_publications, exclude_book_history=exclude_book_history, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, domain_code=domain_code, method_code=method_code,
     )
     if topic_code:
         where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"
@@ -671,6 +686,8 @@ def export_works_csv(
                     FROM frontier_work_study_countries sc WHERE sc.work_id = w.id) AS study_countries,
                    (SELECT GROUP_CONCAT(DISTINCT d.domain_name)
                     FROM frontier_work_domains d WHERE d.work_id = w.id) AS domains,
+                   (SELECT GROUP_CONCAT(DISTINCT m.method_name)
+                    FROM frontier_work_methods m WHERE m.work_id = w.id) AS methods,
                    (SELECT GROUP_CONCAT(DISTINCT t.topic_name)
                     FROM frontier_work_topics t WHERE t.work_id = w.id) AS topics,
                    (SELECT GROUP_CONCAT(DISTINCT th.theory_name)
@@ -717,6 +734,7 @@ def export_bibtex(
     topic_code: str = Query(""),
     theory_code: str = Query(""),
     domain_code: str = Query(""),
+    method_code: str = Query(""),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     exclude_l3_comm: bool = Query(False),
@@ -727,7 +745,7 @@ def export_bibtex(
     _validate_slice(scope_mode, from_year, to_year, orientation)
     where, params = _filters(
         scope_mode, from_year, to_year, _parse_types(types), orientation, country, study_country, source_id,
-        exclude_publications=exclude_publications, exclude_book_history=exclude_book_history, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, domain_code=domain_code,
+        exclude_publications=exclude_publications, exclude_book_history=exclude_book_history, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, domain_code=domain_code, method_code=method_code,
     )
     if topic_code:
         where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"

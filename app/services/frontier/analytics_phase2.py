@@ -59,10 +59,11 @@ def get_country_analytics(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> Dict[str, Any]:
     key = (
         f"countries|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|"
-        f"{orientation}|{perspective}|{counting}|{geography_scheme}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}"
+        f"{orientation}|{perspective}|{counting}|{geography_scheme}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}|{method_code}"
     )
     cached = _cache_get(key)
     if cached:
@@ -76,6 +77,7 @@ def get_country_analytics(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     with get_frontier_db() as conn:
         works_rows = conn.execute(
@@ -339,8 +341,9 @@ def get_knowledge_flow(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> Dict[str, Any]:
-    key = f"flow|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}"
+    key = f"flow|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}|{method_code}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -353,6 +356,7 @@ def get_knowledge_flow(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
 
@@ -619,10 +623,11 @@ def get_north_south_comparison(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> Dict[str, Any]:
     key = (
         f"ns|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|"
-        f"{orientation}|{geography_scheme}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}"
+        f"{orientation}|{geography_scheme}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}|{method_code}"
     )
     cached = _cache_get(key)
     if cached:
@@ -636,6 +641,7 @@ def get_north_south_comparison(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     with get_frontier_db() as conn:
         works_rows = conn.execute(

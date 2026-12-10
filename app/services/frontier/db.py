@@ -222,6 +222,20 @@ def init_frontier_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_frontier_work_domains_code
                 ON frontier_work_domains(domain_code, work_id);
 
+            CREATE TABLE IF NOT EXISTS frontier_work_methods (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                work_id INTEGER NOT NULL,
+                method_code TEXT NOT NULL,
+                method_name TEXT NOT NULL,
+                confidence REAL NOT NULL DEFAULT 0.0,
+                created_at TEXT NOT NULL,
+                UNIQUE (work_id, method_code),
+                FOREIGN KEY (work_id) REFERENCES frontier_works(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_frontier_work_methods_code
+                ON frontier_work_methods(method_code, work_id);
+
             CREATE TABLE IF NOT EXISTS frontier_research_orientations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 work_id INTEGER NOT NULL,

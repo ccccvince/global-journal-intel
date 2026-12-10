@@ -14,6 +14,8 @@ from .config import (
     PUBLISHER_GROUP_LABELS,
     PUBLISHING_DOMAINS,
     PUBLISHING_DOMAIN_LABELS,
+    RESEARCH_METHODS,
+    RESEARCH_METHOD_LABELS,
     RESEARCH_ORIENTATIONS,
     SCOPE_MODES,
     TOPICS,
@@ -35,7 +37,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-CACHE_NAMESPACE = "v8:"
+CACHE_NAMESPACE = "v9:"
 
 
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
@@ -96,6 +98,7 @@ def _filters(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     domain_code: str = "",
+    method_code: str = "",
     include_disabled: bool = False,
 ) -> Tuple[str, List[Any]]:
     clauses = ["w.publication_year BETWEEN ? AND ?"]
@@ -141,6 +144,11 @@ def _filters(
             "EXISTS (SELECT 1 FROM frontier_work_domains d WHERE d.work_id = w.id AND d.domain_code = ?)"
         )
         params.append(domain_code.upper())
+    if method_code:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM frontier_work_methods m WHERE m.work_id = w.id AND m.method_code = ?)"
+        )
+        params.append(method_code.upper())
     if country:
         clauses.append(
             """
@@ -203,6 +211,7 @@ def get_meta() -> Dict[str, Any]:
         "scope_modes": SCOPE_MODES,
         "document_types": DOCUMENT_TYPES,
         "research_orientations": RESEARCH_ORIENTATIONS,
+        "research_methods": RESEARCH_METHOD_LABELS,
         "publishing_domains": PUBLISHING_DOMAIN_LABELS,
         "geography_schemes": GEOGRAPHY_SCHEMES,
         "analytical_groups": ANALYTICAL_GROUPS,
@@ -230,8 +239,9 @@ def get_overview(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> Dict[str, Any]:
-    key = f"overview|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}"
+    key = f"overview|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}|{method_code}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -247,6 +257,7 @@ def get_overview(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     with get_frontier_db() as conn:
         totals = conn.execute(
@@ -311,6 +322,39 @@ def get_overview(
             """,
             params,
         ).fetchall()
+
+        method_rows = conn.execute(
+            f"""
+            SELECT m.method_code, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_work_methods m ON m.work_id = w.id
+            WHERE {where}
+            GROUP BY m.method_code
+            """,
+            params,
+        ).fetchall()
+
+        method_annual_rows = conn.execute(
+            f"""
+            SELECT w.publication_year AS year, m.method_code, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_work_methods m ON m.work_id = w.id
+            WHERE {where} AND w.publication_year IS NOT NULL
+            GROUP BY w.publication_year, m.method_code
+            ORDER BY w.publication_year
+            """,
+            params,
+        ).fetchall()
+
+        method_coverage = conn.execute(
+            f"""
+            SELECT COUNT(DISTINCT m.work_id) AS works
+            {_base_joins()}
+            JOIN frontier_work_methods m ON m.work_id = w.id
+            WHERE {where}
+            """,
+            params,
+        ).fetchone()[0]
 
         ori_annual_rows = conn.execute(
             f"""
@@ -443,11 +487,39 @@ def get_overview(
                 }
             )
 
+    # Research methods distribution & annual evolution
+    method_map = {r["method_code"]: int(r["works"]) for r in method_rows}
+    methods_out = sorted(
+        [
+            {
+                "code": code,
+                "name": name,
+                "desc": desc,
+                "works": method_map.get(code, 0),
+                "share": round(method_map.get(code, 0) / total_w, 4) if totals_dict["works"] else 0.0,
+            }
+            for code, name, desc, _ in RESEARCH_METHODS
+        ],
+        key=lambda x: x["works"],
+        reverse=True,
+    )
+    method_keys = [code for code, _, _, _ in RESEARCH_METHODS]
+    m_yr_map: Dict[int, Dict[str, int]] = {}
+    for r in method_annual_rows:
+        yr = int(r["year"])
+        m_yr_map.setdefault(yr, {k: 0 for k in method_keys})[r["method_code"]] = int(r["works"])
+    method_annual = [
+        {"year": yr, **{k: m_yr_map[yr].get(k, 0) for k in method_keys}}
+        for yr in sorted(m_yr_map)
+    ]
+
     payload = {
-        "totals": totals_dict,
+        "totals": {**totals_dict, "method_tagged_works": int(method_coverage or 0)},
         "annual": [dict(r) for r in annual],
         "orientations": [dict(r) for r in orientations],
         "orientation_annual": orientation_annual,
+        "methods": methods_out,
+        "method_annual": method_annual,
         "domain_orientation_matrix": {
             "domains": [{"code": c, "name": n} for c, n, _, _ in PUBLISHING_DOMAINS],
             "orientations": [{"code": k, "label": RESEARCH_ORIENTATIONS[k]} for k in ori_keys],
@@ -465,6 +537,7 @@ def get_overview(
             "to_year": to_year,
             "document_types": list(document_types or []),
             "orientation": orientation,
+            "method_code": method_code,
             "exclude_publications": exclude_publications,
         },
     }
@@ -483,6 +556,7 @@ def get_journal_stats(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> List[Dict[str, Any]]:
     where, params = _filters(
         scope_mode, from_year, to_year, document_types,
@@ -492,6 +566,7 @@ def get_journal_stats(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
     with get_frontier_db() as conn:
@@ -555,11 +630,12 @@ def get_journal_citation_matrix(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> Dict[str, Any]:
     """L1–L5 internal journal-to-journal citation matrix from local citation edges."""
     key = (
         f"jcite:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}"
+        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}"
     )
     cached = _cache_get(key)
     if cached:
@@ -573,6 +649,7 @@ def get_journal_citation_matrix(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     subq = f"SELECT w.id {_base_joins()} WHERE {where}"
     with get_frontier_db() as conn:
@@ -638,6 +715,7 @@ def get_topic_stats(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> List[Dict[str, Any]]:
     where, params = _filters(
         scope_mode, from_year, to_year, document_types,
@@ -647,6 +725,7 @@ def get_topic_stats(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
     with get_frontier_db() as conn:
@@ -716,11 +795,12 @@ def get_topic_evolution_and_bursts(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> Dict[str, Any]:
     """Annual evolution stream (Top 8 topics) + CiteSpace-style topic burst detection."""
     key = (
         f"tevo:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}"
+        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}"
     )
     cached = _cache_get(key)
     if cached:
@@ -734,6 +814,7 @@ def get_topic_evolution_and_bursts(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     with get_frontier_db() as conn:
         yr_tot_rows = conn.execute(
@@ -843,6 +924,7 @@ def get_author_stats(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> List[Dict[str, Any]]:
     where, params = _filters(
         scope_mode, from_year, to_year, document_types,
@@ -852,6 +934,7 @@ def get_author_stats(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     order_sql = {
         "prolific": "works DESC, local_citations DESC, global_citations DESC",
@@ -907,18 +990,19 @@ def get_author_coauthorship_graph(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> Dict[str, Any]:
     """Co-authorship network among leading publishing-studies scholars."""
     key = (
         f"agraph:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{sort_by}:{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}"
+        f"{sort_by}:{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}"
     )
     cached = _cache_get(key)
     if cached:
         return cached
 
     authors = (top_authors or get_author_stats(
-        scope_mode, from_year, to_year, document_types, sort_by, exclude_publications, exclude_book_history, domain_code, 45, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa
+        scope_mode, from_year, to_year, document_types, sort_by, exclude_publications, exclude_book_history, domain_code, 45, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code
     ))[:45]
     if not authors:
         return {"nodes": [], "links": []}
@@ -932,6 +1016,7 @@ def get_author_coauthorship_graph(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     subq = f"SELECT w.id {_base_joins()} WHERE {where}"
     id_placeholders = ",".join("?" for _ in a_ids)
@@ -1073,6 +1158,7 @@ def get_highly_cited(
     exclude_l3_comm: bool = False,
     exclude_latam: bool = False,
     exclude_africa: bool = False,
+    method_code: str = "",
 ) -> Dict[str, Any]:
     where, params = _filters(
         scope_mode, from_year, to_year, document_types,
@@ -1082,6 +1168,7 @@ def get_highly_cited(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     if metric == "external_seminal":
         with get_frontier_db() as conn:
@@ -1167,6 +1254,7 @@ def list_works(
     topic_code: str = "",
     theory_code: str = "",
     domain_code: str = "",
+    method_code: str = "",
     author_id: Optional[int] = None,
     analytical_group: str = "",
     geography_scheme: str = "china_separate",
@@ -1195,6 +1283,7 @@ def list_works(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         domain_code=domain_code,
+        method_code=method_code,
     )
     if topic_code:
         where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"
@@ -1287,6 +1376,10 @@ def get_work_detail(work_id: int) -> Optional[Dict[str, Any]]:
             "SELECT domain_code, domain_name, confidence FROM frontier_work_domains WHERE work_id = ? ORDER BY domain_code",
             (work_id,),
         ).fetchall()
+        methods = conn.execute(
+            "SELECT method_code, method_name, confidence FROM frontier_work_methods WHERE work_id = ? ORDER BY confidence DESC, method_code",
+            (work_id,),
+        ).fetchall()
         theories = conn.execute(
             "SELECT theory_code, theory_name, source_discipline, matched_terms_json, confidence FROM frontier_work_theories WHERE work_id = ? ORDER BY confidence DESC",
             (work_id,),
@@ -1302,6 +1395,7 @@ def get_work_detail(work_id: int) -> Optional[Dict[str, Any]]:
     result = dict(row)
     result["authors"] = [dict(r) for r in authors]
     result["domains"] = [dict(r) for r in domains]
+    result["methods"] = [dict(r) for r in methods]
     result["topics"] = [dict(r) for r in topics]
     result["theories"] = [dict(r) for r in theories]
     result["study_countries"] = [

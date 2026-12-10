@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Tuple
 from .config import (
     BOUNDARY_RULES_VERSION,
     PUBLISHING_DOMAINS,
+    RESEARCH_METHODS,
     RULE_A_BROAD_PATTERNS,
     RULE_A_STRONG_PATTERNS,
     RULE_B_PATTERNS,
@@ -239,6 +240,11 @@ _COMPILED_DOMAINS: List[Tuple[str, str, List[re.Pattern]]] = [
 _COMPILED_THEORIES: List[Tuple[str, str, str, str, List[re.Pattern]]] = [
     (code, name_zh, name_en, source_disc, _compile_phrase_patterns(phrases))
     for code, name_zh, name_en, source_disc, phrases in THEORIES
+]
+
+_COMPILED_METHODS: List[Tuple[str, str, List[re.Pattern]]] = [
+    (code, name, [re.compile(p, re.IGNORECASE) for p in pats])
+    for code, name, _desc, pats in RESEARCH_METHODS
 ]
 
 
@@ -568,6 +574,21 @@ def classify_domains(work: Dict[str, Any], journal_name: str = "") -> List[Tuple
     return out
 
 
+def classify_methods(work: Dict[str, Any], journal_name: str = "") -> List[Tuple[str, str, float]]:
+    """Map work to canonical publishing-studies research methods (M01-M08, multi-label)."""
+    text = f"{work.get('title') or ''}\n{work.get('abstract') or ''}"
+    out: List[Tuple[str, str, float]] = []
+    seen = set()
+    for code, name, patterns in _COMPILED_METHODS:
+        hit_count = sum(1 for pat in patterns if pat.search(text))
+        if hit_count:
+            out.append((code, name, min(0.95, 0.62 + 0.09 * hit_count)))
+            seen.add(code)
+    if (journal_name or "").strip().lower() == "book history" and "M08" not in seen:
+        out.append(("M08", "史料档案与理论概念建构", 0.72))
+    return out
+
+
 def classify_theories(work: Dict[str, Any]) -> List[Dict[str, Any]]:
     text = f"{work.get('title') or ''}\n{work.get('abstract') or ''}"
     out: List[Dict[str, Any]] = []
@@ -662,6 +683,18 @@ def persist_work_classification(conn, work_id: int, work: Dict[str, Any], journa
         conn.execute(
             """
             INSERT INTO frontier_work_domains (work_id, domain_code, domain_name, confidence, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (work_id, code, name, confidence, now),
+        )
+
+    # 8 Publishing Studies Research Methods
+    methods = classify_methods(work, work.get("journal_name") or "")
+    conn.execute("DELETE FROM frontier_work_methods WHERE work_id = ?", (work_id,))
+    for code, name, confidence in methods:
+        conn.execute(
+            """
+            INSERT INTO frontier_work_methods (work_id, method_code, method_name, confidence, created_at)
             VALUES (?, ?, ?, ?, ?)
             """,
             (work_id, code, name, confidence, now),

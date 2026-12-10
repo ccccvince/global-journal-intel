@@ -25,7 +25,7 @@ def run_all_tests() -> None:
         from app.services.frontier.analytics import _annualized_growth, clear_analysis_cache
         from app.services.frontier.db import get_frontier_db, init_frontier_db
         from app.services.frontier.geography import extract_study_countries
-        from app.services.frontier.scope import classify_theories, classify_topics, classify_work, persist_work_classification
+        from app.services.frontier.scope import classify_methods, classify_theories, classify_topics, classify_work, persist_work_classification
         from app.services.frontier.sync import _extract_apc_usd
 
         init_db()
@@ -90,10 +90,13 @@ def run_all_tests() -> None:
         sc_codes = {x["country_code"] for x in sc_kenya}
         assert "KE" in sc_codes and "REG_AFRICA" in sc_codes, sc_kenya
 
-        # 5. Verify theories detection
+        # 5. Verify theories & research methods detection
         th = classify_theories({"title": "Bourdieu field theory and platformization in scholarly publishing", "abstract": "Epistemic injustice and bibliodiversity"})
         th_codes = {x["theory_code"] for x in th}
         assert {"TH01", "TH02", "TH05", "TH10"}.issubset(th_codes), th_codes
+        m_hits = classify_methods({"title": "A bibliometric analysis and survey of journal editors", "abstract": "Using Scopus dataset and interviews"})
+        m_codes = {m[0] for m in m_hits}
+        assert {"M01", "M02", "M03"}.issubset(m_codes), m_hits
 
         # 6. Seed realistic multi-country / North-South / Knowledge Flow fixture works
         now = "2026-12-09 00:00:00 UTC"
@@ -278,8 +281,9 @@ def run_all_tests() -> None:
             guest_ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
             assert guest_ov["vip_locked"] is True
             assert guest_ov["annual"] == [], "Annual chart series must be stripped for non-VIP"
-            assert guest_ov["orientation_annual"] == [] and guest_ov["domain_orientation_matrix"]["cells"] == []
+            assert guest_ov["orientation_annual"] == [] and guest_ov["method_annual"] == [] and guest_ov["domain_orientation_matrix"]["cells"] == []
             assert len(guest_ov["domains"]) <= 3 and guest_ov["domains_total"] == 9
+            assert len(guest_ov["methods"]) <= 3 and guest_ov["methods_total"] == 8
             guest_j = client.get("/api/frontier/journals").json()
             assert guest_j["vip_locked"] is True and guest_j["citation_matrix"]["cells"] == []
             guest_t = client.get("/api/frontier/topics").json()
@@ -353,6 +357,9 @@ def run_all_tests() -> None:
             ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
             assert ov["totals"]["works"] == 5, ov["totals"]
             assert len(ov["domains"]) == 9, ov["domains"]
+            assert len(ov["methods"]) == 8 and len(ov["method_annual"]) >= 1
+            ov_m04 = client.get("/api/frontier/overview?scope_mode=filtered&method_code=M04").json()
+            assert ov_m04["totals"]["works"] >= 1, ov_m04["totals"]
             assert len(ov["domain_orientation_matrix"]["cells"]) == 36
             assert len(ov["orientation_annual"]) >= 1
             j_vip = client.get("/api/frontier/journals?scope_mode=filtered").json()

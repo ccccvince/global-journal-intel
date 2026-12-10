@@ -56,6 +56,8 @@
     if (orientation) p.set("orientation", orientation);
     const domain = $("frontier-domain")?.value || "";
     if (domain) p.set("domain_code", domain);
+    const method = $("frontier-method")?.value || "";
+    if (method) p.set("method_code", method);
     if ($("frontier-exclude-pub")?.checked) p.set("exclude_publications", "true");
     if ($("frontier-exclude-bh")?.checked) p.set("exclude_book_history", "true");
     if ($("frontier-exclude-l3")?.checked) p.set("exclude_l3_comm", "true");
@@ -426,6 +428,32 @@
       domBox.innerHTML = domCards + domTail;
     }
 
+    // Research Methods Distribution (clickable)
+    const methodRows = data.methods || [];
+    const maxMethod = Math.max(1, ...methodRows.map((m) => m.works || 0));
+    const methodCovEl = $("frontier-method-coverage");
+    if (methodCovEl) {
+      const tagged = Number(t.method_tagged_works || 0);
+      methodCovEl.textContent = t.works ? `显式命中 ${fmt(tagged)}/${fmt(t.works)} (${pct(tagged / t.works)})` : "";
+    }
+    const methodBox = $("frontier-methods");
+    if (methodBox) {
+      methodBox.innerHTML =
+        (methodRows
+          .map((m) => {
+            const w = Math.max(3, ((m.works || 0) / maxMethod) * 100);
+            return `<button type="button" class="w-full text-left group" data-drill-method="${esc(m.code)}" data-drill-title="研究方法：${esc(m.name)}">
+              <div class="flex items-center justify-between text-xs mb-1 gap-2">
+                <span class="text-stone-700 group-hover:text-[#bf462b] truncate">${esc(m.code)} ${esc(m.name)}</span>
+                <span class="text-stone-500 font-mono shrink-0">${fmt(m.works)} <span class="text-[10px] text-stone-400">(${pct(m.share)})</span></span>
+              </div>
+              <div class="h-2 rounded bg-stone-100 overflow-hidden"><div class="h-full bg-[#2d6a6a]" style="width:${w}%"></div></div>
+            </button>`;
+          })
+          .join("") || `<div class="text-xs text-stone-400">暂无研究方法命中数据</div>`) +
+        vipListTail(methodRows.length, data.methods_total || methodRows.length, "类方法");
+    }
+
     // Orientations (clickable)
     const oriRows = data.orientations || [];
     const maxOri = Math.max(1, ...oriRows.map((r) => r.works || 0));
@@ -463,11 +491,12 @@
         .join("") || `<div class="text-xs text-stone-400">暂无数据</div>`) +
       vipListTail(cRows.length, data.countries_total || cRows.length, "个国家");
 
-    // Annual Chart + Domain x Orientation Matrix + Orientation Annual Shift
+    // Annual Chart + Domain x Orientation Matrix + Orientation Annual Shift + Method Annual Shift
     if (state.vipLocked) {
       renderMosaicChart("frontier-annual-chart", "bar", "年度发文量与全局被引演进图");
       renderMosaicChart("frontier-dom-ori-chart", "heatmap", "9 大领域 × 4 类研究取向交叉矩阵");
       renderMosaicChart("frontier-ori-annual-chart", "bar", "研究取向年度演进（方法论迁移）");
+      renderMosaicChart("frontier-method-annual-chart", "bar", "研究方法年度演进图");
       return;
     }
     const annual = data.annual || [];
@@ -582,6 +611,42 @@
           symbol: "none",
           itemStyle: { color: col },
           data: oriAnn.map((r) => r[k] || 0),
+        })),
+      });
+    }
+
+    // Research Method Annual Evolution
+    const methodAnn = data.method_annual || [];
+    if (!methodAnn.length) {
+      emptyChart("frontier-method-annual-chart", "暂无年度研究方法数据。");
+    } else {
+      await ensureEcharts();
+      const mob = isMobile();
+      const methodDefs = [
+        ["M03", "问卷与访谈", PALETTE.accent],
+        ["M08", "史料与理论建构", PALETTE.ochre],
+        ["M02", "数据库与平台挖掘", PALETTE.navy],
+        ["M01", "文献计量与引文", PALETTE.teal],
+        ["M04", "案例与民族志", "#475569"],
+        ["M05", "内容与政策文本", "#7c3aed"],
+        ["M06", "统计与实验审计", "#16a34a"],
+        ["M07", "系统综述与元分析", "#94a3b8"],
+      ];
+      mountChart("frontier-method-annual-chart", {
+        tooltip: { trigger: "axis" },
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+        grid: { left: mob ? 38 : 44, right: 14, top: 34, bottom: 26 },
+        xAxis: { type: "category", data: methodAnn.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: { type: "value", name: "篇", nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+        series: methodDefs.map(([k, lbl, col]) => ({
+          name: lbl,
+          type: "line",
+          stack: "method",
+          smooth: 0.25,
+          areaStyle: { opacity: 0.34 },
+          symbol: "none",
+          itemStyle: { color: col },
+          data: methodAnn.map((r) => r[k] || 0),
         })),
       });
     }
@@ -1995,6 +2060,9 @@
     const domainHtml = (w.domains || [])
       .map((d) => `<span class="px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[11px] font-medium">${esc(d.domain_code)} ${esc(d.domain_name)}</span>`)
       .join(" ");
+    const methodHtml = (w.methods || [])
+      .map((m) => `<span class="px-2 py-0.5 rounded bg-[#e7f4ee] border border-teal-200 text-[#2d6a6a] text-[11px] font-medium">${esc(m.method_code)} ${esc(m.method_name)}</span>`)
+      .join(" ");
     const topicHtml = (w.topics || [])
       .map((t) => `<span class="px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[11px]">${esc(t.topic_name)}</span>`)
       .join(" ");
@@ -2048,6 +2116,7 @@
           <div class="text-[11px] text-stone-400 mt-1">A 命中：${esc(ruleA.slice(0, 6).join(", ") || "—")} ｜ B 命中：${esc(ruleB.slice(0, 6).join(", ") || "—")} ｜ C 命中：${esc(ruleC.slice(0, 4).join(", ") || "—")}</div>
         </div>
         <div><div class="font-semibold text-stone-700 mb-1">出版学 9 大核心领域</div><div class="flex flex-wrap gap-1">${domainHtml || '<span class="text-stone-400">未归入显式领域词</span>'}</div></div>
+        <div><div class="font-semibold text-stone-700 mb-1">研究方法（M01–M08）</div><div class="flex flex-wrap gap-1">${methodHtml || '<span class="text-stone-400">未在标题/摘要显式命中方法词</span>'}</div></div>
         <div><div class="font-semibold text-stone-700 mb-1">出版学主题</div><div class="flex flex-wrap gap-1">${topicHtml || '<span class="text-stone-400">未命中</span>'}</div></div>
         <div><div class="font-semibold text-stone-700 mb-1">理论与分析框架</div><div class="flex flex-wrap gap-1">${theoryHtml || '<span class="text-stone-400">未显式命中</span>'}</div></div>
         <div><div class="font-semibold text-stone-700 mb-1">识别到的研究对象国/区域</div><div class="flex flex-wrap gap-1">${studyHtml || '<span class="text-stone-400">未在标题/摘要显式点名具体国别</span>'}</div></div>
@@ -2163,6 +2232,12 @@
         openWorksList(domEl.dataset.drillTitle || "核心领域文献", params({ domain_code: domEl.dataset.drillDomain, per_page: 100 }).toString());
         return;
       }
+      const methodEl = e.target.closest("[data-drill-method]");
+      if (methodEl) {
+        if (state.vipLocked) return notifyVipRequired("研究方法论文下钻");
+        openWorksList(methodEl.dataset.drillTitle || "研究方法文献", params({ method_code: methodEl.dataset.drillMethod, per_page: 100 }).toString());
+        return;
+      }
       const thEl = e.target.closest("[data-drill-theory]");
       if (thEl) {
         if (state.vipLocked) return notifyVipRequired("理论论文下钻");
@@ -2237,6 +2312,7 @@
       $("frontier-exclude-l4")?.addEventListener("change", () => switchView(state.view));
       $("frontier-exclude-l5")?.addEventListener("change", () => switchView(state.view));
       $("frontier-domain")?.addEventListener("change", () => switchView(state.view));
+      $("frontier-method")?.addEventListener("change", () => switchView(state.view));
       document.querySelectorAll(".frontier-year-preset").forEach((btn) => {
         btn.addEventListener("click", () => {
           const preset = btn.dataset.yearPreset || "2016-2026";

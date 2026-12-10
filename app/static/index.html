@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_08" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_09" />
   <style>
     :root {
       --ink: #1c1917;
@@ -963,6 +963,17 @@
                   <option value="D08">D08 数字出版与融合出版</option>
                   <option value="D09">D09 出版教育与人才培养</option>
                 </select>
+                <select id="frontier-method" class="w-full sm:w-auto px-2 py-1.5 sm:py-1 rounded border border-stone-300 bg-white text-xs text-stone-700">
+                  <option value="">全部 8 类研究方法</option>
+                  <option value="M01">M01 文献计量与引文分析</option>
+                  <option value="M02">M02 数据库审计与平台抓取</option>
+                  <option value="M03">M03 问卷调查与访谈研究</option>
+                  <option value="M04">M04 案例研究与民族志</option>
+                  <option value="M05">M05 内容、话语与政策文本分析</option>
+                  <option value="M06">M06 量化统计、回归与实验审计</option>
+                  <option value="M07">M07 系统综述与元分析</option>
+                  <option value="M08">M08 史料档案与理论概念建构</option>
+                </select>
               </div>
               <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button id="frontier-export-csv" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">导出 CSV</button>
@@ -1186,8 +1197,25 @@
           </div>
           <div class="grid lg:grid-cols-2 gap-4">
             <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究方法分布（M01–M08）</h3>
+                  <p class="text-[11px] text-stone-400 mt-0.5">按摘要与标题中的实证或思辨方法标签统计（允许混合方法多标签），点击下钻论文</p>
+                </div>
+                <span id="frontier-method-coverage" class="text-[11px] text-stone-400 font-mono"></span>
+              </div>
+              <div id="frontier-methods" class="mt-3 space-y-2.5"></div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究方法年度演进</h3>
+              <p class="text-[11px] text-stone-400 mt-0.5">统计各研究方法在出版学核心语料中的逐年发文变化</p>
+              <div id="frontier-method-annual-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+            </div>
+          </div>
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究取向分布</h3>
-              <p class="text-[11px] text-stone-400 mt-0.5">与研究方法解耦；点击可查看该取向证据论文</p>
+              <p class="text-[11px] text-stone-400 mt-0.5">按研究问题落点（实践、政策、系统实证、理论）统计，点击查看对应论文</p>
               <div id="frontier-orientations" class="mt-3 space-y-2.5"></div>
             </div>
             <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
@@ -2025,6 +2053,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261210_08"></script>
+  <script src="/static/app.js?v=20261210_09"></script>
 </body>
 </html>
