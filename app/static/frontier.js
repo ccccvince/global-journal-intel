@@ -8,6 +8,7 @@
     meta: null,
     vipLocked: true,
     charts: {},
+    chartObservers: {},
     echartsLoading: null,
     worldMapLoading: null,
     quadScale: "log", // log | linear
@@ -96,16 +97,33 @@
     await state.worldMapLoading;
   }
 
-  function mountChart(domId, option, onClick) {
-    const el = $(domId);
-    if (!el || !window.echarts) return null;
+  function disposeChart(domId) {
+    if (state.chartObservers[domId]) {
+      try { state.chartObservers[domId].disconnect(); } catch (_) {}
+      delete state.chartObservers[domId];
+    }
     if (state.charts[domId]) {
       try { state.charts[domId].dispose(); } catch (_) {}
       delete state.charts[domId];
     }
+  }
+
+  function mountChart(domId, option, onClick) {
+    const el = $(domId);
+    if (!el || !window.echarts) return null;
+    disposeChart(domId);
+    el.classList.remove("frontier-mosaic-fit");
     const finalOpt = option && typeof option === "object" ? { ...option } : option;
     if (finalOpt && finalOpt.tooltip && typeof finalOpt.tooltip === "object") {
       finalOpt.tooltip = { confine: true, ...finalOpt.tooltip };
+    }
+    if (isMobile() && finalOpt && finalOpt.grid && !Array.isArray(finalOpt.grid) && !el.className.includes("min-w-[")) {
+      finalOpt.grid = {
+        ...finalOpt.grid,
+        containLabel: true,
+        left: Math.min(Number(finalOpt.grid.left ?? 10), 10),
+        right: Math.min(Number(finalOpt.grid.right ?? 12), 14),
+      };
     }
     const inst = window.echarts.init(el);
     inst.setOption(finalOpt);
@@ -113,16 +131,28 @@
       inst.on("click", onClick);
     }
     state.charts[domId] = inst;
+    requestAnimationFrame(() => {
+      if (state.charts[domId] === inst && !inst.isDisposed()) {
+        try { inst.resize(); } catch (_) {}
+      }
+    });
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(() => {
+        if (state.charts[domId] === inst && !inst.isDisposed() && el.clientWidth > 0) {
+          try { inst.resize(); } catch (_) {}
+        }
+      });
+      ro.observe(el);
+      state.chartObservers[domId] = ro;
+    }
     return inst;
   }
 
   function emptyChart(domId, text = "暂无数据，请先在管理后台同步 OpenAlex 语料。") {
     const el = $(domId);
     if (!el) return;
-    if (state.charts[domId]) {
-      try { state.charts[domId].dispose(); } catch (_) {}
-      delete state.charts[domId];
-    }
+    disposeChart(domId);
+    el.classList.add("frontier-mosaic-fit");
     el.innerHTML = `<div class="h-full flex items-center justify-center text-xs text-stone-400 border border-dashed border-stone-200 rounded bg-[#faf9f6] px-4 text-center">${esc(text)}</div>`;
   }
 
@@ -135,8 +165,8 @@
     if (banner) banner.classList.toggle("hidden", !locked);
     if (txt) {
       txt.textContent = loggedIn
-        ? "当前账号为普通试看权限：可视化图表已马赛克保护，下方榜单开放前 3 项试看；完整图表、全量榜单、证据下钻与数据导出仅限管理员授予的 VIP 账号。"
-        : "当前为试看模式：可视化图表已马赛克保护，下方榜单开放前 3 项试看；完整图表、全量榜单、证据下钻与数据导出仅限管理员授予的 VIP 账号。";
+        ? "当前账号为普通试看权限：图表已打码保护，榜单开放前 3 项试看；完整图表、全量榜单、论文下钻与数据导出仅限管理员授予的 Plus 账号。"
+        : "当前为试看模式：图表已打码保护，榜单开放前 3 项试看；完整图表、全量榜单、论文下钻与数据导出仅限管理员授予的 Plus 账号。";
     }
     if (loginBtn) loginBtn.classList.toggle("hidden", !locked || loggedIn);
     ["frontier-export-csv", "frontier-export-bib", "frontier-export-prisma"].forEach((id) => {
@@ -149,9 +179,10 @@
   function renderMosaicChart(domId, variant, title) {
     const el = $(domId);
     if (!el) return;
-    if (state.charts[domId]) {
-      try { state.charts[domId].dispose(); } catch (_) {}
-      delete state.charts[domId];
+    disposeChart(domId);
+    el.classList.add("frontier-mosaic-fit");
+    if (el.parentElement?.classList.contains("overflow-x-auto")) {
+      el.parentElement.scrollLeft = 0;
     }
     const loggedIn = typeof window.isUserLoggedIn === "function" ? window.isUserLoggedIn() : false;
     const cols = variant === "heatmap" ? 14 : variant === "sankey" ? 12 : 16;
@@ -192,8 +223,8 @@
     }
 
     const actionHtml = loggedIn
-      ? `<div class="mt-2.5 inline-block px-2.5 py-1 rounded bg-stone-100 text-stone-500 text-[11px]">当前账号暂未获得 VIP 授权</div>`
-      : `<button type="button" onclick="openAuthModal()" class="mt-2.5 px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-[11px] font-medium transition">已获 VIP 授权？登录查看</button>`;
+      ? `<div class="mt-2 inline-block px-2.5 py-1 rounded bg-stone-100 text-stone-500 text-[11px]">当前账号暂未开通 Plus</div>`
+      : `<button type="button" onclick="openAuthModal()" class="mt-2 px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-[11px] font-medium transition">已开通 Plus？登录查看</button>`;
 
     el.innerHTML = `
       <div class="frontier-mosaic-stage">
@@ -201,10 +232,10 @@
           ${cells.join("")}
         </div>
         <div class="frontier-mosaic-veil">
-          <div class="bg-white/95 border border-[#e5e2dc] rounded-md shadow-sm px-4 py-3.5 max-w-xs text-center">
-            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[10px] font-semibold tracking-wider">VIP 专属图表</div>
-            <div class="font-editorial text-sm font-bold text-[#1c1917] mt-1.5">${esc(title || "可视化图表已锁定")}</div>
-            <div class="text-[11px] text-stone-500 mt-1 leading-relaxed">仅限管理员授予的 VIP 账号查看完整图表与交互下钻</div>
+          <div class="bg-white/95 border border-[#e5e2dc] rounded-md shadow-sm px-3 py-2.5 sm:px-4 sm:py-3.5 w-full max-w-[260px] sm:max-w-xs text-center">
+            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[10px] font-semibold tracking-wider">Plus 专属图表</div>
+            <div class="font-editorial text-xs sm:text-sm font-bold text-[#1c1917] mt-1 sm:mt-1.5 leading-snug">${esc(title || "图表已锁定")}</div>
+            <div class="text-[10px] sm:text-[11px] text-stone-500 mt-1 leading-relaxed">仅限管理员授予的 Plus 账号查看完整图表与下钻</div>
             ${actionHtml}
           </div>
         </div>
@@ -223,8 +254,8 @@
       <tr class="border-t border-stone-100 bg-stone-50/40 select-none pointer-events-none">${fakeCells(2)}</tr>
       <tr class="border-t border-[#e6c8ba] bg-[#faf9f6]">
         <td colspan="${colspan}" class="px-3 py-3 text-center text-xs text-stone-600">
-          <span class="px-1.5 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[10px] font-semibold mr-1.5">VIP</span>
-          已试看前 <b>${fmt(shown)}</b> 项 · 完整榜单共 <b>${fmt(total)}</b> 项（仅限管理员授予的 VIP 账号查看）
+          <span class="px-1.5 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[10px] font-semibold mr-1.5">Plus</span>
+          已试看前 <b>${fmt(shown)}</b> 项 · 完整榜单共 <b>${fmt(total)}</b> 项（仅限管理员授予的 Plus 账号查看）
         </td>
       </tr>`;
   }
@@ -232,8 +263,8 @@
   function vipListTail(shown, total, unit = "项") {
     if (!state.vipLocked || !total || total <= shown) return "";
     return `<div class="mt-2 rounded border border-dashed border-[#e6c8ba] bg-[#faf9f6] px-3 py-2.5 text-center text-[11px] text-stone-500">
-      <span class="px-1.5 py-0.5 rounded bg-[#faf0ec] text-[#bf462b] text-[10px] font-semibold mr-1">VIP</span>
-      已试看前 ${fmt(shown)} ${unit}（完整共 ${fmt(total)} ${unit}）· VIP 账号解锁全量与下钻
+      <span class="px-1.5 py-0.5 rounded bg-[#faf0ec] text-[#bf462b] text-[10px] font-semibold mr-1">Plus</span>
+      已试看前 ${fmt(shown)} ${unit}（完整共 ${fmt(total)} ${unit}）· Plus 账号解锁全量与下钻
     </div>`;
   }
 
@@ -805,7 +836,7 @@
   async function renderJournalCitationMatrix(cmat) {
     const metaEl = $("frontier-jcite-meta");
     if (state.vipLocked) {
-      if (metaEl) metaEl.textContent = "VIP 专属矩阵";
+      if (metaEl) metaEl.textContent = "Plus 专属矩阵";
       renderMosaicChart("frontier-journal-cite-matrix-chart", "heatmap", "L1 × L2 期刊内部互引矩阵");
       return;
     }
@@ -1068,7 +1099,7 @@
               roam: true,
               draggable: true,
               categories: campCats,
-              force: { repulsion: 160, edgeLength: [42, 110], gravity: 0.14 },
+              force: isMobile() ? { repulsion: 90, edgeLength: [26, 68], gravity: 0.28 } : { repulsion: 160, edgeLength: [42, 110], gravity: 0.14 },
               label: { show: true, position: "right", fontSize: 10, color: "#1c1917" },
               labelLayout: { hideOverlap: true },
               emphasis: { focus: "adjacency" },
@@ -1221,7 +1252,7 @@
     const aGraph = data.coauthorship_graph || { nodes: [], links: [] };
     const agMeta = $("frontier-author-graph-meta");
     if (state.vipLocked) {
-      if (agMeta) agMeta.textContent = "VIP 专属图谱";
+      if (agMeta) agMeta.textContent = "Plus 专属图谱";
       renderMosaicChart("frontier-author-graph-chart", "scatter", "核心学者合著网络图谱");
     } else if (!aGraph.nodes.length) {
       if (agMeta) agMeta.textContent = "";
@@ -1255,7 +1286,7 @@
               roam: true,
               draggable: true,
               categories: campCats,
-              force: { repulsion: 180, edgeLength: [48, 125], gravity: 0.12 },
+              force: isMobile() ? { repulsion: 95, edgeLength: [28, 72], gravity: 0.26 } : { repulsion: 180, edgeLength: [48, 125], gravity: 0.12 },
               label: { show: true, position: "right", fontSize: 10, color: "#1c1917" },
               labelLayout: { hideOverlap: true },
               emphasis: { focus: "adjacency" },
@@ -1404,7 +1435,7 @@
   function renderDiffusionChart(code) {
     if (state.vipLocked) {
       renderMosaicChart("frontier-diffusion-chart", "bar", "L2 交叉刊 → L1 核心刊概念扩散滞后图");
-      $("frontier-diffusion-summary").textContent = "VIP 账号可切换全部前沿概念查看 L2 → L1 扩散时差";
+      $("frontier-diffusion-summary").textContent = "Plus 账号可切换全部前沿概念查看 L2 → L1 扩散时差";
       return;
     }
     const list = state.flowData?.diffusion_lag || [];
@@ -1460,7 +1491,7 @@
           {
             type: "sankey",
             left: 8,
-            right: 112,
+            right: 148,
             top: 12,
             bottom: 12,
             layoutIterations: 32,
@@ -1469,7 +1500,7 @@
             data: sankey.nodes,
             links: sankey.links,
             lineStyle: { color: "gradient", curveness: 0.45, opacity: 0.45 },
-            label: { fontSize: 10, color: "#1c1917" },
+            label: { fontSize: 10, color: "#1c1917", width: 136, overflow: "truncate" },
           },
         ],
       });
@@ -1503,7 +1534,7 @@
     const list = data.diffusion_lag || [];
     if (sel) {
       if (state.vipLocked) {
-        sel.innerHTML = `<option value="">VIP 专属概念扩散追踪</option>`;
+        sel.innerHTML = `<option value="">Plus 专属概念扩散追踪</option>`;
         renderDiffusionChart("");
       } else {
         const prev = sel.value;
@@ -2086,7 +2117,7 @@
 
   // ==================== Event Delegation & Mount ====================
   function notifyVipRequired(feature = "该功能") {
-    showToast(`${feature}仅限管理员授予的 VIP 账号使用`, true);
+    showToast(`${feature}仅限管理员授予的 Plus 账号使用`, true);
   }
 
   function bindDelegatedClicks() {

@@ -292,7 +292,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261210_07";
+      script.src = "/static/frontier.js?v=20261210_08";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -3760,7 +3760,7 @@ function applyAuthData(res) {
   if (res.user) {
     const display = esc(res.user.nickname || res.user.email);
     const vipTag = state.canAccessFrontier
-      ? `<span class="px-1.5 py-0.5 rounded bg-[#bf462b] text-white text-[10px] font-semibold tracking-wider leading-none shrink-0">VIP</span>`
+      ? `<span class="px-1.5 py-0.5 rounded bg-[#bf462b] text-white text-[10px] font-semibold tracking-wider leading-none shrink-0">Plus</span>`
       : "";
     slot.innerHTML = `
       <span class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded bg-stone-800 border border-stone-600 text-stone-100 text-xs max-w-[108px] sm:max-w-[140px]">

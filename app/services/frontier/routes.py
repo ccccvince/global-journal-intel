@@ -142,11 +142,11 @@ def require_frontier_access(request: Request) -> Dict[str, Any]:
     if access["role"] == "guest":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="该内容为 VIP 专属权限，请先登录已获授权的账号",
+            detail="该内容为 Plus 专属权限，请先登录已授权的账号",
         )
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="该内容仅限管理员授予的 VIP 账号访问",
+        detail="该内容仅限管理员授予的 Plus 账号访问",
     )
 
 

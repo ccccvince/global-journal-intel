@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_07" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_08" />
   <style>
     :root {
       --ink: #1c1917;
@@ -35,11 +35,23 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
-    /* Editorial Mosaic Lock for Non-VIP Frontier Charts */
+    /* Editorial Mosaic Lock for Non-Plus Frontier Charts */
+    .main-panel .grid > * {
+      min-width: 0;
+    }
+    #panel-frontier .overflow-x-auto {
+      max-width: 100%;
+      -webkit-overflow-scrolling: touch;
+    }
+    .frontier-mosaic-fit {
+      min-width: 0 !important;
+      width: 100% !important;
+    }
     .frontier-mosaic-stage {
       position: relative;
       width: 100%;
       height: 100%;
+      min-height: 210px;
       overflow: hidden;
       border-radius: 0.375rem;
       background: #faf9f6;
@@ -976,13 +988,13 @@
       </div>
 
       <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5">
-        <!-- Non-VIP Preview Status Banner -->
+        <!-- Non-Plus Preview Status Banner -->
         <div id="frontier-vip-banner" class="hidden bg-white border border-[#e6c8ba] rounded px-3.5 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
           <div class="flex items-start sm:items-center gap-2.5 min-w-0">
-            <span class="px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-semibold tracking-wide shrink-0">VIP 试看</span>
-            <span id="frontier-vip-banner-text" class="text-stone-600 leading-relaxed">当前为访客试看模式：可视化图表已马赛克保护，下方榜单开放前 3 项试看；完整图表、全量榜单、证据下钻与数据导出仅限管理员授予的 VIP 账号。</span>
+            <span class="px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-semibold tracking-wide shrink-0">Plus 试看</span>
+            <span id="frontier-vip-banner-text" class="text-stone-600 leading-relaxed">当前为访客试看模式：图表已打码保护，榜单开放前 3 项试看；完整图表、全量榜单、论文下钻与数据导出仅限管理员授予的 Plus 账号。</span>
           </div>
-          <button type="button" id="frontier-vip-login-btn" onclick="openAuthModal()" class="hidden px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white font-medium whitespace-nowrap shrink-0 self-start sm:self-center transition">登录 VIP 账号</button>
+          <button type="button" id="frontier-vip-login-btn" onclick="openAuthModal()" class="hidden px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white font-medium whitespace-nowrap shrink-0 self-start sm:self-center transition">登录 Plus 账号</button>
         </div>
 
         <!-- View 1: Overview & PRISMA -->
@@ -1400,7 +1412,7 @@
                 </div>
                 <select id="frontier-diffusion-concept" class="w-full sm:w-auto max-w-full px-2.5 py-1.5 sm:py-1 rounded border border-stone-300 bg-white text-xs"></select>
               </div>
-              <div id="frontier-diffusion-chart" class="h-60 sm:h-64 mt-3 w-full"></div>
+              <div id="frontier-diffusion-chart" class="h-64 mt-3 w-full"></div>
               <div id="frontier-diffusion-summary" class="mt-2 text-[11px] text-stone-500"></div>
             </div>
           </div>
@@ -1457,14 +1469,14 @@
               <h4 class="font-editorial text-sm font-bold text-[#1c1917]">「降落伞研究」：谁在研究全球南方出版业？</h4>
               <p class="text-[11px] text-stone-400 mt-0.5">统计以全球南方或发展中国家为研究对象的论文中，四类作者团队的占比</p>
               <div id="frontier-ns-parachute-kpis" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 text-center text-xs"></div>
-              <div id="frontier-ns-parachute-chart" class="h-56 sm:h-60 mt-3 w-full"></div>
+              <div id="frontier-ns-parachute-chart" class="h-64 mt-3 w-full"></div>
             </div>
           </div>
 
           <div class="grid lg:grid-cols-12 gap-4">
             <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <h4 class="font-editorial text-sm font-bold text-[#1c1917]">OA 模式分布与 APC 结构</h4>
-              <div id="frontier-ns-oa-chart" class="h-60 sm:h-64 mt-3 w-full"></div>
+              <div id="frontier-ns-oa-chart" class="h-64 mt-3 w-full"></div>
             </div>
             <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <h4 class="font-editorial text-sm font-bold text-[#1c1917]">南北本地互引流向矩阵</h4>
@@ -2013,6 +2025,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261210_07"></script>
+  <script src="/static/app.js?v=20261210_08"></script>
 </body>
 </html>
