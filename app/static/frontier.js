@@ -58,6 +58,8 @@
     if ($("frontier-exclude-pub")?.checked) p.set("exclude_publications", "true");
     if ($("frontier-exclude-bh")?.checked) p.set("exclude_book_history", "true");
     if ($("frontier-exclude-l3")?.checked) p.set("exclude_l3_comm", "true");
+    if ($("frontier-exclude-l4")?.checked) p.set("exclude_latam", "true");
+    if ($("frontier-exclude-l5")?.checked) p.set("exclude_africa", "true");
     Object.entries(extra).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
     });
@@ -259,6 +261,8 @@
     const l1 = journals.filter((j) => j.layer === "core_seed");
     const l2 = journals.filter((j) => j.layer === "adjacent_filtered");
     const l3 = journals.filter((j) => j.layer === "comm_ssci_targeted");
+    const l4 = journals.filter((j) => j.layer === "latam_ssci_targeted");
+    const l5 = journals.filter((j) => j.layer === "africa_ssci_targeted");
 
     const rulesBadge = $("frontier-rules-badge");
     if (rulesBadge && state.meta?.boundary_rules_version) {
@@ -267,6 +271,8 @@
     if ($("frontier-l1-count")) $("frontier-l1-count").textContent = `${l1.length} 种`;
     if ($("frontier-l2-count")) $("frontier-l2-count").textContent = `${l2.length} 种`;
     if ($("frontier-l3-count")) $("frontier-l3-count").textContent = `${l3.length} 种`;
+    if ($("frontier-l4-count")) $("frontier-l4-count").textContent = `${l4.length} 种`;
+    if ($("frontier-l5-count")) $("frontier-l5-count").textContent = `${l5.length} 种`;
 
     const cardHtml = (j, accentCls) => `
       <button type="button" class="w-full text-left rounded bg-white border border-stone-200 hover:border-[#bf462b] px-3 py-2 transition group" data-drill-source="${esc(j.openalex_source_id)}" data-drill-title="期刊：${esc(j.name)}">
@@ -288,6 +294,14 @@
     const l3Box = $("frontier-l3-journal-list");
     if (l3Box) {
       l3Box.innerHTML = l3.map((j) => cardHtml(j, "text-[#2d6a6a]")).join("") || `<div class="text-stone-400">暂无启用的 L3 新传 SSCI 刊</div>`;
+    }
+    const l4Box = $("frontier-l4-journal-list");
+    if (l4Box) {
+      l4Box.innerHTML = l4.map((j) => cardHtml(j, "text-[#b87a24]")).join("") || `<div class="text-stone-400">暂无启用的 L4 拉美刊</div>`;
+    }
+    const l5Box = $("frontier-l5-journal-list");
+    if (l5Box) {
+      l5Box.innerHTML = l5.map((j) => cardHtml(j, "text-[#5b3e7a]")).join("") || `<div class="text-stone-400">暂无启用的 L5 非洲刊</div>`;
     }
   }
 
@@ -342,8 +356,12 @@
           p.layer === "core_seed"
             ? "L1 核心刊纳入率"
             : p.layer === "comm_ssci_targeted"
-            ? "L3 新传 SSCI 核查通过率"
-            : "L2 交叉刊过滤纳入率";
+            ? "L3 新传 SSCI 通过率"
+            : p.layer === "latam_ssci_targeted"
+            ? "L4 拉美刊通过率"
+            : p.layer === "africa_ssci_targeted"
+            ? "L5 非洲刊通过率"
+            : "L2 交叉刊纳入率";
         const rate = p.raw_eligible ? pct(p.included / p.raw_eligible) : "—";
         return `<div class="rounded bg-[#faf9f6] border border-[#e5e2dc] p-2.5">
           <div class="text-[11px] text-stone-500">${esc(label)}</div>
@@ -800,7 +818,17 @@
     }
     await ensureEcharts();
     const shortJ = (j) =>
-      `${j.layer === "core_seed" ? "[L1] " : j.layer === "comm_ssci_targeted" ? "[L3] " : ""}${(j.name_zh || j.name).slice(0, 9)}`;
+      `${
+        j.layer === "core_seed"
+          ? "[L1] "
+          : j.layer === "comm_ssci_targeted"
+          ? "[L3] "
+          : j.layer === "latam_ssci_targeted"
+          ? "[L4] "
+          : j.layer === "africa_ssci_targeted"
+          ? "[L5] "
+          : ""
+      }${(j.name_zh || j.name).slice(0, 9)}`;
     const labels = journals.map(shortJ);
     const nonSelf = cells.filter((c) => c.citing_idx !== c.cited_idx).map((c) => c.edges).sort((a, b) => a - b);
     const vmax = Math.max(10, nonSelf[Math.floor(nonSelf.length * 0.92)] || 50);
@@ -870,8 +898,22 @@
               ? "bg-[#faf0ec] text-[#bf462b]"
               : j.layer === "comm_ssci_targeted"
               ? "bg-[#e7f4ee] text-[#2d6a6a]"
+              : j.layer === "latam_ssci_targeted"
+              ? "bg-amber-50 text-amber-800"
+              : j.layer === "africa_ssci_targeted"
+              ? "bg-purple-50 text-purple-800"
               : "bg-stone-100 text-stone-600"
-          }">${j.layer === "core_seed" ? "L1 核心" : j.layer === "comm_ssci_targeted" ? "L3 新传 SSCI" : "L2 交叉"}</span></td>
+          }">${
+            j.layer === "core_seed"
+              ? "L1 核心"
+              : j.layer === "comm_ssci_targeted"
+              ? "L3 新传 SSCI"
+              : j.layer === "latam_ssci_targeted"
+              ? "L4 拉美刊"
+              : j.layer === "africa_ssci_targeted"
+              ? "L5 非洲刊"
+              : "L2 交叉"
+          }</span></td>
           <td class="px-3 py-2.5 font-mono">${fmt(j.raw_works)}</td>
           <td class="px-3 py-2.5 font-mono font-semibold text-[#bf462b]">${fmt(j.core_works)}</td>
           <td class="px-3 py-2.5 font-mono">${pct(j.inclusion_rate)}</td>
@@ -2160,6 +2202,8 @@
       $("frontier-exclude-pub")?.addEventListener("change", () => switchView(state.view));
       $("frontier-exclude-bh")?.addEventListener("change", () => switchView(state.view));
       $("frontier-exclude-l3")?.addEventListener("change", () => switchView(state.view));
+      $("frontier-exclude-l4")?.addEventListener("change", () => switchView(state.view));
+      $("frontier-exclude-l5")?.addEventListener("change", () => switchView(state.view));
       $("frontier-domain")?.addEventListener("change", () => switchView(state.view));
       document.querySelectorAll(".frontier-year-preset").forEach((btn) => {
         btn.addEventListener("click", () => {

@@ -121,6 +121,71 @@ _L3_NON_PUB_MEDIA_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# High-precision L4 Latin American Diamond-OA (ES/PT/EN) publishing-core anchors & negative library/other-field gate
+_L4_LATAM_PUB_TITLE_RE = re.compile(
+    r"\b(?:"
+    r"revistas?\s+cient[ií]ficas?|peri[oó]dicos?\s+cient[ií]ficos?|publicaci[oó]n(?:es)?\s+cient[ií]ficas?|"
+    r"publica[cç][aã]o\s+cient[ií]fica|publica[cç][oõ]es\s+cient[ií]ficas?|comunicaci[oó]n\s+cient[ií]fica|comunica[cç][aã]o\s+cient[ií]fica|"
+    r"acceso\s+abierto|acesso\s+aberto|acesso\s+livre|open\s+access|"
+    r"revisi[oó]n\s+por\s+pares|revis[aã]o\s+por\s+pares|avalia[cç][aã]o\s+por\s+pares|peer\s+review|"
+    r"edici[oó]n\s+(?:acad[eé]mica|cient[ií]fica|universitaria|digital)|editora[cç][aã]o|"
+    r"gesti[oó]n\s+editorial|gest[aã]o\s+editorial|pol[ií]ticas?\s+editoria(?:is|les)|fluxo\s+editorial|"
+    r"mercado\s+editorial|industria\s+editorial|ind[uú]stria\s+editorial|campo\s+editorial|"
+    r"editoriales?\s+universitarias?|editoras?\s+universit[aá]rias?|"
+    r"estudios?\s+sobre\s+el\s+libro|historia\s+del\s+libro|hist[oó]ria\s+do\s+livro|libro\s+electr[oó]nico|livro\s+digital|e-?books?|"
+    r"scielo|redalyc|amelica|latindex|bibliodiversidad|bibliodiversidade|"
+    r"preprints?|ciencia\s+abierta|ci[eê]ncia\s+aberta|open\s+science|"
+    r"derechos?\s+de\s+autor|direitos?\s+autorais?|copyright|"
+    r"revistas?\s+depredadoras?|revistas?\s+predat[oó]rias?|retractaci[oó]n|retrata[cç][aã]o|integridade\s+cient[ií]fica|"
+    r"publica[cç][aã]o\s+de\s+artigos?|financiamento\s+p[uú]blico.*publica[cç][aã]o|\bapc(?:s)?\b|"
+    r"scholarly\s+publishing|academic\s+publishing|scientific\s+journals?|scholarly\s+journals?"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_L4_LATAM_NON_PUB_TITLE_RE = re.compile(
+    r"\b(?:"
+    r"bibliotecas?\s+(?:p[uú]blicas?|escolares?|universit[aá]rias?|acad[eê]micas?|municipa(?:is|les)|comunit[aá]rias?)|"
+    r"bibliotec[aá]rios?|cataloga[cç][aã]o|catalogaci[oó]n|classifica[cç][aã]o\s+bibliogr[aá]fica|"
+    r"alfabetizaci[oó]n\s+informacional|compet[eê]ncia\s+em\s+informa[cç][aã]o|"
+    r"arquivologia|archiv[ií]stica|museolog[ií]a|patrimonio\s+documental|"
+    r"est[aá]dios?\s+de\s+futebol|seguran[cç]a\s+em|tesis\s+doctorales|"
+    r"an[aá]lisis\s+bibliom[eé]trico\s+de\s+(?!revistas?|publicaci|edici)|"
+    r"estudo\s+bibliom[eé]trico\s+(?:de|sobre)\s+(?!peri[oó]dicos?|revistas?|publica)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# High-precision publishing-studies gate for L5 African Journals (AJOL / SciELO SA / UNISA / SCOLMA)
+_L5_AFRICA_PUB_TITLE_RE = re.compile(
+    r"\b(?:"
+    r"scholarly\s+publishing|academic\s+publishing|journal\s+publishing|book\s+publishing|"
+    r"publishing\s+(?:industry|houses?|in\s+african\s+languages|in\s+kiswahili|in\s+indigenous|development\s+research|practices?|models?|studies|landscape)|"
+    r"open\s+access(?:\s+(?:publishing|journals?|books?|monographs?|scholarly|repositories?|in\s+[\w\s]+|is\s+broken))?|"
+    r"diamond\s+(?:open\s+access|oa)|green\s+open\s+access|"
+    r"scholarly\s+communication|scientific\s+publishing|academic\s+journals?|scholarly\s+journals?|"
+    r"predatory\s+(?:journals?|publishers?|publishing)|peer\s+review|editorial\s+(?:board|polic(?:y|ies)|process|practices?)|"
+    r"article\s+processing\s+charges?|\bapcs?\b|preprints?|institutional\s+repositor(?:y|ies)|"
+    r"university\s+press(?:es)?|african\s+books?\s+collective|book\s+(?:trade|industry|market|sector|publishing)|"
+    r"e-?books?|audiobooks?|copyright(?:\s+(?:law|act|licensing|protection|policy|infringement))?|"
+    r"publish\s+or\s+perish|african\s+published\s+books?|indigenous\s+language\s+publishing|textbook\s+publishing|scielo|ajol"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_L5_AFRICA_NON_PUB_TITLE_RE = re.compile(
+    r"\b(?:"
+    r"competitive\s+intelligence|records?\s+management|e-?government|cybersecurity|cyber\s+threat|"
+    r"knowledge\s+management|information\s+literacy|information\s+seeking|information\s+needs|"
+    r"collection\s+development|reference\s+services?|school\s+libraries?|public\s+libraries?|"
+    r"e-?library|information\s+systems?\s+security|web\s+2\.0|social\s+media\s+marketing|"
+    r"tourism\s+industry|vaccine\s+hesitancy|nurses|hospital|medicinal\s+plant|ladybird|beetle|insect|"
+    r"rainfall|temperature|invasive\s+alien|youth\s+resilience|mixed\s+methods\s+research|"
+    r"digital\s+divide|digitisation\s+of\s+cultural\s+heritage|seci\s+model|walter\s+rodney"
+    r")\b",
+    re.IGNORECASE,
+)
+
 # High-precision direct publishing-practice title signal for L2 journals (recovers valid papers lacking abstracts!)
 _STRONG_L2_PUB_TITLE_RE = re.compile(
     r"\b(?:"
@@ -233,11 +298,11 @@ def _infer_evaluation(text: str) -> Tuple[str, str]:
 
 
 def _infer_orientation(text: str) -> str:
-    if re.search(r"\bpolic(?:y|ies)\b|\bregulation\b|\bgovernance\b|\bfreedom\s+to\s+publish|\bcensorship\b|\btransformative\s+agreement|\bplan\s+s\b|政策|监管|治理|自由|审查", text, re.I):
+    if re.search(r"\bpolic(?:y|ies)\b|\bregulation\b|\bgovernance\b|\bfreedom\s+to\s+publish|\bcensorship\b|\btransformative\s+agreement|\bplan\s+s\b|\bpol[ií]ticas?\s+(?:p[uú]blicas?|editoria|de\s+acceso|de\s+acesso)|\bgovernan[cç]a|\bgobernanza|政策|监管|治理|自由|审查", text, re.I):
         return "policy_industry_governance"
-    if re.search(r"\bcase\s+study\b|\bworkflow\b|\beditorial\s+practice|\binterview|\bsurvey\b|\bjournal\s+management|\bpeer\s+review\s+process|\bcopyedit|\btypeset|案例|实务|流程|访谈|调查|办刊", text, re.I):
+    if re.search(r"\bcase\s+study\b|\bworkflow\b|\beditorial\s+practice|\binterview|\bsurvey\b|\bjournal\s+management|\bpeer\s+review\s+process|\bcopyedit|\btypeset|\bestudo\s+de\s+caso|\bestudio\s+de\s+caso|\bfluxo\s+editorial|\bgesti[oó]n\s+editorial|案例|实务|流程|访谈|调查|办刊", text, re.I):
         return "practice_workflow"
-    if re.search(r"\btheory\b|\btheoretical\b|\bconceptual\b|\bcritical\b|\bframework\b|\bepistemic|\bpolitical\s+economy|\bbourdieu\b|理论|概念|批判|框架", text, re.I):
+    if re.search(r"\btheory\b|\btheoretical\b|\bconceptual\b|\bcritical\b|\bframework\b|\bepistemic|\bpolitical\s+economy|\bbourdieu\b|\bteor[ií]a|\bcr[ií]tic[ao]|\bepistemolog|理论|概念|批判|框架", text, re.I):
         return "theory_critique"
     return "empirical_publishing_system"
 
@@ -348,6 +413,66 @@ def classify_work(work: Dict[str, Any], journal_layer: str = "core_seed") -> Dic
             scope_class = "exclude"
             confidence = 0.88
             reason = "L3 新传/文化 SSCI 核查排除：正文未以出版活动或出版物为核心研究对象"
+    elif journal_layer == "latam_ssci_targeted":
+        # L4 Latin American Diamond-OA (ES/PT/EN) strict publishing-core audit gate
+        title_l4_hit = bool(_L4_LATAM_PUB_TITLE_RE.search(title))
+        abs_l4_hits = _hits(_L4_LATAM_PUB_TITLE_RE, abstract)
+        non_pub_lib_title = bool(_L4_LATAM_NON_PUB_TITLE_RE.search(title))
+        if non_pub_lib_title and not title_l4_hit:
+            suggested = "likely_excluded"
+            scope_class = "adjacent_theory_method"
+            confidence = 0.90
+            reason = "L4 拉美刊核查排除：标题属纯图书馆服务/档案学或他学科计量，非出版实践与学术期刊研究"
+        elif title_l4_hit:
+            suggested = "core_candidate"
+            scope_class = "core_publishing"
+            confidence = 0.85
+            reason = "L4 拉美西葡语钻石 OA 刊核查通过：标题直接聚焦学术期刊、钻石 OA、同行评审、SciELO/Redalyc 或图书出版"
+        elif len(abs_l4_hits) >= 2 and not non_pub_lib_title:
+            suggested = "core_candidate"
+            scope_class = "core_publishing"
+            confidence = 0.74
+            reason = "L4 拉美西葡语钻石 OA 刊核查通过：摘要多重命中西/葡语核心出版实体与出版实践信号"
+        elif len(abs_l4_hits) == 1:
+            suggested = "borderline"
+            scope_class = "borderline"
+            confidence = 0.56
+            reason = "L4 拉美刊仅摘要单次提及出版词，转边界复核不直接计入核心"
+        else:
+            suggested = "likely_excluded"
+            scope_class = "exclude"
+            confidence = 0.84
+            reason = "L4 拉美刊核查排除：未以出版物、学术期刊或出版活动为核心研究对象"
+    elif journal_layer == "africa_ssci_targeted":
+        # L5 African Publishing & Scholarly Communication strict audit gate
+        title_l5_hit = bool(_L5_AFRICA_PUB_TITLE_RE.search(title))
+        abs_l5_hits = _hits(_L5_AFRICA_PUB_TITLE_RE, abstract)
+        non_pub_africa_title = bool(_L5_AFRICA_NON_PUB_TITLE_RE.search(title))
+        if non_pub_africa_title and not title_l5_hit:
+            suggested = "likely_excluded"
+            scope_class = "adjacent_theory_method"
+            confidence = 0.90
+            reason = "L5 非洲刊核查排除：标题属纯图书馆服务、档案/知识管理或非出版学科，非出版实践研究"
+        elif title_l5_hit:
+            suggested = "core_candidate"
+            scope_class = "core_publishing"
+            confidence = 0.85
+            reason = "L5 非洲出版与学术交流刊核查通过：标题直接聚焦非洲学术出版、OA、机构库、掠夺性期刊或本土图书出版"
+        elif len(abs_l5_hits) >= 2 and not non_pub_africa_title and (a_hits or b_hits):
+            suggested = "core_candidate"
+            scope_class = "core_publishing"
+            confidence = 0.74
+            reason = "L5 非洲刊核查通过：摘要多重命中核心出版实体与学术出版实践信号"
+        elif len(abs_l5_hits) == 1 and not non_pub_africa_title:
+            suggested = "borderline"
+            scope_class = "borderline"
+            confidence = 0.56
+            reason = "L5 非洲刊仅摘要单次提及出版词，转边界复核不直接计入核心"
+        else:
+            suggested = "likely_excluded"
+            scope_class = "exclude"
+            confidence = 0.86
+            reason = "L5 非洲刊核查排除：未以出版物、学术期刊或出版活动为核心研究对象"
     elif has_strong_l2_title and not is_grant_or_eval:
         # High-precision direct publishing-practice signal in title (works cleanly even when OpenAlex lacks abstract)
         if c_hits and not re.search(r"\b(?:peer\s+review|retract|predatory|publisher|university\s+press|copyedit|typeset|jats|diamond|transformative|book\s+publishing|publishing\s+education|editorial)\b", title, re.I):

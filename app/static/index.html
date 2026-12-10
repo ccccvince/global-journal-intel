@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_05" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_06" />
   <style>
     :root {
       --ink: #1c1917;
@@ -858,7 +858,7 @@
             <div class="min-w-0">
               <div class="text-[11px] sm:text-xs font-semibold tracking-[0.14em] text-[#bf462b] uppercase">PUBLISHING STUDIES · FRONTIER OBSERVATORY</div>
               <h2 class="font-editorial text-xl sm:text-3xl font-bold text-[#1c1917] mt-1">全球出版学研究前沿工作区</h2>
-              <p class="hidden sm:block text-sm text-stone-500 mt-1.5 max-w-3xl">以可界定、可审计的三层出版学语料为基础，贯通期刊前沿、国家议题、作者共同体、双口径高被引、理论知识流动与南北比较；点击任意图表/条目均可下钻证据论文。</p>
+              <p class="hidden sm:block text-sm text-stone-500 mt-1.5 max-w-3xl">以可界定、可审计的五层全球出版学语料（L1–L5，覆盖国际核心刊、新传 SSCI、拉美钻石 OA 与非洲刊）为基础，贯通期刊前沿、国家议题、作者共同体、双口径高被引、理论知识流动与南北比较；点击任意图表/条目均可下钻证据论文。</p>
             </div>
             <div class="text-[11px] sm:text-xs text-stone-500 font-mono truncate max-w-full" id="frontier-snapshot-label">尚未同步文献</div>
           </div>
@@ -880,9 +880,9 @@
             <div class="mt-3 sm:mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5 items-end" id="frontier-filters">
               <label class="text-[11px] text-stone-500">语料口径
                 <select id="frontier-scope" class="mt-1 w-full px-2 sm:px-2.5 py-2 rounded border border-stone-300 bg-white text-xs text-stone-700">
-                  <option value="filtered">L1 + L2 + L3 过滤（推荐）</option>
+                  <option value="filtered">L1–L5 过滤（含新传/拉美/非洲，推荐）</option>
                   <option value="strict">严格 L1 核心刊</option>
-                  <option value="reference">全量 L1 + L2 + L3 参照</option>
+                  <option value="reference">全量 L1–L5 参照</option>
                 </select>
               </label>
               <label class="text-[11px] text-stone-500">起始年
@@ -930,6 +930,14 @@
                 <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer select-none">
                   <input id="frontier-exclude-l3" type="checkbox" class="rounded border-stone-300" />
                   <span>排除 L3 新传 SSCI</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer select-none">
+                  <input id="frontier-exclude-l4" type="checkbox" class="rounded border-stone-300" />
+                  <span>排除 L4 拉美刊</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer select-none">
+                  <input id="frontier-exclude-l5" type="checkbox" class="rounded border-stone-300" />
+                  <span>排除 L5 非洲刊</span>
                 </label>
                 <select id="frontier-domain" class="w-full sm:w-auto px-2 py-1.5 sm:py-1 rounded border border-stone-300 bg-white text-xs text-stone-700">
                   <option value="">全部 9 大出版学领域</option>
@@ -984,25 +992,25 @@
             <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">可审计 PRISMA 筛库漏斗</h3>
-                <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1/L2/L3 期刊与标准 ↓</a>
+                <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1–L5 期刊与标准 ↓</a>
               </div>
               <div id="frontier-prisma" class="mt-3 sm:mt-4 space-y-3"></div>
-              <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs"></div>
+              <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs"></div>
             </div>
             <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">年度发文量与全局被引演进</h3>
               <div id="frontier-annual-chart" class="h-64 sm:h-72 mt-3 w-full"></div>
             </div>
           </div>
-          <!-- Methodological Transparency: L1/L2/L3 Journal Catalog, Selection Criteria & Concept Boundary -->
+          <!-- Methodological Transparency: L1–L5 Journal Catalog, Selection Criteria & Concept Boundary -->
           <div id="frontier-l1-l2-standards" class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 space-y-4">
             <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#e5e2dc] pb-3">
               <div>
-                <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CORPUS METHODOLOGY · L1 / L2 / L3 BOUNDARY</div>
-                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">语料界定：L1 核心刊、L2 交叉刊与 L3 新传/文化 SSCI 定向层</h3>
-                <p class="text-xs text-stone-500 mt-1">本工作区坚持“先界定学科、再做计量”：以 6 种出版学母体刊（L1）为内核，对 10 种学术交流/计量/编辑交叉刊（L2）实施 A×B−C 过滤，并针对 10 种头部新传与文化社会学 SSCI 刊（L3）定向检索并逐篇核查数字阅读、有声书、BookTok 与网络文学出版研究。</p>
+                <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CORPUS METHODOLOGY · L1 – L5 GLOBAL BOUNDARY</div>
+                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">语料界定：L1–L5 五层全球出版学期刊与筛选标准</h3>
+                <p class="text-xs text-stone-500 mt-1">本工作区坚持“先界定学科、再做计量、兼顾全球南方去偏”：以 6 种国际出版学母体刊（L1）为内核，对 10 种学术交流/计量/编辑交叉刊（L2）实施 A×B−C 过滤，定向补充 10 种新传与文化社会学 SSCI 刊（L3），并增设 8 种拉美西葡语 SciELO 钻石 OA 刊（L4）与 10 种非洲 AJOL/SciELO SA 出版与学术交流刊（L5）以纠偏纯英语欧美中心偏差。</p>
               </div>
-              <span id="frontier-rules-badge" class="px-2 py-0.5 rounded bg-stone-100 text-stone-600 text-[11px] font-mono shrink-0">规则 v0.5.0</span>
+              <span id="frontier-rules-badge" class="px-2 py-0.5 rounded bg-stone-100 text-stone-600 text-[11px] font-mono shrink-0">规则 v0.6.0</span>
             </div>
 
             <!-- Concept Boundary: 学术出版 vs 学术交流 -->
@@ -1091,11 +1099,42 @@
               <div id="frontier-l3-journal-list" class="mt-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs"></div>
             </div>
 
+            <!-- L4 Latin America & L5 Africa Global South Targeted Layers -->
+            <div class="grid lg:grid-cols-2 gap-4">
+              <div class="rounded border border-amber-200 bg-[#fdfaf3] p-3.5 sm:p-4 flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span class="px-1.5 py-0.5 rounded bg-[#b87a24] text-white text-[10px] font-semibold tracking-wide">L4 拉美西葡语刊</span>
+                    <h4 class="font-editorial text-sm font-bold text-[#1c1917] inline ml-1.5">拉美 SciELO 钻石 OA 出版与学术交流刊</h4>
+                  </div>
+                  <span id="frontier-l4-count" class="text-[11px] font-mono text-[#b87a24] font-semibold">8 种</span>
+                </div>
+                <p class="text-[11px] text-stone-600 mt-2 leading-relaxed">
+                  <strong>去欧美中心化补全：</strong>覆盖巴西、阿根廷、哥伦比亚、墨西哥、哥斯达黎加 5 国 SciELO 旗舰钻石 OA 刊，以西语/葡语定向检索学术期刊、钻石 OA、公共资助出版、SciELO/Redalyc/AmeliCA 与书籍史，并经西葡语边界门与人工核查剔除纯图书馆编目噪声（前台支持一键「排除 L4 拉美刊」对照）。
+                </p>
+                <div id="frontier-l4-journal-list" class="mt-3 space-y-2 text-xs flex-1"></div>
+              </div>
+
+              <div class="rounded border border-purple-200 bg-[#faf7fc] p-3.5 sm:p-4 flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span class="px-1.5 py-0.5 rounded bg-[#5b3e7a] text-white text-[10px] font-semibold tracking-wide">L5 非洲出版刊</span>
+                    <h4 class="font-editorial text-sm font-bold text-[#1c1917] inline ml-1.5">非洲 AJOL / SciELO SA 出版与学术交流刊</h4>
+                  </div>
+                  <span id="frontier-l5-count" class="text-[11px] font-mono text-[#5b3e7a] font-semibold">10 种</span>
+                </div>
+                <p class="text-[11px] text-stone-600 mt-2 leading-relaxed">
+                  <strong>非洲本土视域补全：</strong>覆盖南非、尼日利亚、坦桑尼亚、加纳与泛非书业（SCOLMA/AJOL/SciELO SA/UNISA），定向提取非洲开放获取、掠夺性期刊治理、机构知识库、学术期刊政治经济与非洲本土语言图书出版文献，严筛剔除纯馆员服务、电子政务与他学科文章（前台支持一键「排除 L5 非洲刊」对照）。
+                </p>
+                <div id="frontier-l5-journal-list" class="mt-3 space-y-2 text-xs flex-1"></div>
+              </div>
+            </div>
+
             <!-- 3 Scope Modes Comparison -->
             <div class="grid sm:grid-cols-3 gap-2 pt-1 text-[11px] text-stone-600">
-              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#bf462b]">L1 + L2 + L3 过滤（推荐）：</strong>6 种 L1 核心刊 + 10 种 L2 严筛核心 + 10 种 L3 新传/文化 SSCI 核查通过文。</div>
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#bf462b]">L1–L5 过滤（推荐）：</strong>6 种 L1 核心 + 10 种 L2 严筛 + 10 种 L3 新传 SSCI + 8 种 L4 拉美刊 + 10 种 L5 非洲刊核查通过文。</div>
               <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#1c1917]">严格 L1 核心刊：</strong>仅统计 6 种国际出版学母体核心期刊，用于高纯度稳健性对照。</div>
-              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#1b2a4a]">全量 L1 + L2 + L3 参照：</strong>包含全部 26 种来源刊入库文献，用于审计对比筛库前后的体量变化。</div>
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#1b2a4a]">全量 L1–L5 参照：</strong>包含全部 44 种来源刊入库文献，用于审计对比筛库前后的体量变化。</div>
             </div>
           </div>
 
@@ -1105,7 +1144,7 @@
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">出版学 9 大核心领域覆盖分布</h3>
                 <p class="text-[11px] text-stone-400 mt-0.5">对照经典出版学学科体系（多标签），点击任意领域立即下钻证据论文</p>
               </div>
-              <span class="text-[11px] text-stone-400">规则 v0.4.0 · 4 条边界门已生效</span>
+              <span class="text-[11px] text-stone-400">规则 v0.6.0 · 4 条边界门 + 南方多语种去偏已生效</span>
             </div>
             <div id="frontier-domains" class="mt-3 sm:mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3"></div>
           </div>
@@ -1964,6 +2003,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261210_05"></script>
+  <script src="/static/app.js?v=20261210_06"></script>
 </body>
 </html>

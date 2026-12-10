@@ -4,15 +4,27 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
-WORKSPACE_VERSION = "0.5.0"
-BOUNDARY_RULES_VERSION = "0.5.0"
-QUERY_PACK_VERSION = "0.5.0"
+WORKSPACE_VERSION = "0.6.0"
+BOUNDARY_RULES_VERSION = "0.6.0"
+QUERY_PACK_VERSION = "0.6.0"
 
 # Targeted OpenAlex title_and_abstract queries for L3 Communication & Cultural Sociology SSCI journals.
 # Split into 2 clean batches so OpenAlex never truncates long OR queries.
 L3_COMM_TARGETED_QUERIES: List[str] = [
     '"book publishing"|"publishing industry"|"publishing house"|"scholarly publishing"|"academic publishing"|"digital publishing"|"self-publishing"|"university press"|"open access publishing"|"book market"|"book trade"',
     '"audiobook"|"audiobooks"|"e-book"|"ebook"|"bookshop"|"bookstore"|"web novel"|"online literature"|"booktok"|"booktube"|"bookstagram"|"literary agent"|"wattpad"|"goodreads"|"kindle"|"print culture"',
+]
+
+# Targeted OpenAlex title_and_abstract queries for L4 Latin American Diamond-OA publishing & scholarly-comm journals (ES/PT/EN).
+L4_LATAM_TARGETED_QUERIES: List[str] = [
+    '"revistas científicas"|"periódicos científicos"|"publicación científica"|"publicação científica"|"acceso abierto"|"acesso aberto"|"acceso abierto diamante"|"acesso aberto diamante"|"revisión por pares"|"revisão por pares"|"scielo"|"redalyc"|"amelica"',
+    '"edición académica"|"editoração"|"mercado editorial"|"industria editorial"|"editoriales universitarias"|"editoras universitárias"|"libro electrónico"|"livro digital"|"bibliodiversidad"|"bibliodiversidade"|"preprint"|"preprints"|"revistas depredadoras"|"revistas predatórias"|"estudios sobre el libro"',
+]
+
+# Targeted OpenAlex title_and_abstract queries for L5 African publishing & scholarly-comm journals (AJOL / SciELO SA / UNISA / SCOLMA).
+L5_AFRICA_TARGETED_QUERIES: List[str] = [
+    '"scholarly publishing"|"academic publishing"|"journal publishing"|"scholarly communication"|"open access"|"diamond open access"|"peer review"|"predatory journal"|"predatory journals"|"predatory publishing"|"article processing charge"|"institutional repository"|"institutional repositories"|"preprint"',
+    '"book publishing"|"publishing industry"|"publishing house"|"book trade"|"book industry"|"university press"|"publishing in african languages"|"indigenous language publishing"|"open monograph"|"e-book"|"ebook"|"copyright"|"editorial board"|"journal editor"|"african books collective"',
 ]
 
 # OpenAlex source IDs and ISSNs verified against OpenAlex API.
@@ -252,12 +264,176 @@ JOURNALS: List[Dict[str, Any]] = [
         "enabled": 1,
         "note": "区域新传 SSCI · 定向检索中国数字出版、网络文学与印刷版权史",
     },
+    # ---- L4: Latin American Diamond-OA Publishing & Scholarly Communication (ES/PT Targeted + Audited) ----
+    {
+        "openalex_source_id": "S182966198",
+        "issn": "0103-3786",
+        "name": "Transinformação",
+        "name_zh": "巴西信息转化（SciELO 钻石 OA）",
+        "layer": "latam_ssci_targeted",
+        "enabled": 1,
+        "note": "巴西 PUC-Campinas · SciELO/WoS · 开放科学、钻石 OA 与葡语学术传播核心刊",
+    },
+    {
+        "openalex_source_id": "S4210172795",
+        "issn": "1807-8893",
+        "name": "Em Questão",
+        "name_zh": "巴西学术传播问题研究（SciELO）",
+        "layer": "latam_ssci_targeted",
+        "enabled": 1,
+        "note": "巴西 UFRGS · SciELO/Scopus · 公共资助出版、APC 负担与期刊评价",
+    },
+    {
+        "openalex_source_id": "S2738714733",
+        "issn": "1518-2924",
+        "name": "Encontros Bibli",
+        "name_zh": "巴西学术传播与图书情报（SciELO）",
+        "layer": "latam_ssci_targeted",
+        "enabled": 1,
+        "note": "巴西 UFSC · SciELO/Scopus · 开放获取基础设施、同行评审与科学出版",
+    },
+    {
+        "openalex_source_id": "S4210227022",
+        "issn": "0100-1965",
+        "name": "Ciência da Informação",
+        "name_zh": "巴西信息科学（IBICT 旗舰刊）",
+        "layer": "latam_ssci_targeted",
+        "enabled": 1,
+        "note": "巴西 IBICT · SciELO · 拉美开放获取运动与巴西学术期刊政策重镇",
+    },
+    {
+        "openalex_source_id": "S2737650051",
+        "issn": "1514-8327",
+        "name": "Información, cultura y sociedad",
+        "name_zh": "阿根廷信息、文化与社会（UBA）",
+        "layer": "latam_ssci_targeted",
+        "enabled": 1,
+        "note": "阿根廷布宜诺斯艾利斯大学 · SciELO · 拉美书籍史、出版研究与开放仓储重镇",
+    },
+    {
+        "openalex_source_id": "S2738570033",
+        "issn": "0120-0976",
+        "name": "Revista Interamericana de Bibliotecología",
+        "name_zh": "泛美图书情报评论（哥伦比亚）",
+        "layer": "latam_ssci_targeted",
+        "enabled": 1,
+        "note": "哥伦比亚安蒂奥基亚大学 · SciELO · 拉美与加勒比学术期刊质量与可见度",
+    },
+    {
+        "openalex_source_id": "S2898232462",
+        "issn": "0187-358X",
+        "name": "Investigación Bibliotecológica",
+        "name_zh": "墨西哥文献与出版研究（UNAM）",
+        "layer": "latam_ssci_targeted",
+        "enabled": 1,
+        "note": "墨西哥国立自治大学 UNAM · SciELO/WoS · 西语学术出版与开放获取旗舰刊",
+    },
+    {
+        "openalex_source_id": "S2739067955",
+        "issn": "1659-4142",
+        "name": "e-Ciencias de la Información",
+        "name_zh": "哥斯达黎加信息科学电子刊（UCR）",
+        "layer": "latam_ssci_targeted",
+        "enabled": 1,
+        "note": "哥斯达黎加大学 · SciELO · 中美洲学术期刊出版实践、编辑管理与开放科学",
+    },
+    # ---- L5: African Publishing & Scholarly Communication Journals (AJOL / SciELO SA / Targeted + Audited) ----
+    {
+        "openalex_source_id": "S2737383775",
+        "issn": "0256-8861",
+        "name": "South African Journal of Libraries and Information Science",
+        "name_zh": "南非图书馆与信息科学杂志（SAJLIS）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "南非 LIASA · SciELO SA / DOAJ · 南非开放获取出版、数字阅读与学术传播旗舰刊",
+    },
+    {
+        "openalex_source_id": "S183101891",
+        "issn": "0795-4778",
+        "name": "African Journal of Library, Archives and Information Science",
+        "name_zh": "非洲图书馆、档案与信息科学杂志（AJLAIS）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "尼日利亚伊巴丹大学 · SSCI / AJOL · 西非与泛非学术出版、开放获取与知识可见度核心刊",
+    },
+    {
+        "openalex_source_id": "S4210188595",
+        "issn": "0027-2639",
+        "name": "Mousaion: South African Journal of Information Studies",
+        "name_zh": "南非信息与出版研究（Mousaion）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "南非大学 UNISA · 非洲图书出版史、绿色 OA 机构库与信息出版研究重镇",
+    },
+    {
+        "openalex_source_id": "S2764463561",
+        "issn": "1560-683X",
+        "name": "South African Journal of Information Management",
+        "name_zh": "南非信息管理杂志（SAJIM）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "南非 AOSIS · SciELO SA / Scopus · 非洲开放获取学术传播与数字内容出版",
+    },
+    {
+        "openalex_source_id": "S4210219133",
+        "issn": "2077-7205",
+        "name": "The African Journal of Information and Communication (AJIC)",
+        "name_zh": "非洲信息与传播杂志（AJIC）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "南非金山大学 Wits · 钻石 OA · 非洲版权法、学术出版价值评估与开放知识治理",
+    },
+    {
+        "openalex_source_id": "S2764475542",
+        "issn": "0856-1818",
+        "name": "University of Dar es Salaam Library Journal",
+        "name_zh": "达累斯萨拉姆大学图书馆学刊（坦桑尼亚）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "坦桑尼亚达累斯萨拉姆大学 · AJOL 钻石 OA · 东非机构知识库与学术出版可见度",
+    },
+    {
+        "openalex_source_id": "S2764992432",
+        "issn": "2141-4297",
+        "name": "Information Impact: Journal of Information and Knowledge Management",
+        "name_zh": "尼日利亚信息影响学刊（AJOL）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "尼日利亚图书馆协会 · AJOL 钻石 OA · 西非高校机构库与学术出版实践",
+    },
+    {
+        "openalex_source_id": "S2764400042",
+        "issn": "0855-3033",
+        "name": "Ghana Library Journal",
+        "name_zh": "加纳图书馆杂志（AJOL）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "加纳图书馆协会 · AJOL 钻石 OA · 西非开放获取治理与学术出版伦理",
+    },
+    {
+        "openalex_source_id": "S27554591",
+        "issn": "0038-2353",
+        "name": "South African Journal of Science",
+        "name_zh": "南非科学杂志（ASSAf 钻石 OA）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "南非科学院 ASSAf · SciELO SA 钻石 OA · 定向提取南非掠夺性期刊、学术期刊政治经济与 OA 专题",
+    },
+    {
+        "openalex_source_id": "S2764857279",
+        "issn": "2755-1369",
+        "name": "African Research & Documentation",
+        "name_zh": "非洲研究与文献（SCOLMA）",
+        "layer": "africa_ssci_targeted",
+        "enabled": 1,
+        "note": "SCOLMA 泛非书业与文献刊 · 非洲本土语言出版、非洲书业联合体（ABC）与跨国发行",
+    },
 ]
 
 SCOPE_MODES = {
-    "filtered": "L1 + L2 + L3 过滤（推荐）",
+    "filtered": "L1–L5 过滤（含新传/拉美/非洲）",
     "strict": "严格 L1 核心刊",
-    "reference": "全量 L1 + L2 + L3 参照",
+    "reference": "全量 L1–L5 参照",
 }
 
 DOCUMENT_TYPES = {
@@ -439,34 +615,34 @@ RULE_C_PATTERNS = [
 
 # 28 explainable publishing-studies topics (ASCII tokens are compiled with word boundaries in scope.py).
 TOPICS: List[Tuple[str, str, List[str]]] = [
-    ("T01", "学术出版与学术交流", ["academic publishing", "scholarly communication", "scholarly publishing", "学术出版", "学术交流"]),
-    ("T02", "期刊运营与编辑实践", ["journal management", "editorial practice", "editorial board", "journal editor", "managing editor", "copyediting", "proofreading", "editorial office", "期刊管理", "编辑实践", "办刊", "编校"]),
-    ("T03", "同行评审与审稿治理", ["peer review", "open peer review", "peer reviewer", "refereeing", "reviewer recognition", "同行评审", "审稿"]),
-    ("T04", "开放获取与转换协议", ["open access", "diamond open access", "transformative agreement", "subscribe to open", "plan s", "开放获取", "转换协议"]),
-    ("T05", "APC、BPC 与出版经济", ["apc", "apcs", "bpc", "article processing charge", "book processing charge", "publishing economics", "subscription pricing", "出版经济", "论文处理费"]),
-    ("T06", "大学出版社与专著出版", ["university press", "monograph", "scholarly book", "open monograph", "大学出版社", "专著出版"]),
-    ("T07", "图书市场、发行与营销", ["book market", "book distribution", "bookseller", "bookstore", "book marketing", "booktok", "book trade", "图书市场", "图书发行", "图书营销"]),
-    ("T08", "制作技术、电子书与数字平台", ["audiobook", "e-book", "ebook", "digital publishing", "publishing platform", "electronic publishing", "typesetting", "jats", "epub", "print-on-demand", "book design", "有声书", "数字出版", "电子书", "出版平台", "数字排版"]),
-    ("T09", "AI 与出版工作流", ["artificial intelligence", "generative ai", "large language model", "chatgpt", "llm", "machine learning", "人工智能", "生成式", "大模型"]),
+    ("T01", "学术出版与学术交流", ["academic publishing", "scholarly communication", "scholarly publishing", "comunicación científica", "comunicação científica", "publicación científica", "publicação científica", "revistas científicas", "periódicos científicos", "学术出版", "学术交流"]),
+    ("T02", "期刊运营与编辑实践", ["journal management", "editorial practice", "editorial board", "journal editor", "managing editor", "copyediting", "proofreading", "editorial office", "gestión editorial", "gestão editorial", "editoração", "edición académica", "equipo editorial", "期刊管理", "编辑实践", "办刊", "编校"]),
+    ("T03", "同行评审与审稿治理", ["peer review", "open peer review", "peer reviewer", "refereeing", "reviewer recognition", "revisión por pares", "revisão por pares", "avaliação por pares", "同行评审", "审稿"]),
+    ("T04", "开放获取与转换协议", ["open access", "diamond open access", "transformative agreement", "subscribe to open", "plan s", "acceso abierto", "acesso aberto", "acesso livre", "acceso abierto diamante", "acesso aberto diamante", "开放获取", "转换协议"]),
+    ("T05", "APC、BPC 与出版经济", ["apc", "apcs", "bpc", "article processing charge", "book processing charge", "publishing economics", "subscription pricing", "taxa de processamento", "cargos por procesamiento", "financiamento público", "出版经济", "论文处理费"]),
+    ("T06", "大学出版社与专著出版", ["university press", "monograph", "scholarly book", "open monograph", "editorial universitaria", "editoriales universitarias", "editora universitária", "editoras universitárias", "大学出版社", "专著出版"]),
+    ("T07", "图书市场、发行与营销", ["book market", "book distribution", "bookseller", "bookstore", "book marketing", "booktok", "book trade", "mercado editorial", "industria editorial", "indústria editorial", "librerías", "livrarias", "图书市场", "图书发行", "图书营销"]),
+    ("T08", "制作技术、电子书与数字平台", ["audiobook", "e-book", "ebook", "digital publishing", "publishing platform", "electronic publishing", "typesetting", "jats", "epub", "print-on-demand", "book design", "libro electrónico", "livro digital", "publicación digital", "publicação digital", "edición digital", "有声书", "数字出版", "电子书", "出版平台", "数字排版"]),
+    ("T09", "AI 与出版工作流", ["artificial intelligence", "generative ai", "large language model", "chatgpt", "llm", "machine learning", "inteligencia artificial", "inteligência artificial", "人工智能", "生成式", "大模型"]),
     ("T10", "AI 版权、授权与披露", ["ai licensing", "ai disclosure", "text and data mining", "training data", "ai policy", "ai guidelines", "人工智能版权", "语料授权", "AI披露"]),
-    ("T11", "学术诚信、撤稿与论文工厂", ["research integrity", "publication ethics", "retraction", "paper mill", "predatory journal", "predatory publishing", "plagiarism", "学术诚信", "撤稿", "论文工厂", "掠夺性期刊"]),
-    ("T12", "期刊评价的出版效应", ["journal evaluation", "journal ranking", "impact factor", "jif", "journal indexing", "journal prestige", "期刊评价", "期刊排名", "影响因子"]),
-    ("T13", "科研评价改革的出版影响", ["dora", "coara", "responsible metrics", "research evaluation reform", "科研评价改革", "负责任评价"]),
-    ("T14", "平台化与基础设施权力", ["platformization", "infrastructural power", "platform capitalism", "oligopoly", "vertical integration", "market concentration", "平台化", "基础设施权力", "出版垄断"]),
-    ("T15", "元数据、DOI 与可发现性", ["metadata", "doi", "crossref", "orcid", "discoverability", "persistent identifier", "indexing", "元数据", "可发现性"]),
-    ("T16", "版权、许可与翻译贸易", ["copyright", "creative commons", "licensing", "rights retention", "translation rights", "copyright trade", "版权", "许可协议", "翻译版权"]),
-    ("T17", "全球南方出版机构", ["global south", "developing countries", "sub-saharan africa", "latin america", "scielo", "redalyc", "ajol", "全球南方", "非洲出版", "拉美出版"]),
-    ("T18", "全球北方与欧美出版生态", ["global north", "north america", "western europe", "uk publishing", "us publishing", "european publishing", "全球北方", "欧美出版"]),
-    ("T19", "知识主权、语言与多语种", ["knowledge sovereignty", "data sovereignty", "multilingual", "bibliodiversity", "linguistic diversity", "non-english", "local language", "知识主权", "数据主权", "多语种", "文献多样性"]),
-    ("T20", "出版政策、自由与审查", ["publishing policy", "freedom to publish", "censorship", "open science policy", "public funding", "出版政策", "出版自由", "审查"]),
-    ("T21", "教育出版与教材治理", ["educational publishing", "textbook", "open educational resources", "oer", "教育出版", "教材"]),
-    ("T22", "阅读、读者与图书文化", ["reading culture", "book culture", "readership", "book club", "literary market", "reading habits", "阅读文化", "读者", "图书文化"]),
-    ("T23", "出版史与书籍史", ["book history", "publishing history", "print culture", "history of the book", "printing press", "出版史", "书籍史", "印刷文化"]),
-    ("T24", "编辑劳动、出版教育与职业", ["editorial labor", "editorial labour", "publishing labor", "freelance editor", "publishing workforce", "diversity in publishing", "publishing education", "editorial training", "editor training", "编辑劳动", "出版职业", "出版教育", "编辑培训"]),
+    ("T11", "学术诚信、撤稿与论文工厂", ["research integrity", "publication ethics", "retraction", "paper mill", "predatory journal", "predatory publishing", "plagiarism", "ética en la publicación", "integridade científica", "revistas depredadoras", "revistas predatórias", "plagio", "plágio", "retractación", "retratação", "学术诚信", "撤稿", "论文工厂", "掠夺性期刊"]),
+    ("T12", "期刊评价的出版效应", ["journal evaluation", "journal ranking", "impact factor", "jif", "journal indexing", "journal prestige", "evaluación de revistas", "avaliação de periódicos", "qualis", "factor de impacto", "fator de impacto", "期刊评价", "期刊排名", "影响因子"]),
+    ("T13", "科研评价改革的出版影响", ["dora", "coara", "responsible metrics", "research evaluation reform", "evaluación responsable", "avaliação responsável", "科研评价改革", "负责任评价"]),
+    ("T14", "平台化与基础设施权力", ["platformization", "infrastructural power", "platform capitalism", "oligopoly", "vertical integration", "market concentration", "oligopolio editorial", "plataformização", "平台化", "基础设施权力", "出版垄断"]),
+    ("T15", "元数据、DOI 与可发现性", ["metadata", "doi", "crossref", "orcid", "discoverability", "persistent identifier", "indexing", "metadatos", "metadados", "visibilidad", "visibilidade", "indexação", "indización", "元数据", "可发现性"]),
+    ("T16", "版权、许可与翻译贸易", ["copyright", "creative commons", "licensing", "rights retention", "translation rights", "copyright trade", "derechos de autor", "direitos autorais", "licencias abiertas", "版权", "许可协议", "翻译版权"]),
+    ("T17", "全球南方出版机构", ["global south", "developing countries", "sub-saharan africa", "latin america", "scielo", "redalyc", "ajol", "amelica", "latindex", "américa latina", "latinoamérica", "sur global", "sul global", "全球南方", "非洲出版", "拉美出版"]),
+    ("T18", "全球北方与欧美出版生态", ["global north", "north america", "western europe", "uk publishing", "us publishing", "european publishing", "norte global", "全球北方", "欧美出版"]),
+    ("T19", "知识主权、语言与多语种", ["knowledge sovereignty", "data sovereignty", "multilingual", "bibliodiversity", "linguistic diversity", "non-english", "local language", "bibliodiversidad", "bibliodiversidade", "multilingüismo", "multilinguismo", "soberanía del conocimiento", "知识主权", "数据主权", "多语种", "文献多样性"]),
+    ("T20", "出版政策、自由与审查", ["publishing policy", "freedom to publish", "censorship", "open science policy", "public funding", "políticas de acceso abierto", "políticas editoriais", "censura", "出版政策", "出版自由", "审查"]),
+    ("T21", "教育出版与教材治理", ["educational publishing", "textbook", "open educational resources", "oer", "recursos educativos abiertos", "recursos educacionais abertos", "livro didático", "教育出版", "教材"]),
+    ("T22", "阅读、读者与图书文化", ["reading culture", "book culture", "readership", "book club", "literary market", "reading habits", "cultura escrita", "lectura", "leitura", "estudios sobre el libro", "阅读文化", "读者", "图书文化"]),
+    ("T23", "出版史与书籍史", ["book history", "publishing history", "print culture", "history of the book", "printing press", "historia del libro", "história do livro", "historia de la edición", "cultura impresa", "出版史", "书籍史", "印刷文化"]),
+    ("T24", "编辑劳动、出版教育与职业", ["editorial labor", "editorial labour", "publishing labor", "freelance editor", "publishing workforce", "diversity in publishing", "publishing education", "editorial training", "editor training", "trabajo editorial", "trabalho editorial", "formación editorial", "编辑劳动", "出版职业", "出版教育", "编辑培训"]),
     ("T25", "图书馆、馆藏与学术交流", ["academic library", "research library", "collection management", "library publishing", "consortium", "图书馆出版", "馆藏", "联盟采购"]),
-    ("T26", "预印本、仓储与开放基础设施", ["preprint", "institutional repository", "open infrastructure", "open science", "arxiv", "biorxiv", "预印本", "机构知识库", "开放基础设施"]),
-    ("T27", "跨国出版与知识流动", ["international publishing", "transnational publishing", "knowledge flow", "internationalization", "global circulation", "国际出版", "知识流动", "国际化"]),
-    ("T28", "出版学研究方法与元研究", ["publishing studies", "meta-research", "research methods", "systematic review", "scoping review", "出版学", "元研究", "研究方法"]),
+    ("T26", "预印本、仓储与开放基础设施", ["preprint", "institutional repository", "open infrastructure", "open science", "arxiv", "biorxiv", "preprints", "ciencia abierta", "ciência aberta", "repositorios de acceso abierto", "repositórios institucionais", "infraestructura abierta", "预印本", "机构知识库", "开放基础设施"]),
+    ("T27", "跨国出版与知识流动", ["international publishing", "transnational publishing", "knowledge flow", "internationalization", "global circulation", "internacionalización", "internacionalização", "circulación del conocimiento", "国际出版", "知识流动", "国际化"]),
+    ("T28", "出版学研究方法与元研究", ["publishing studies", "meta-research", "research methods", "systematic review", "scoping review", "estudios editoriales", "出版学", "元研究", "研究方法"]),
 ]
 
 # 9 Core Publishing Studies Domains (aligned with canonical disciplinary definition).
@@ -479,7 +655,8 @@ PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
             "publishing theory", "publishing studies", "scholarly communication", "publishing ecosystem",
             "publishing system", "bibliodiversity", "knowledge sovereignty", "knowledge commons",
             "political economy of publishing", "gatekeeping", "communications circuit", "field theory",
-            "epistemic injustice", "publishing industry", "出版基础理论", "出版规律", "出版生态", "知识传播",
+            "epistemic injustice", "publishing industry", "comunicación científica", "comunicação científica",
+            "bibliodiversidad", "bibliodiversidade", "ciencia abierta", "ciência aberta", "出版基础理论", "出版规律", "出版生态", "知识传播",
         ],
     ),
     (
@@ -490,7 +667,8 @@ PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
             "peer review", "open peer review", "reviewer", "editorial board", "editorial practice",
             "editorial office", "editorial workflow", "journal editor", "managing editor", "copyediting",
             "proofreading", "manuscript", "commissioning", "acquisition editor", "book design",
-            "cover design", "editing", "审稿", "同行评审", "选题", "组稿", "编校", "校对", "装帧",
+            "cover design", "editing", "revisión por pares", "revisão por pares", "avaliação por pares",
+            "editoração", "edición académica", "gestión editorial", "gestão editorial", "审稿", "同行评审", "选题", "组稿", "编校", "校对", "装帧",
         ],
     ),
     (
@@ -500,7 +678,7 @@ PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
         [
             "typesetting", "printing", "printing press", "print-on-demand", "print on demand", "binding",
             "typography", "jats", "xml", "epub", "production workflow", "ebook production",
-            "audiobook production", "crossref", "crossmark", "metadata", "doi", "排版", "印刷", "装订", "按需出版",
+            "audiobook production", "crossref", "crossmark", "metadata", "doi", "metadatos", "metadados", "排版", "印刷", "装订", "按需出版",
         ],
     ),
     (
@@ -511,7 +689,7 @@ PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
             "bookseller", "bookstore", "book market", "book marketing", "book distribution",
             "distribution channel", "book trade", "booktok", "readership", "reading culture",
             "book culture", "book club", "discoverability", "retail", "book export", "sales",
-            "subscription pricing", "market survey", "发行", "书店", "图书市场", "营销", "读者需求",
+            "subscription pricing", "market survey", "mercado editorial", "industria editorial", "visibilidad", "visibilidade", "发行", "书店", "图书市场", "营销", "读者需求",
         ],
     ),
     (
@@ -524,6 +702,7 @@ PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
             "apc", "bpc", "article processing charge", "book processing charge", "oligopoly",
             "market concentration", "merger", "journal management", "journal strategy", "publishing policy",
             "public funding", "copyright trade", "translation rights", "sustainability",
+            "editoriales universitarias", "editoras universitárias", "financiamento público", "políticas editoriais", "revistas científicas", "periódicos científicos",
             "出版经营", "出版管理", "版权贸易", "商业模式", "转换协议", "集团化", "产业政策",
         ],
     ),
@@ -535,7 +714,7 @@ PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
             "book history", "publishing history", "print culture", "history of the book",
             "history of publishing", "history of reading", "literary agent", "early modern",
             "nineteenth century", "eighteenth century", "twentieth century", "historical press",
-            "manuscript culture", "periodical history", "出版史", "书籍史", "阅读史", "印刷文化",
+            "manuscript culture", "periodical history", "historia del libro", "história do livro", "estudios sobre el libro", "cultura impresa", "出版史", "书籍史", "阅读史", "印刷文化",
         ],
     ),
     (
@@ -547,6 +726,7 @@ PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
             "publishing regulation", "censorship", "freedom to publish", "contract",
             "publication ethics", "research integrity", "retraction", "paper mill", "plagiarism",
             "predatory journal", "predatory publishing", "ai disclosure", "ai policy", "cope",
+            "derechos de autor", "direitos autorais", "revistas depredadoras", "revistas predatórias", "integridade científica", "plagio", "plágio",
             "著作权", "版权", "出版法规", "出版伦理", "撤稿", "论文工厂", "掠夺性期刊",
         ],
     ),
@@ -559,6 +739,7 @@ PUBLISHING_DOMAINS: List[Tuple[str, str, str, List[str]]] = [
             "web fiction", "online fiction", "publishing platform", "digital reading",
             "open access", "diamond open access", "preprint", "generative ai", "large language model",
             "artificial intelligence", "chatgpt", "platformization", "media convergence",
+            "acceso abierto", "acesso aberto", "acesso livre", "scielo", "redalyc", "amelica", "libro electrónico", "livro digital", "preprints",
             "数字出版", "融合出版", "电子书", "有声书", "网络文学", "开放获取", "人工智能",
         ],
     ),

@@ -14,6 +14,8 @@ import httpx
 from .config import (
     BOUNDARY_RULES_VERSION,
     L3_COMM_TARGETED_QUERIES,
+    L4_LATAM_TARGETED_QUERIES,
+    L5_AFRICA_TARGETED_QUERIES,
     QUERY_PACK_VERSION,
     WORKSPACE_VERSION,
     classify_publisher_group,
@@ -445,8 +447,15 @@ async def _fetch_source(
         )
 
     pages_done = 0
-    is_l3 = journal.get("layer") == "comm_ssci_targeted"
-    query_batches = L3_COMM_TARGETED_QUERIES if is_l3 else [None]
+    layer = journal.get("layer")
+    if layer == "comm_ssci_targeted":
+        query_batches = L3_COMM_TARGETED_QUERIES
+    elif layer == "latam_ssci_targeted":
+        query_batches = L4_LATAM_TARGETED_QUERIES
+    elif layer == "africa_ssci_targeted":
+        query_batches = L5_AFRICA_TARGETED_QUERIES
+    else:
+        query_batches = [None]
 
     for batch_idx, targeted_q in enumerate(query_batches):
         batch_cursor = cursor if (batch_idx == 0 and use_cursor) else "*"
@@ -574,6 +583,10 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
     l2_in = 0
     l3_total = 0
     l3_in = 0
+    l4_total = 0
+    l4_in = 0
+    l5_total = 0
+    l5_in = 0
     borderline = 0
     adj_excluded = 0
     for r in layer_rows:
@@ -587,6 +600,14 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
             l3_total += cnt
             if eff == "core_publishing":
                 l3_in += cnt
+        elif r["layer"] == "latam_ssci_targeted":
+            l4_total += cnt
+            if eff == "core_publishing":
+                l4_in += cnt
+        elif r["layer"] == "africa_ssci_targeted":
+            l5_total += cnt
+            if eff == "core_publishing":
+                l5_in += cnt
         else:
             l2_total += cnt
             if eff == "core_publishing":
@@ -596,17 +617,17 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         elif eff != "core_publishing":
             adj_excluded += cnt
 
-    core_total = l1_in + l2_in + l3_in
+    core_total = l1_in + l2_in + l3_in + l4_in + l5_in
     boundary_excluded = max(eligible - core_total, 0)
 
     stages = [
         (
             1,
-            "原始拉取（L1/L2 全量 + L3 定向）",
+            "原始拉取（L1/L2 全量 + L3/L4/L5 定向）",
             total,
             0,
             total,
-            {"l1_raw": l1_total, "l2_raw": l2_total, "l3_raw": l3_total},
+            {"l1_raw": l1_total, "l2_raw": l2_total, "l3_raw": l3_total, "l4_raw": l4_total, "l5_raw": l5_total},
         ),
         (
             2,
@@ -642,6 +663,22 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         ),
         (
             6,
+            "L4 拉美西葡语钻石 OA 刊定向核查纳入",
+            l4_total,
+            max(l4_total - l4_in, 0),
+            l4_in,
+            {"l4_filtered_out": max(l4_total - l4_in, 0)},
+        ),
+        (
+            7,
+            "L5 非洲出版与学术交流刊定向核查纳入",
+            l5_total,
+            max(l5_total - l5_in, 0),
+            l5_in,
+            {"l5_filtered_out": max(l5_total - l5_in, 0)},
+        ),
+        (
+            8,
             "最终核心出版学分析集（含人工复核）",
             eligible,
             boundary_excluded,
