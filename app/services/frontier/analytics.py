@@ -37,7 +37,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-CACHE_NAMESPACE = "v9:"
+CACHE_NAMESPACE = "v10:"
 
 
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
@@ -1404,3 +1404,402 @@ def get_work_detail(work_id: int) -> Optional[Dict[str, Any]]:
     ]
     result["research_orientation"] = dict(orientation) if orientation else None
     return result
+
+
+_LAYER_LABELS = {
+    "core_seed": "L1 核心母体刊",
+    "adjacent_filtered": "L2 邻近交叉刊",
+    "comm_ssci_targeted": "L3 新传/文化 SSCI",
+    "latam_ssci_targeted": "L4 拉美 SSCI/SciELO",
+    "africa_ssci_targeted": "L5 非洲核心刊",
+}
+_LAYER_ORDER = ["core_seed", "adjacent_filtered", "comm_ssci_targeted", "latam_ssci_targeted", "africa_ssci_targeted"]
+
+
+def get_methods_analytics(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    orientation: str = "",
+    geography_scheme: str = "china_separate",
+    exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
+    exclude_l3_comm: bool = False,
+    exclude_latam: bool = False,
+    exclude_africa: bool = False,
+    method_code: str = "",
+) -> Dict[str, Any]:
+    """Dedicated Read-Model for View 8 (Research Methods: distribution, annual shift, domains, countries, camps, layers)."""
+    key = (
+        f"methods|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|"
+        f"{orientation}|{geography_scheme}|{int(exclude_publications)}|{int(exclude_book_history)}|"
+        f"{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}|{method_code}"
+    )
+    cached = _cache_get(key)
+    if cached:
+        return cached
+
+    where, params = _filters(
+        scope_mode,
+        from_year,
+        to_year,
+        document_types,
+        orientation,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
+        exclude_latam=exclude_latam,
+        exclude_africa=exclude_africa,
+        domain_code=domain_code,
+        method_code=method_code,
+    )
+    recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
+    method_keys = [code for code, _, _, _ in RESEARCH_METHODS]
+    method_name_map = {code: name for code, name, _, _ in RESEARCH_METHODS}
+    method_desc_map = {code: desc for code, _, desc, _ in RESEARCH_METHODS}
+    work_subq = f"SELECT w.id {_base_joins()} WHERE {where}"
+
+    with get_frontier_db() as conn:
+        total_works = int(
+            conn.execute(f"SELECT COUNT(*) {_base_joins()} WHERE {where}", params).fetchone()[0]
+        )
+        tagged_row = conn.execute(
+            f"""
+            SELECT COUNT(*) AS tagged,
+                   COALESCE(SUM(CASE WHEN mc >= 2 THEN 1 ELSE 0 END), 0) AS mixed
+            FROM (
+                SELECT w.id, COUNT(DISTINCT m.method_code) AS mc
+                {_base_joins()}
+                JOIN frontier_work_methods m ON m.work_id = w.id
+                WHERE {where}
+                GROUP BY w.id
+            )
+            """,
+            params,
+        ).fetchone()
+        item_rows = conn.execute(
+            f"""
+            SELECT m.method_code,
+                   COUNT(*) AS works,
+                   COALESCE(SUM(w.cited_by_count), 0) AS citations,
+                   SUM(CASE WHEN w.is_oa = 1 THEN 1 ELSE 0 END) AS oa_works,
+                   SUM(CASE WHEN w.publication_year BETWEEN ? AND ? THEN 1 ELSE 0 END) AS recent_works,
+                   SUM(CASE WHEN w.publication_year BETWEEN ? AND ? THEN 1 ELSE 0 END) AS base_works
+            {_base_joins()}
+            JOIN frontier_work_methods m ON m.work_id = w.id
+            WHERE {where}
+            GROUP BY m.method_code
+            """,
+            [recent_start, to_year, base_start, recent_start - 1, *params],
+        ).fetchall()
+        annual_rows = conn.execute(
+            f"""
+            SELECT w.publication_year AS year, m.method_code, COUNT(*) AS works
+            {_base_joins()}
+            JOIN frontier_work_methods m ON m.work_id = w.id
+            WHERE {where}
+            GROUP BY w.publication_year, m.method_code
+            ORDER BY w.publication_year ASC
+            """,
+            params,
+        ).fetchall()
+        dom_tot_rows = conn.execute(
+            f"""
+            SELECT d.domain_code, COUNT(*) AS works
+            {_base_joins()}
+            JOIN frontier_work_domains d ON d.work_id = w.id
+            WHERE {where}
+            GROUP BY d.domain_code
+            """,
+            params,
+        ).fetchall()
+        dom_method_rows = conn.execute(
+            f"""
+            SELECT d.domain_code, m.method_code, COUNT(*) AS works
+            {_base_joins()}
+            JOIN frontier_work_domains d ON d.work_id = w.id
+            JOIN frontier_work_methods m ON m.work_id = w.id
+            WHERE {where}
+            GROUP BY d.domain_code, m.method_code
+            """,
+            params,
+        ).fetchall()
+        work_country_rows = conn.execute(
+            f"""
+            SELECT DISTINCT work_id, institution_country_code AS code
+            FROM frontier_work_authors
+            WHERE work_id IN ({work_subq}) AND institution_country_code != ''
+            """,
+            params,
+        ).fetchall()
+        work_method_rows = conn.execute(
+            f"""
+            SELECT work_id, method_code
+            FROM frontier_work_methods
+            WHERE work_id IN ({work_subq})
+            """,
+            params,
+        ).fetchall()
+        layer_tot_rows = conn.execute(
+            f"""
+            SELECT COALESCE(j.layer, 'other') AS layer, COUNT(*) AS total_works
+            {_base_joins()}
+            WHERE {where}
+            GROUP BY layer
+            """,
+            params,
+        ).fetchall()
+        layer_tagged_rows = conn.execute(
+            f"""
+            SELECT COALESCE(j.layer, 'other') AS layer, COUNT(DISTINCT w.id) AS tagged_works
+            {_base_joins()}
+            JOIN frontier_work_methods m ON m.work_id = w.id
+            WHERE {where}
+            GROUP BY layer
+            """,
+            params,
+        ).fetchall()
+        layer_method_rows = conn.execute(
+            f"""
+            SELECT COALESCE(j.layer, 'other') AS layer, m.method_code, COUNT(*) AS works
+            {_base_joins()}
+            JOIN frontier_work_methods m ON m.work_id = w.id
+            WHERE {where}
+            GROUP BY layer, m.method_code
+            """,
+            params,
+        ).fetchall()
+
+    tagged_works = int(tagged_row["tagged"] or 0) if tagged_row else 0
+    mixed_works = int(tagged_row["mixed"] or 0) if tagged_row else 0
+    tot_denom = max(total_works, 1)
+    tagged_denom = max(tagged_works, 1)
+
+    item_map = {r["method_code"]: dict(r) for r in item_rows}
+    items = []
+    for code in method_keys:
+        r = item_map.get(code)
+        w = int(r["works"]) if r else 0
+        cites = int(r["citations"]) if r else 0
+        oa = int(r["oa_works"]) if r else 0
+        recent_w = int(r["recent_works"]) if r else 0
+        base_w = int(r["base_works"]) if r else 0
+        items.append(
+            {
+                "code": code,
+                "name": method_name_map[code],
+                "desc": method_desc_map[code],
+                "works": w,
+                "share": round(w / tot_denom, 4) if total_works else 0.0,
+                "tagged_share": round(w / tagged_denom, 4) if tagged_works else 0.0,
+                "citations": cites,
+                "mean_citations": round(cites / w, 2) if w else 0.0,
+                "oa_share": round(oa / w, 4) if w else 0.0,
+                "recent_works": recent_w,
+                "growth_rate": _annualized_growth(recent_w, recent_years, base_w, base_years) if w else 0.0,
+            }
+        )
+    items.sort(key=lambda x: x["works"], reverse=True)
+
+    # Annual series
+    yr_map: Dict[int, Dict[str, int]] = {}
+    for r in annual_rows:
+        yr = int(r["year"])
+        yr_map.setdefault(yr, {k: 0 for k in method_keys})[r["method_code"]] = int(r["works"])
+    annual = [{"year": yr, **{k: yr_map[yr].get(k, 0) for k in method_keys}} for yr in sorted(yr_map)]
+
+    # 9 Domains x 8 Methods matrix
+    dom_tot_map = {r["domain_code"]: int(r["works"]) for r in dom_tot_rows}
+    dom_m_map = {(r["domain_code"], r["method_code"]): int(r["works"]) for r in dom_method_rows}
+    dom_cells = []
+    for d_idx, (d_code, d_name, _, _) in enumerate(PUBLISHING_DOMAINS):
+        d_tot = max(dom_tot_map.get(d_code, 0), 1)
+        for m_idx, m_code in enumerate(method_keys):
+            cnt = dom_m_map.get((d_code, m_code), 0)
+            dom_cells.append(
+                {
+                    "domain_idx": d_idx,
+                    "method_idx": m_idx,
+                    "domain_code": d_code,
+                    "domain_name": d_name,
+                    "method_code": m_code,
+                    "method_name": method_name_map[m_code],
+                    "works": cnt,
+                    "share": round(cnt / d_tot, 4) if cnt else 0.0,
+                }
+            )
+
+    # Country & Camp method distribution (producer perspective, distinct work counting per country/camp)
+    methods_by_work: Dict[int, List[str]] = {}
+    for r in work_method_rows:
+        methods_by_work.setdefault(int(r["work_id"]), []).append(r["method_code"])
+
+    country_total: Dict[str, int] = {}
+    country_tagged: Dict[str, int] = {}
+    country_mixed: Dict[str, int] = {}
+    country_m_counts: Dict[str, Dict[str, int]] = {}
+    work_groups: Dict[int, set] = {}
+
+    for r in work_country_rows:
+        wid = int(r["work_id"])
+        cc = r["code"]
+        country_total[cc] = country_total.get(cc, 0) + 1
+        m_list = methods_by_work.get(wid)
+        if m_list:
+            country_tagged[cc] = country_tagged.get(cc, 0) + 1
+            if len(m_list) >= 2:
+                country_mixed[cc] = country_mixed.get(cc, 0) + 1
+            bucket = country_m_counts.setdefault(cc, {k: 0 for k in method_keys})
+            for mc in m_list:
+                bucket[mc] = bucket.get(mc, 0) + 1
+        grp = classify_analytical_group(cc, geography_scheme)
+        work_groups.setdefault(wid, set()).add(grp)
+
+    ranked_countries = sorted(
+        country_total.keys(),
+        key=lambda cc: (country_tagged.get(cc, 0), country_total.get(cc, 0)),
+        reverse=True,
+    )[:15]
+
+    country_methods = []
+    country_cells = []
+    for c_idx, cc in enumerate(ranked_countries):
+        c_info = get_country_info(cc)
+        c_tot = country_total.get(cc, 0)
+        c_tag = country_tagged.get(cc, 0)
+        c_mix = country_mixed.get(cc, 0)
+        c_counts = country_m_counts.get(cc, {k: 0 for k in method_keys})
+        c_shares = {k: (round(c_counts.get(k, 0) / c_tag, 4) if c_tag else 0.0) for k in method_keys}
+        dom_mc = max(method_keys, key=lambda k: c_counts.get(k, 0)) if c_tag else ""
+        country_methods.append(
+            {
+                "country": cc,
+                "name_zh": c_info["name_zh"],
+                "analytical_group": classify_analytical_group(cc, geography_scheme),
+                "total_works": c_tot,
+                "tagged_works": c_tag,
+                "mixed_works": c_mix,
+                "coverage_rate": round(c_tag / c_tot, 4) if c_tot else 0.0,
+                "dominant_method_code": dom_mc,
+                "dominant_method_name": method_name_map.get(dom_mc, ""),
+                "methods": {k: c_counts.get(k, 0) for k in method_keys},
+                "shares": c_shares,
+            }
+        )
+        for m_idx, m_code in enumerate(method_keys):
+            cnt = c_counts.get(m_code, 0)
+            country_cells.append(
+                {
+                    "country_idx": c_idx,
+                    "method_idx": m_idx,
+                    "country": cc,
+                    "name_zh": c_info["name_zh"],
+                    "method_code": m_code,
+                    "method_name": method_name_map[m_code],
+                    "works": cnt,
+                    "share": c_shares[m_code],
+                }
+            )
+
+    # Group comparison (Global North / Global South excl. China / China)
+    group_labels = dict(ANALYTICAL_GROUPS)
+    group_order = [k for k in ANALYTICAL_GROUPS if any(k in gs for gs in work_groups.values())]
+    group_total: Dict[str, int] = {k: 0 for k in group_order}
+    group_tagged: Dict[str, int] = {k: 0 for k in group_order}
+    group_m_counts: Dict[str, Dict[str, int]] = {k: {mc: 0 for mc in method_keys} for k in group_order}
+    for wid, gs in work_groups.items():
+        m_list = methods_by_work.get(wid)
+        for g in gs:
+            if g not in group_total:
+                continue
+            group_total[g] += 1
+            if m_list:
+                group_tagged[g] += 1
+                for mc in m_list:
+                    group_m_counts[g][mc] += 1
+
+    group_comparison = []
+    for g in group_order:
+        g_tot = group_total[g]
+        g_tag = group_tagged[g]
+        counts = group_m_counts[g]
+        shares = {mc: (round(counts[mc] / g_tag, 4) if g_tag else 0.0) for mc in method_keys}
+        group_comparison.append(
+            {
+                "group": g,
+                "label": group_labels.get(g, g),
+                "total_works": g_tot,
+                "tagged_works": g_tag,
+                "coverage_rate": round(g_tag / g_tot, 4) if g_tot else 0.0,
+                "methods": counts,
+                "shares": shares,
+            }
+        )
+
+    # Journal Layer comparison (L1-L5)
+    layer_tot_map = {r["layer"]: int(r["total_works"]) for r in layer_tot_rows}
+    layer_tag_map = {r["layer"]: int(r["tagged_works"]) for r in layer_tagged_rows}
+    layer_m_map: Dict[str, Dict[str, int]] = {}
+    for r in layer_method_rows:
+        layer_m_map.setdefault(r["layer"], {})[r["method_code"]] = int(r["works"])
+
+    layer_comparison = []
+    for lyr in _LAYER_ORDER:
+        l_tot = layer_tot_map.get(lyr, 0)
+        if not l_tot:
+            continue
+        l_tag = layer_tag_map.get(lyr, 0)
+        counts = {mc: layer_m_map.get(lyr, {}).get(mc, 0) for mc in method_keys}
+        shares = {mc: (round(counts[mc] / l_tag, 4) if l_tag else 0.0) for mc in method_keys}
+        layer_comparison.append(
+            {
+                "layer": lyr,
+                "label": _LAYER_LABELS.get(lyr, lyr),
+                "total_works": l_tot,
+                "tagged_works": l_tag,
+                "coverage_rate": round(l_tag / l_tot, 4) if l_tot else 0.0,
+                "methods": counts,
+                "shares": shares,
+            }
+        )
+
+    payload = {
+        "totals": {
+            "works": total_works,
+            "tagged_works": tagged_works,
+            "mixed_method_works": mixed_works,
+            "coverage_rate": round(tagged_works / tot_denom, 4) if total_works else 0.0,
+            "mixed_rate": round(mixed_works / tagged_denom, 4) if tagged_works else 0.0,
+        },
+        "items": items,
+        "items_total": len(items),
+        "annual": annual,
+        "domain_method_matrix": {
+            "domains": [{"code": c, "name": n} for c, n, _, _ in PUBLISHING_DOMAINS],
+            "methods": [{"code": c, "name": n} for c, n, _, _ in RESEARCH_METHODS],
+            "cells": dom_cells,
+        },
+        "country_methods": country_methods,
+        "country_methods_total": len(country_total),
+        "country_method_matrix": {
+            "countries": [{"country": c["country"], "name_zh": c["name_zh"], "tagged_works": c["tagged_works"], "total_works": c["total_works"]} for c in country_methods],
+            "methods": [{"code": c, "name": n} for c, n, _, _ in RESEARCH_METHODS],
+            "cells": country_cells,
+        },
+        "group_comparison": group_comparison,
+        "layer_comparison": layer_comparison,
+        "filters": {
+            "scope_mode": scope_mode,
+            "from_year": from_year,
+            "to_year": to_year,
+            "document_types": list(document_types or []),
+            "orientation": orientation,
+            "geography_scheme": geography_scheme,
+            "method_code": method_code,
+            "domain_code": domain_code,
+        },
+    }
+    _cache_set(key, payload)
+    return payload

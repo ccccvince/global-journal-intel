@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_09" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_10" />
   <style>
     :root {
       --ink: #1c1917;
@@ -985,7 +985,7 @@
         </div>
       </div>
 
-      <!-- 7 Sub-View Navigation (Sticky on Mobile & Desktop) -->
+      <!-- 8 Sub-View Navigation (Sticky on Mobile & Desktop) -->
       <div class="sticky top-0 lg:top-[50px] z-20 bg-white/95 backdrop-blur border-b border-[#e5e2dc]">
         <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-xs">
           <button data-frontier-view="overview" class="frontier-sub-btn sub-tab-active px-3 py-1.5 rounded border whitespace-nowrap shrink-0">总览与界定</button>
@@ -995,6 +995,7 @@
           <button data-frontier-view="cited" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap shrink-0">双口径高被引</button>
           <button data-frontier-view="flow" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap shrink-0">理论与知识流动</button>
           <button data-frontier-view="north_south" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap shrink-0">全球南方 vs 北方</button>
+          <button data-frontier-view="methods" class="frontier-sub-btn px-3 py-1.5 rounded border border-stone-300 bg-white text-stone-700 whitespace-nowrap shrink-0">研究方法</button>
         </div>
       </div>
 
@@ -1193,23 +1194,6 @@
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究取向年度演进（方法论迁移）</h3>
               <p class="text-[11px] text-stone-400 mt-0.5">追踪出版学研究从个案实践向实证系统与理论批判的年度占比变化</p>
               <div id="frontier-ori-annual-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
-            </div>
-          </div>
-          <div class="grid lg:grid-cols-2 gap-4">
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究方法分布（M01–M08）</h3>
-                  <p class="text-[11px] text-stone-400 mt-0.5">按摘要与标题中的实证或思辨方法标签统计（允许混合方法多标签），点击下钻论文</p>
-                </div>
-                <span id="frontier-method-coverage" class="text-[11px] text-stone-400 font-mono"></span>
-              </div>
-              <div id="frontier-methods" class="mt-3 space-y-2.5"></div>
-            </div>
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究方法年度演进</h3>
-              <p class="text-[11px] text-stone-400 mt-0.5">统计各研究方法在出版学核心语料中的逐年发文变化</p>
-              <div id="frontier-method-annual-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
             </div>
           </div>
           <div class="grid lg:grid-cols-2 gap-4">
@@ -1538,6 +1522,106 @@
             </div>
             <p class="text-xs text-stone-500 mt-0.5 mb-3">按联合国 M49 分区查看撒哈拉以南非洲、拉美、东亚、南亚、东南亚、欧洲和北美的内部差异，点击任意行查看论文。</p>
             <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[540px] text-xs" id="frontier-ns-regions-table"></table></div>
+          </div>
+        </div>
+
+        <!-- View 8: Research Methods (M01-M08, Country Preference, Domain Matrix, Camp/Layer Comparison) -->
+        <div id="frontier-view-methods" class="frontier-view hidden space-y-4 sm:space-y-5">
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4">
+              <div class="text-[11px] text-stone-500">当前切片论文</div>
+              <div id="frontier-m-kpi-total" class="font-editorial text-xl sm:text-2xl font-bold text-[#1c1917] mt-1">--</div>
+              <div class="text-[11px] text-stone-400 mt-1">随顶部时间窗与排除项同步变化</div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4">
+              <div class="text-[11px] text-stone-500">显式识别方法论文</div>
+              <div id="frontier-m-kpi-tagged" class="font-editorial text-xl sm:text-2xl font-bold text-[#2d6a6a] mt-1">--</div>
+              <div id="frontier-m-kpi-coverage" class="text-[11px] text-stone-400 mt-1">方法覆盖率 --</div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4">
+              <div class="text-[11px] text-stone-500">混合方法论文（2 类及以上）</div>
+              <div id="frontier-m-kpi-mixed" class="font-editorial text-xl sm:text-2xl font-bold text-[#bf462b] mt-1">--</div>
+              <div id="frontier-m-kpi-mixed-rate" class="text-[11px] text-stone-400 mt-1">占方法识别论文 --</div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4">
+              <div class="text-[11px] text-stone-500">高频方法第一名</div>
+              <div id="frontier-m-kpi-top" class="font-editorial text-lg sm:text-xl font-bold text-[#1b2a4a] mt-1 truncate">--</div>
+              <div id="frontier-m-kpi-top-share" class="text-[11px] text-stone-400 mt-1">方法识别内占比 --</div>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">8 类研究方法分布（M01–M08）</h3>
+                  <p class="text-[11px] text-stone-400 mt-0.5">基于中英文及西葡语标题与摘要特征词多标签识别，点击任意条目查看论文</p>
+                </div>
+                <span id="frontier-m-coverage-note" class="text-[11px] text-stone-400 font-mono"></span>
+              </div>
+              <div id="frontier-m-dist-list" class="mt-3 space-y-2.5"></div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究方法年度演进</h3>
+              <p class="text-[11px] text-stone-400 mt-0.5">追踪计量、问卷、文本挖掘、案例田野与史料思辨方法在各年的数量变化</p>
+              <div id="frontier-m-annual-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">国家 × 研究方法分布（Top 15 发文国）</h3>
+                <span class="sm:hidden text-[10px] text-stone-400">左右滑动 →</span>
+              </div>
+              <p class="text-[11px] text-stone-400 mt-0.5">按作者机构国家统计各方法在已识别论文中的占比，点击色块查看对应国家该方法的论文</p>
+              <div class="overflow-x-auto -mx-1 px-1">
+                <div id="frontier-m-country-chart" class="h-80 sm:h-96 mt-3 w-full min-w-[520px]"></div>
+              </div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">9 大领域 × 8 类研究方法矩阵</h3>
+                <span class="sm:hidden text-[10px] text-stone-400">左右滑动 →</span>
+              </div>
+              <p class="text-[11px] text-stone-400 mt-0.5">比较不同出版研究领域常用的实证或质性手段，点击单元格查看论文</p>
+              <div class="overflow-x-auto -mx-1 px-1">
+                <div id="frontier-m-domain-chart" class="h-80 sm:h-96 mt-3 w-full min-w-[520px]"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究方法结构对比</h3>
+                  <p class="text-[11px] text-stone-400 mt-0.5">按南北阵营或期刊层级对比 8 类方法构成比例（百分比堆叠）</p>
+                </div>
+                <div class="inline-flex rounded border border-stone-300 overflow-hidden bg-white text-[11px] shrink-0">
+                  <button type="button" data-m-compare="group" class="frontier-m-compare-btn px-2.5 py-1 bg-[#1c1917] text-white">南北阵营</button>
+                  <button type="button" data-m-compare="layer" class="frontier-m-compare-btn px-2.5 py-1 text-stone-600">L1–L5 层级</button>
+                </div>
+              </div>
+              <div id="frontier-m-compare-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">各国主导研究方法一览（Top 15）</h3>
+                <span class="sm:hidden text-[10px] text-stone-400">左右滑动 →</span>
+              </div>
+              <p class="text-[11px] text-stone-400 mt-0.5">列出主要发文国的识别方法篇数、方法覆盖率与常用前三类方法，点击整行下钻</p>
+              <div class="overflow-x-auto -mx-1 px-1 mt-3"><table class="w-full min-w-[520px] text-xs" id="frontier-m-countries-table"></table></div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究方法综合指标表（M01–M08）</h3>
+              <span class="sm:hidden text-[10px] text-stone-400">左右滑动 →</span>
+            </div>
+            <p class="text-xs text-stone-500 mt-0.5 mb-3">汇总篇数、占比、篇均被引、开放获取比例与近两年增幅，点击任意行查看代表论文。</p>
+            <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[640px] text-xs" id="frontier-m-table"></table></div>
           </div>
         </div>
       </div>
@@ -2053,6 +2137,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261210_09"></script>
+  <script src="/static/app.js?v=20261210_10"></script>
 </body>
 </html>

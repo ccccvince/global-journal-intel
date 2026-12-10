@@ -302,6 +302,13 @@ def run_all_tests() -> None:
             assert guest_ns["oa_apc_annual"] == [] and guest_ns["publisher_annual"] == []
             guest_cited = client.get("/api/frontier/highly-cited").json()
             assert guest_cited["vip_locked"] is True and guest_cited["scatter"] == [] and len(guest_cited["items"]) <= 3
+            guest_methods = client.get("/api/frontier/methods").json()
+            assert guest_methods["vip_locked"] is True
+            assert guest_methods["annual"] == [] and guest_methods["domain_method_matrix"]["cells"] == []
+            assert guest_methods["country_method_matrix"]["cells"] == []
+            assert guest_methods["group_comparison"] == [] and guest_methods["layer_comparison"] == []
+            assert len(guest_methods["items"]) <= 3 and guest_methods["items_total"] == 8
+            assert len(guest_methods["country_methods"]) <= 3
 
             # Verify admin manual VIP grant unlocks full charts, lists & exports for Alice, and revocation/expiry re-locks!
             assert client.post(
@@ -338,6 +345,7 @@ def run_all_tests() -> None:
             # HTML & static checks (always-visible Frontier entry + mosaic lock classes + admin VIP UI)
             home = client.get("/")
             assert home.status_code == 200 and 'id="panel-frontier"' in home.text and "frontier-view-north_south" in home.text
+            assert 'data-frontier-view="methods"' in home.text and 'id="frontier-view-methods"' in home.text
             assert 'data-main-tab="frontier" class="main-nav-btn py-3.5' in home.text
             assert "frontier-mosaic-stage" in home.text
             fjs = client.get("/static/frontier.js")
@@ -372,6 +380,13 @@ def run_all_tests() -> None:
             assert len(c_vip["map_countries"]) >= 1 and "coauthorship_graph" in c_vip
             ns_vip = client.get("/api/frontier/north-south?scope_mode=filtered").json()
             assert len(ns_vip["oa_apc_annual"]) >= 1 and len(ns_vip["publisher_annual"]) >= 1
+            m_vip = client.get("/api/frontier/methods?scope_mode=filtered").json()
+            assert m_vip["vip_locked"] is False and len(m_vip["items"]) == 8
+            assert m_vip["totals"]["tagged_works"] >= 1
+            assert len(m_vip["domain_method_matrix"]["cells"]) == 72
+            assert len(m_vip["country_methods"]) >= 1
+            assert len(m_vip["country_method_matrix"]["cells"]) == len(m_vip["country_method_matrix"]["countries"]) * 8
+            assert len(m_vip["group_comparison"]) >= 1 and len(m_vip["layer_comparison"]) >= 1
             ov_nobh = client.get("/api/frontier/overview?scope_mode=filtered&exclude_book_history=true").json()
             assert ov_nobh["totals"]["works"] == 4, ov_nobh["totals"]
             ov_d06 = client.get("/api/frontier/overview?scope_mode=filtered&domain_code=D06").json()

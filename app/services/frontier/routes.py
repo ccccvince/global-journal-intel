@@ -28,6 +28,7 @@ from .analytics import (
     get_journal_citation_matrix,
     get_journal_stats,
     get_meta,
+    get_methods_analytics,
     get_overview,
     get_topic_evolution_and_bursts,
     get_topic_stats,
@@ -217,6 +218,22 @@ def _sanitize_north_south_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     out["publisher_annual"] = []
     out["publisher_gatekeeping"], out["publisher_gatekeeping_total"] = _preview_slice(data.get("publisher_gatekeeping", []))
     out["regional_slices"], out["regional_slices_total"] = _preview_slice(data.get("regional_slices", []))
+    return out
+
+
+def _sanitize_methods_preview(data: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(data)
+    out["vip_locked"] = True
+    out["preview_limit"] = PREVIEW_TOP_LIMIT
+    out["annual"] = []
+    out["domain_method_matrix"] = {"domains": [], "methods": [], "cells": []}
+    out["country_method_matrix"] = {"countries": [], "methods": [], "cells": []}
+    out["group_comparison"] = []
+    out["layer_comparison"] = []
+    out["items"], out["items_total"] = _preview_slice(data.get("items", []))
+    sliced_countries, _ = _preview_slice(data.get("country_methods", []))
+    out["country_methods"] = sliced_countries
+    out["country_methods_total"] = data.get("country_methods_total") or len(data.get("country_methods", []))
     return out
 
 
@@ -562,6 +579,44 @@ def frontier_north_south(
     )
     if not access["is_vip"]:
         return _sanitize_north_south_preview(data)
+    return {**data, "vip_locked": False}
+
+
+@router.get("/methods")
+def frontier_methods(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    geography_scheme: str = Query("china_separate"),
+    exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
+    exclude_l3_comm: bool = Query(False),
+    exclude_latam: bool = Query(False),
+    exclude_africa: bool = Query(False),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year, orientation, geography_scheme)
+    data = get_methods_analytics(
+        scope_mode=scope_mode,
+        from_year=from_year,
+        to_year=to_year,
+        document_types=_parse_types(types),
+        orientation=orientation,
+        geography_scheme=geography_scheme,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+        exclude_l3_comm=exclude_l3_comm,
+        exclude_latam=exclude_latam,
+        exclude_africa=exclude_africa,
+        method_code=method_code,
+    )
+    if not access["is_vip"]:
+        return _sanitize_methods_preview(data)
     return {**data, "vip_locked": False}
 
 

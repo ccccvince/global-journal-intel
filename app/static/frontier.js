@@ -17,6 +17,8 @@
     flowData: null,
     nsFocus: "mirror", // mirror | south | north
     nsData: null,
+    methodCompareMode: "group", // group | layer
+    methodsData: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -428,32 +430,6 @@
       domBox.innerHTML = domCards + domTail;
     }
 
-    // Research Methods Distribution (clickable)
-    const methodRows = data.methods || [];
-    const maxMethod = Math.max(1, ...methodRows.map((m) => m.works || 0));
-    const methodCovEl = $("frontier-method-coverage");
-    if (methodCovEl) {
-      const tagged = Number(t.method_tagged_works || 0);
-      methodCovEl.textContent = t.works ? `显式命中 ${fmt(tagged)}/${fmt(t.works)} (${pct(tagged / t.works)})` : "";
-    }
-    const methodBox = $("frontier-methods");
-    if (methodBox) {
-      methodBox.innerHTML =
-        (methodRows
-          .map((m) => {
-            const w = Math.max(3, ((m.works || 0) / maxMethod) * 100);
-            return `<button type="button" class="w-full text-left group" data-drill-method="${esc(m.code)}" data-drill-title="研究方法：${esc(m.name)}">
-              <div class="flex items-center justify-between text-xs mb-1 gap-2">
-                <span class="text-stone-700 group-hover:text-[#bf462b] truncate">${esc(m.code)} ${esc(m.name)}</span>
-                <span class="text-stone-500 font-mono shrink-0">${fmt(m.works)} <span class="text-[10px] text-stone-400">(${pct(m.share)})</span></span>
-              </div>
-              <div class="h-2 rounded bg-stone-100 overflow-hidden"><div class="h-full bg-[#2d6a6a]" style="width:${w}%"></div></div>
-            </button>`;
-          })
-          .join("") || `<div class="text-xs text-stone-400">暂无研究方法命中数据</div>`) +
-        vipListTail(methodRows.length, data.methods_total || methodRows.length, "类方法");
-    }
-
     // Orientations (clickable)
     const oriRows = data.orientations || [];
     const maxOri = Math.max(1, ...oriRows.map((r) => r.works || 0));
@@ -491,12 +467,11 @@
         .join("") || `<div class="text-xs text-stone-400">暂无数据</div>`) +
       vipListTail(cRows.length, data.countries_total || cRows.length, "个国家");
 
-    // Annual Chart + Domain x Orientation Matrix + Orientation Annual Shift + Method Annual Shift
+    // Annual Chart + Domain x Orientation Matrix + Orientation Annual Shift
     if (state.vipLocked) {
       renderMosaicChart("frontier-annual-chart", "bar", "年度发文量与全局被引演进图");
       renderMosaicChart("frontier-dom-ori-chart", "heatmap", "9 大领域 × 4 类研究取向交叉矩阵");
       renderMosaicChart("frontier-ori-annual-chart", "bar", "研究取向年度演进（方法论迁移）");
-      renderMosaicChart("frontier-method-annual-chart", "bar", "研究方法年度演进图");
       return;
     }
     const annual = data.annual || [];
@@ -611,42 +586,6 @@
           symbol: "none",
           itemStyle: { color: col },
           data: oriAnn.map((r) => r[k] || 0),
-        })),
-      });
-    }
-
-    // Research Method Annual Evolution
-    const methodAnn = data.method_annual || [];
-    if (!methodAnn.length) {
-      emptyChart("frontier-method-annual-chart", "暂无年度研究方法数据。");
-    } else {
-      await ensureEcharts();
-      const mob = isMobile();
-      const methodDefs = [
-        ["M03", "问卷与访谈", PALETTE.accent],
-        ["M08", "史料与理论建构", PALETTE.ochre],
-        ["M02", "数据库与平台挖掘", PALETTE.navy],
-        ["M01", "文献计量与引文", PALETTE.teal],
-        ["M04", "案例与民族志", "#475569"],
-        ["M05", "内容与政策文本", "#7c3aed"],
-        ["M06", "统计与实验审计", "#16a34a"],
-        ["M07", "系统综述与元分析", "#94a3b8"],
-      ];
-      mountChart("frontier-method-annual-chart", {
-        tooltip: { trigger: "axis" },
-        legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
-        grid: { left: mob ? 38 : 44, right: 14, top: 34, bottom: 26 },
-        xAxis: { type: "category", data: methodAnn.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
-        yAxis: { type: "value", name: "篇", nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
-        series: methodDefs.map(([k, lbl, col]) => ({
-          name: lbl,
-          type: "line",
-          stack: "method",
-          smooth: 0.25,
-          areaStyle: { opacity: 0.34 },
-          symbol: "none",
-          itemStyle: { color: col },
-          data: methodAnn.map((r) => r[k] || 0),
         })),
       });
     }
@@ -1970,6 +1909,324 @@
     );
   }
 
+  // ==================== View 8: Research Methods ====================
+  const METHOD_SERIES_DEFS = [
+    ["M03", "问卷与访谈", PALETTE.accent],
+    ["M08", "史料与理论建构", PALETTE.ochre],
+    ["M02", "数据库与平台挖掘", PALETTE.navy],
+    ["M01", "文献计量与引文", PALETTE.teal],
+    ["M04", "案例与民族志", "#475569"],
+    ["M05", "内容与政策文本", "#7c3aed"],
+    ["M06", "统计与实验审计", "#16a34a"],
+    ["M07", "系统综述与元分析", "#94a3b8"],
+  ];
+
+  async function renderMethodComparison(data, mode) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-m-compare-chart", "bar", "南北阵营与期刊层级方法结构对比图");
+      return;
+    }
+    const rows = mode === "layer" ? data.layer_comparison || [] : data.group_comparison || [];
+    if (!rows.length) {
+      emptyChart("frontier-m-compare-chart", "当前切片暂无足够对比样本。");
+      return;
+    }
+    await ensureEcharts();
+    const mob = isMobile();
+    mountChart("frontier-m-compare-chart", {
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        valueFormatter: (v) => `${Number(v || 0).toFixed(1)}%`,
+      },
+      legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+      grid: { left: mob ? 92 : 118, right: 14, top: 36, bottom: 24 },
+      xAxis: { type: "value", max: 100, axisLabel: { formatter: "{value}%", fontSize: 10 } },
+      yAxis: {
+        type: "category",
+        inverse: true,
+        data: rows.map((r) => `${r.label} (${fmt(r.tagged_works)})`),
+        axisLabel: { fontSize: 10 },
+      },
+      series: METHOD_SERIES_DEFS.map(([code, lbl, col]) => ({
+        name: `${code} ${lbl}`,
+        type: "bar",
+        stack: "mcmp",
+        barMaxWidth: 26,
+        itemStyle: { color: col },
+        data: rows.map((r) => Number((((r.shares || {})[code] || 0) * 100).toFixed(1))),
+      })),
+    });
+  }
+
+  async function loadMethods() {
+    const scheme = $("frontier-ns-scheme")?.value || "china_separate";
+    const data = await api(`/api/frontier/methods?${params({ geography_scheme: scheme })}`);
+    state.vipLocked = !!data.vip_locked;
+    state.methodsData = data;
+    syncVipBanner();
+
+    const t = data.totals || {};
+    const items = data.items || [];
+    $("frontier-m-kpi-total").textContent = fmt(t.works || 0);
+    $("frontier-m-kpi-tagged").textContent = fmt(t.tagged_works || 0);
+    $("frontier-m-kpi-coverage").textContent = `方法覆盖率 ${pct(t.coverage_rate || 0)}`;
+    $("frontier-m-kpi-mixed").textContent = fmt(t.mixed_method_works || 0);
+    $("frontier-m-kpi-mixed-rate").textContent = `占方法识别论文 ${pct(t.mixed_rate || 0)}`;
+    const topItem = items[0];
+    $("frontier-m-kpi-top").textContent = topItem ? `${topItem.code} ${topItem.name}` : "--";
+    $("frontier-m-kpi-top-share").textContent = topItem ? `${fmt(topItem.works)} 篇（方法内占比 ${pct(topItem.tagged_share)}）` : "暂无数据";
+
+    const covEl = $("frontier-m-coverage-note");
+    if (covEl) {
+      covEl.textContent = t.works ? `显式命中 ${fmt(t.tagged_works)}/${fmt(t.works)} (${pct(t.coverage_rate)})` : "";
+    }
+
+    // 8 Methods Distribution bars (Top 3 preview in non-Plus)
+    const maxW = Math.max(1, ...items.map((m) => m.works || 0));
+    $("frontier-m-dist-list").innerHTML =
+      (items
+        .map((m) => {
+          const w = Math.max(3, ((m.works || 0) / maxW) * 100);
+          return `<button type="button" class="w-full text-left group" data-drill-method="${esc(m.code)}" data-drill-title="研究方法：${esc(m.name)}">
+            <div class="flex items-center justify-between text-xs mb-1 gap-2">
+              <span class="text-stone-700 group-hover:text-[#bf462b] truncate">${esc(m.code)} ${esc(m.name)}</span>
+              <span class="text-stone-500 font-mono shrink-0">${fmt(m.works)} <span class="text-[10px] text-stone-400">(${pct(m.tagged_share)})</span></span>
+            </div>
+            <div class="h-2 rounded bg-stone-100 overflow-hidden"><div class="h-full bg-[#2d6a6a]" style="width:${w}%"></div></div>
+          </button>`;
+        })
+        .join("") || `<div class="text-xs text-stone-400">暂无研究方法命中数据</div>`) +
+      vipListTail(items.length, data.items_total || items.length, "类方法");
+
+    // Country Leading Methods Summary Table (Top 3 preview in non-Plus)
+    const methodShortName = {
+      M01: "文献计量",
+      M02: "数据挖掘",
+      M03: "问卷访谈",
+      M04: "案例民族志",
+      M05: "文本政策",
+      M06: "统计实验",
+      M07: "综述元分析",
+      M08: "史料思辨",
+    };
+    const cRows = data.country_methods || [];
+    $("frontier-m-countries-table").innerHTML = tableShell(
+      ["国家/地区", "方法论文", "覆盖率", "主导方法", "前三类方法结构"],
+      cRows.map((r) => {
+        const top3 = Object.entries(r.shares || {})
+          .filter(([, s]) => s > 0)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([mc, s]) => `${mc} ${methodShortName[mc] || mc} ${(s * 100).toFixed(0)}%`)
+          .join(" / ");
+        return `<tr class="border-t border-stone-100 hover:bg-stone-50 cursor-pointer" data-drill-country="${esc(r.country)}" data-drill-title="国家研究方法：${esc(r.name_zh)} (${esc(r.country)})">
+          <td class="px-2.5 py-2 font-medium text-[#1c1917] whitespace-nowrap">${esc(r.name_zh)} <span class="text-stone-400 font-mono text-[10px]">${esc(r.country)}</span></td>
+          <td class="px-2.5 py-2 font-mono font-semibold text-[#bf462b]">${fmt(r.tagged_works)} <span class="text-[10px] text-stone-400 font-normal">/ ${fmt(r.total_works)}</span></td>
+          <td class="px-2.5 py-2 font-mono">${pct(r.coverage_rate)}</td>
+          <td class="px-2.5 py-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded bg-[#e7f4ee] text-[#2d6a6a] text-[10px] font-medium">${esc(r.dominant_method_code)} ${esc(methodShortName[r.dominant_method_code] || "")}</span></td>
+          <td class="px-2.5 py-2 text-[11px] text-stone-600">${esc(top3 || "—")}</td>
+        </tr>`;
+      }),
+      data.country_methods_total ?? cRows.length
+    );
+
+    // Full 8-Method Metrics Table (Top 3 preview in non-Plus)
+    $("frontier-m-table").innerHTML = tableShell(
+      ["代码", "研究方法", "说明", "论文数", "全语料占比", "方法内占比", "篇均被引", "OA 占比", "近 2 年增速"],
+      items.map(
+        (m) => `<tr class="border-t border-stone-100 hover:bg-stone-50 cursor-pointer" data-drill-method="${esc(m.code)}" data-drill-title="研究方法：${esc(m.name)}">
+          <td class="px-2.5 py-2 font-mono text-stone-500">${esc(m.code)}</td>
+          <td class="px-2.5 py-2 font-medium text-[#1c1917] whitespace-nowrap">${esc(m.name)}</td>
+          <td class="px-2.5 py-2 text-stone-500 max-w-xs">${esc(m.desc || "")}</td>
+          <td class="px-2.5 py-2 font-mono font-semibold text-[#bf462b]">${fmt(m.works)}</td>
+          <td class="px-2.5 py-2 font-mono">${pct(m.share)}</td>
+          <td class="px-2.5 py-2 font-mono">${pct(m.tagged_share)}</td>
+          <td class="px-2.5 py-2 font-mono">${Number(m.mean_citations || 0).toFixed(1)}</td>
+          <td class="px-2.5 py-2 font-mono">${pct(m.oa_share)}</td>
+          <td class="px-2.5 py-2 font-mono ${m.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${signedPct(m.growth_rate)}</td>
+        </tr>`
+      ),
+      data.items_total ?? items.length
+    );
+
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-m-annual-chart", "bar", "研究方法年度演进图");
+      renderMosaicChart("frontier-m-country-chart", "heatmap", "国家 × 研究方法分布矩阵");
+      renderMosaicChart("frontier-m-domain-chart", "heatmap", "9 大领域 × 8 类研究方法矩阵");
+      renderMosaicChart("frontier-m-compare-chart", "bar", "南北阵营与期刊层级方法结构对比图");
+      return;
+    }
+
+    await ensureEcharts();
+    const mob = isMobile();
+
+    // Chart A: Method Annual Evolution
+    const methodAnn = data.annual || [];
+    if (!methodAnn.length) {
+      emptyChart("frontier-m-annual-chart", "暂无年度研究方法数据。");
+    } else {
+      mountChart("frontier-m-annual-chart", {
+        tooltip: { trigger: "axis" },
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+        grid: { left: mob ? 38 : 44, right: 14, top: 34, bottom: 26 },
+        xAxis: { type: "category", data: methodAnn.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: { type: "value", name: "篇", nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+        series: METHOD_SERIES_DEFS.map(([k, lbl, col]) => ({
+          name: `${k} ${lbl}`,
+          type: "line",
+          stack: "method",
+          smooth: 0.25,
+          areaStyle: { opacity: 0.34 },
+          symbol: "none",
+          itemStyle: { color: col },
+          data: methodAnn.map((r) => r[k] || 0),
+        })),
+      });
+    }
+
+    // Chart B: Top 15 Countries x 8 Methods Heatmap
+    const cm = data.country_method_matrix || { countries: [], methods: [], cells: [] };
+    if (!cm.cells || !cm.cells.length) {
+      emptyChart("frontier-m-country-chart", "当前切片暂无足够国家 × 研究方法交叉样本。");
+    } else {
+      mountChart(
+        "frontier-m-country-chart",
+        {
+          tooltip: {
+            formatter: (p) => {
+              const d = p.data;
+              return `<b>${esc(d.nameZh)} (${esc(d.countryCode)}) × ${esc(d.methodCode)} ${esc(d.methodName)}</b><br/>论文数：${fmt(d.works)} 篇<br/>占该国已识别方法论文：<b>${pct(d.share)}</b>`;
+            },
+          },
+          grid: { left: mob ? 88 : 112, right: 16, top: 12, bottom: 58 },
+          xAxis: {
+            type: "category",
+            data: cm.methods.map((m) => `${m.code} ${methodShortName[m.code] || m.name}`),
+            axisLabel: { fontSize: 10, rotate: 22 },
+            splitArea: { show: true },
+          },
+          yAxis: {
+            type: "category",
+            inverse: true,
+            data: cm.countries.map((c) => `${c.name_zh} (${c.country})`),
+            axisLabel: { fontSize: 10 },
+            splitArea: { show: true },
+          },
+          visualMap: {
+            min: 0,
+            max: 65,
+            orient: "horizontal",
+            left: "center",
+            bottom: 0,
+            itemHeight: 110,
+            itemWidth: 10,
+            textStyle: { fontSize: 10 },
+            inRange: { color: ["#faf9f6", "#e4efe9", "#8ec5b9", "#2d6a6a", "#1b2a4a"] },
+          },
+          series: [
+            {
+              type: "heatmap",
+              data: cm.cells.map((c) => ({
+                value: [c.method_idx, c.country_idx, Number((c.share * 100).toFixed(1))],
+                works: c.works,
+                share: c.share,
+                countryCode: c.country,
+                nameZh: c.name_zh,
+                methodCode: c.method_code,
+                methodName: c.method_name,
+              })),
+              label: {
+                show: true,
+                formatter: (p) => (p.data.works > 0 ? `${Math.round(p.data.value[2])}%` : ""),
+                fontSize: 10,
+                color: "#1c1917",
+              },
+            },
+          ],
+        },
+        (p) => {
+          const d = p.data;
+          if (d?.works) {
+            openWorksList(`${d.nameZh} × ${d.methodName}`, params({ country: d.countryCode, method_code: d.methodCode, per_page: 100 }).toString());
+          }
+        }
+      );
+    }
+
+    // Chart C: 9 Domains x 8 Methods Heatmap
+    const dm = data.domain_method_matrix || { domains: [], methods: [], cells: [] };
+    if (!dm.cells || !dm.cells.length) {
+      emptyChart("frontier-m-domain-chart", "当前切片暂无足够领域 × 研究方法交叉样本。");
+    } else {
+      mountChart(
+        "frontier-m-domain-chart",
+        {
+          tooltip: {
+            formatter: (p) => {
+              const d = p.data;
+              return `<b>${esc(d.domainCode)} ${esc(d.domainName)} × ${esc(d.methodCode)} ${esc(d.methodName)}</b><br/>论文数：${fmt(d.works)} 篇<br/>占该领域论文比例：<b>${pct(d.share)}</b>`;
+            },
+          },
+          grid: { left: mob ? 98 : 132, right: 16, top: 12, bottom: 58 },
+          xAxis: {
+            type: "category",
+            data: dm.methods.map((m) => `${m.code} ${methodShortName[m.code] || m.name}`),
+            axisLabel: { fontSize: 10, rotate: 22 },
+            splitArea: { show: true },
+          },
+          yAxis: {
+            type: "category",
+            inverse: true,
+            data: dm.domains.map((d) => `${d.code} ${d.name.slice(0, mob ? 5 : 8)}`),
+            axisLabel: { fontSize: 10 },
+            splitArea: { show: true },
+          },
+          visualMap: {
+            min: 0,
+            max: 45,
+            orient: "horizontal",
+            left: "center",
+            bottom: 0,
+            itemHeight: 110,
+            itemWidth: 10,
+            textStyle: { fontSize: 10 },
+            inRange: { color: ["#faf9f6", "#e8dfd5", "#d88a6c", "#bf462b", "#7c2312"] },
+          },
+          series: [
+            {
+              type: "heatmap",
+              data: dm.cells.map((c) => ({
+                value: [c.method_idx, c.domain_idx, Number((c.share * 100).toFixed(1))],
+                works: c.works,
+                share: c.share,
+                domainCode: c.domain_code,
+                domainName: c.domain_name,
+                methodCode: c.method_code,
+                methodName: c.method_name,
+              })),
+              label: {
+                show: true,
+                formatter: (p) => (p.data.works > 0 ? `${Math.round(p.data.value[2])}%` : ""),
+                fontSize: 10,
+                color: "#1c1917",
+              },
+            },
+          ],
+        },
+        (p) => {
+          const d = p.data;
+          if (d?.works) {
+            openWorksList(`${d.domainName} × ${d.methodName}`, params({ domain_code: d.domainCode, method_code: d.methodCode, per_page: 100 }).toString());
+          }
+        }
+      );
+    }
+
+    // Chart D: North/South or L1-L5 Layer Comparison
+    await renderMethodComparison(data, state.methodCompareMode || "group");
+  }
+
   // ==================== View Switcher ====================
   function switchView(view) {
     state.view = view;
@@ -1992,6 +2249,7 @@
     if (view === "cited") loadCited();
     if (view === "flow") loadFlow();
     if (view === "north_south") loadNorthSouth();
+    if (view === "methods") loadMethods();
   }
 
   // ==================== Evidence Paper & Author Drawer ====================
@@ -2387,6 +2645,18 @@
             b.classList.toggle("text-stone-600", !on);
           });
           if (state.nsData) renderNorthSouth(state.nsData, $("frontier-ns-scheme")?.value || "china_separate");
+        });
+      });
+      document.querySelectorAll(".frontier-m-compare-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.methodCompareMode = btn.dataset.mCompare || "group";
+          document.querySelectorAll(".frontier-m-compare-btn").forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle("bg-[#1c1917]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-stone-600", !on);
+          });
+          if (state.methodsData) renderMethodComparison(state.methodsData, state.methodCompareMode);
         });
       });
       let lastWasMobile = isMobile();
