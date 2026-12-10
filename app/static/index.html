@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_04" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_05" />
   <style>
     :root {
       --ink: #1c1917;
@@ -880,9 +880,9 @@
             <div class="mt-3 sm:mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5 items-end" id="frontier-filters">
               <label class="text-[11px] text-stone-500">语料口径
                 <select id="frontier-scope" class="mt-1 w-full px-2 sm:px-2.5 py-2 rounded border border-stone-300 bg-white text-xs text-stone-700">
-                  <option value="filtered">L1 + L2 过滤（推荐）</option>
+                  <option value="filtered">L1 + L2 + L3 过滤（推荐）</option>
                   <option value="strict">严格 L1 核心刊</option>
-                  <option value="reference">全量 L1 + L2 参照</option>
+                  <option value="reference">全量 L1 + L2 + L3 参照</option>
                 </select>
               </label>
               <label class="text-[11px] text-stone-500">起始年
@@ -926,6 +926,10 @@
                 <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer select-none">
                   <input id="frontier-exclude-bh" type="checkbox" class="rounded border-stone-300" />
                   <span>排除书籍史（仅看当代）</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 text-stone-600 cursor-pointer select-none">
+                  <input id="frontier-exclude-l3" type="checkbox" class="rounded border-stone-300" />
+                  <span>排除 L3 新传 SSCI</span>
                 </label>
                 <select id="frontier-domain" class="w-full sm:w-auto px-2 py-1.5 sm:py-1 rounded border border-stone-300 bg-white text-xs text-stone-700">
                   <option value="">全部 9 大出版学领域</option>
@@ -980,25 +984,25 @@
             <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">可审计 PRISMA 筛库漏斗</h3>
-                <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1/L2 期刊与评选标准 ↓</a>
+                <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1/L2/L3 期刊与标准 ↓</a>
               </div>
               <div id="frontier-prisma" class="mt-3 sm:mt-4 space-y-3"></div>
-              <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
+              <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs"></div>
             </div>
             <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">年度发文量与全局被引演进</h3>
               <div id="frontier-annual-chart" class="h-64 sm:h-72 mt-3 w-full"></div>
             </div>
           </div>
-          <!-- Methodological Transparency: L1 Journal Catalog, L2 Selection Criteria & Concept Boundary -->
+          <!-- Methodological Transparency: L1/L2/L3 Journal Catalog, Selection Criteria & Concept Boundary -->
           <div id="frontier-l1-l2-standards" class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 space-y-4">
             <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#e5e2dc] pb-3">
               <div>
-                <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CORPUS METHODOLOGY · L1 / L2 BOUNDARY</div>
-                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">语料界定：L1 核心刊名录、L2 交叉刊遴选标准与概念辨析</h3>
-                <p class="text-xs text-stone-500 mt-1">本工作区坚持“先界定学科、再做计量”：以 6 种国际出版学母体刊为 L1 核心锚点，对 10 种学术交流/计量/编辑交叉刊（L2）实施逐篇可审计过滤，所有访客均可透明核查。</p>
+                <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CORPUS METHODOLOGY · L1 / L2 / L3 BOUNDARY</div>
+                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">语料界定：L1 核心刊、L2 交叉刊与 L3 新传/文化 SSCI 定向层</h3>
+                <p class="text-xs text-stone-500 mt-1">本工作区坚持“先界定学科、再做计量”：以 6 种出版学母体刊（L1）为内核，对 10 种学术交流/计量/编辑交叉刊（L2）实施 A×B−C 过滤，并针对 10 种头部新传与文化社会学 SSCI 刊（L3）定向检索并逐篇核查数字阅读、有声书、BookTok 与网络文学出版研究。</p>
               </div>
-              <span id="frontier-rules-badge" class="px-2 py-0.5 rounded bg-stone-100 text-stone-600 text-[11px] font-mono shrink-0">规则 v0.4.0</span>
+              <span id="frontier-rules-badge" class="px-2 py-0.5 rounded bg-stone-100 text-stone-600 text-[11px] font-mono shrink-0">规则 v0.5.0</span>
             </div>
 
             <!-- Concept Boundary: 学术出版 vs 学术交流 -->
@@ -1072,11 +1076,26 @@
               </div>
             </div>
 
+            <!-- L3 Communication & Cultural Sociology SSCI Targeted Layer -->
+            <div class="rounded border border-teal-200 bg-[#f4f9f8] p-3.5 sm:p-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span class="px-1.5 py-0.5 rounded bg-[#2d6a6a] text-white text-[10px] font-semibold tracking-wide">L3 新传/文化 SSCI</span>
+                  <h4 class="font-editorial text-sm font-bold text-[#1c1917] inline ml-1.5">头部新闻传播与文化社会学 SSCI 期刊（定向检索 + 逐篇核查）</h4>
+                </div>
+                <span id="frontier-l3-count" class="text-[11px] font-mono text-[#2d6a6a] font-semibold">10 种</span>
+              </div>
+              <p class="text-[11px] text-stone-600 mt-2 leading-relaxed">
+                <strong>为什么定向纳入 + 严格核查：</strong>新传与文化社会学 SSCI 顶刊发文体量极大（出版学占比 &lt; 1%），但承载着<strong>电子书/有声书订阅、BookTok/BookTube 社交营销、中国网络文学平台化、自助出版正当化、文学场域与翻译象征资本</strong>等高被引前沿——恰好补全 L1/L2 偏重学术出版的短板。同步阶段仅按标题/摘要出版学实体词定向检索，入库后再过<strong>L3 严审门</strong>：强制剔除影视推荐（Netflix）、政治传播、社媒泛舆情与纯新闻采写文，仅保留以出版物与出版实践为核心对象的实证/理论论文（前台支持勾选「排除 L3 新传 SSCI」做对照）。
+              </p>
+              <div id="frontier-l3-journal-list" class="mt-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs"></div>
+            </div>
+
             <!-- 3 Scope Modes Comparison -->
             <div class="grid sm:grid-cols-3 gap-2 pt-1 text-[11px] text-stone-600">
-              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#bf462b]">L1 + L2 过滤（推荐）：</strong>6 种 L1 核心刊 + 10 种 L2 经 A×B−C 过滤后的高纯度核心语料。</div>
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#bf462b]">L1 + L2 + L3 过滤（推荐）：</strong>6 种 L1 核心刊 + 10 种 L2 严筛核心 + 10 种 L3 新传/文化 SSCI 核查通过文。</div>
               <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#1c1917]">严格 L1 核心刊：</strong>仅统计 6 种国际出版学母体核心期刊，用于高纯度稳健性对照。</div>
-              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#1b2a4a]">全量 L1 + L2 参照：</strong>包含 16 种期刊全量文献，用于审计对比筛库前后的体量变化。</div>
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#1b2a4a]">全量 L1 + L2 + L3 参照：</strong>包含全部 26 种来源刊入库文献，用于审计对比筛库前后的体量变化。</div>
             </div>
           </div>
 
@@ -1945,6 +1964,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261210_04"></script>
+  <script src="/static/app.js?v=20261210_05"></script>
 </body>
 </html>

@@ -35,7 +35,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-CACHE_NAMESPACE = "v5:"
+CACHE_NAMESPACE = "v6:"
 
 
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
@@ -92,6 +92,7 @@ def _filters(
     source_id: str = "",
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
+    exclude_l3_comm: bool = False,
     domain_code: str = "",
     include_disabled: bool = False,
 ) -> Tuple[str, List[Any]]:
@@ -105,6 +106,8 @@ def _filters(
         clauses.append("w.source_id != 'S2738007992'")
     if exclude_book_history:
         clauses.append("w.source_id != 'S149807985'")
+    if exclude_l3_comm:
+        clauses.append("(j.layer IS NULL OR j.layer != 'comm_ssci_targeted')")
 
     if document_types is None:
         document_types = ["article", "review"]
@@ -218,8 +221,9 @@ def get_overview(
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
     domain_code: str = "",
+    exclude_l3_comm: bool = False,
 ) -> Dict[str, Any]:
-    key = f"overview|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}"
+    key = f"overview|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -231,6 +235,7 @@ def get_overview(
         orientation,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     with get_frontier_db() as conn:
@@ -358,6 +363,7 @@ def get_overview(
             {_base_joins()}
             WHERE w.publication_year BETWEEN ? AND ? AND j.enabled = 1 AND w.type IN ('article', 'review')
             GROUP BY j.layer
+            ORDER BY CASE j.layer WHEN 'core_seed' THEN 0 WHEN 'adjacent_filtered' THEN 1 ELSE 2 END
             """,
             [from_year, to_year],
         ).fetchall()
@@ -464,11 +470,13 @@ def get_journal_stats(
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
     domain_code: str = "",
+    exclude_l3_comm: bool = False,
 ) -> List[Dict[str, Any]]:
     where, params = _filters(
         scope_mode, from_year, to_year, document_types,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
@@ -527,11 +535,12 @@ def get_journal_citation_matrix(
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
     domain_code: str = "",
+    exclude_l3_comm: bool = False,
 ) -> Dict[str, Any]:
-    """L1/L2 internal journal-to-journal citation matrix from local citation edges."""
+    """L1/L2/L3 internal journal-to-journal citation matrix from local citation edges."""
     key = (
         f"jcite:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}"
+        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}"
     )
     cached = _cache_get(key)
     if cached:
@@ -541,6 +550,7 @@ def get_journal_citation_matrix(
         scope_mode, from_year, to_year, document_types,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     subq = f"SELECT w.id {_base_joins()} WHERE {where}"
@@ -604,11 +614,13 @@ def get_topic_stats(
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
     domain_code: str = "",
+    exclude_l3_comm: bool = False,
 ) -> List[Dict[str, Any]]:
     where, params = _filters(
         scope_mode, from_year, to_year, document_types,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
@@ -676,11 +688,12 @@ def get_topic_evolution_and_bursts(
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
     domain_code: str = "",
+    exclude_l3_comm: bool = False,
 ) -> Dict[str, Any]:
     """Annual evolution stream (Top 8 topics) + CiteSpace-style topic burst detection."""
     key = (
         f"tevo:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}"
+        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}"
     )
     cached = _cache_get(key)
     if cached:
@@ -690,6 +703,7 @@ def get_topic_evolution_and_bursts(
         scope_mode, from_year, to_year, document_types,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     with get_frontier_db() as conn:
@@ -797,11 +811,13 @@ def get_author_stats(
     exclude_book_history: bool = False,
     domain_code: str = "",
     limit: int = 50,
+    exclude_l3_comm: bool = False,
 ) -> List[Dict[str, Any]]:
     where, params = _filters(
         scope_mode, from_year, to_year, document_types,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     order_sql = {
@@ -855,18 +871,19 @@ def get_author_coauthorship_graph(
     exclude_book_history: bool = False,
     domain_code: str = "",
     top_authors: Optional[List[Dict[str, Any]]] = None,
+    exclude_l3_comm: bool = False,
 ) -> Dict[str, Any]:
     """Co-authorship network among leading publishing-studies scholars."""
     key = (
         f"agraph:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{sort_by}:{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}"
+        f"{sort_by}:{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}"
     )
     cached = _cache_get(key)
     if cached:
         return cached
 
     authors = (top_authors or get_author_stats(
-        scope_mode, from_year, to_year, document_types, sort_by, exclude_publications, exclude_book_history, domain_code, 45
+        scope_mode, from_year, to_year, document_types, sort_by, exclude_publications, exclude_book_history, domain_code, 45, exclude_l3_comm=exclude_l3_comm
     ))[:45]
     if not authors:
         return {"nodes": [], "links": []}
@@ -876,6 +893,7 @@ def get_author_coauthorship_graph(
         scope_mode, from_year, to_year, document_types,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     subq = f"SELECT w.id {_base_joins()} WHERE {where}"
@@ -1015,11 +1033,13 @@ def get_highly_cited(
     exclude_book_history: bool = False,
     domain_code: str = "",
     limit: int = 50,
+    exclude_l3_comm: bool = False,
 ) -> Dict[str, Any]:
     where, params = _filters(
         scope_mode, from_year, to_year, document_types,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     if metric == "external_seminal":
@@ -1112,6 +1132,7 @@ def list_works(
     m49_region: str = "",
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
+    exclude_l3_comm: bool = False,
     q: str = "",
     page: int = 1,
     per_page: int = 25,
@@ -1127,6 +1148,7 @@ def list_works(
         source_id,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
         domain_code=domain_code,
     )
     if topic_code:

@@ -87,6 +87,40 @@ _NON_PUB_TECH_NEWS_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# High-precision L3 Communication & Cultural SSCI publishing-core anchors (strict audit to reject Netflix/politics/general news noise)
+_L3_PUB_TITLE_RE = re.compile(
+    r"\b(?:"
+    r"book\s+(?:publishing|market|trade|industry|culture|sales|distribution|reading|reviews?|clubs?|communities|design|covers?|economy)|"
+    r"publishing\s+(?:industry|houses?|sector|market|ecosystem|platforms?|models?|studies|field|world|history)|"
+    r"(?:scholarly|academic|digital|independent|self|literary|trade|magazine|scientific|open\s+access)\s+publishing|"
+    r"self-?publish(?:ing|ed|ers?)|"
+    r"publishers?|university\s+press(?:es)?|harpercollins|penguin\s+random\s+house|hachette|amazon\s+kindle|"
+    r"audiobooks?|audio\s+books?|e-?books?|e-?readers?|kindle|kobo|storytel|audible|"
+    r"bookshops?|bookstores?|literary\s+(?:agents?|field|prizes?|consecration|translation|reading|marketplace|culture)|"
+    r"web\s+(?:novels?|fiction)|online\s+(?:literature|fiction|reading)|wattpad|qidian|goodreads|"
+    r"booktok|booktube(?:rs?)?|bookstagram(?:mers?)?|"
+    r"print(?:ing)?\s+(?:press|culture|books?)|"
+    r"peer\s+review|open\s+access\s+(?:journals?|books?|monographs?|scholarship)|"
+    r"social\s+author|authorship\s+(?:and|in)\s+(?:digital|book|publishing)|"
+    r"copyright\s+(?:in\s+publishing|law|books?|printing)|"
+    r"translation\s+(?:and\s+symbolic\s+capital|rights|market|in\s+the\s+book)"
+    r")\b|"
+    r"网络文学|网文|电子书|有声书|出版业|出版商|出版社|自助出版|图书市场|书店|学术出版|开放获取",
+    re.IGNORECASE,
+)
+
+_L3_NON_PUB_MEDIA_TITLE_RE = re.compile(
+    r"\b(?:"
+    r"netflix|spotify\s+music|social\s+movements?|cloud\s+protest(?:ing)?|political\s+participation|"
+    r"election|voting|populism|disinformation|fake\s+news|misinformation|conspiracy|"
+    r"hyperlocal\s+working|journalism|journalists?|newsrooms?|newspapers?\s+coverage|"
+    r"weibo\s+use|twitter\s+(?:users?|network|sentiment)|facebook\s+(?:groups?|pages?)|"
+    r"video\s+games?|esports|television|cinema|film\s+industry|music\s+streaming|"
+    r"dating\s+apps?|instagram\s+influencers?|cryptocurrency|blockchain\s+governance|uber|gig\s+economy"
+    r")\b",
+    re.IGNORECASE,
+)
+
 # High-precision direct publishing-practice title signal for L2 journals (recovers valid papers lacking abstracts!)
 _STRONG_L2_PUB_TITLE_RE = re.compile(
     r"\b(?:"
@@ -282,6 +316,38 @@ def classify_work(work: Dict[str, Any], journal_layer: str = "core_seed") -> Dic
             scope_class = "core_publishing"
             confidence = 0.85 if not c_hits else 0.70
             reason = "L1 核心出版学期刊论文，通过文献类型门与 4 条学科边界门"
+    elif journal_layer == "comm_ssci_targeted":
+        # L3 Communication & Cultural Sociology SSCI strict audit gate:
+        # Title MUST anchor directly to publishing/books/digital reading/BookTok/online literature/scholarly publishing,
+        # OR abstract must carry >= 2 strong publishing anchors while title has ZERO non-publishing media noise!
+        title_l3_hit = bool(_L3_PUB_TITLE_RE.search(title))
+        abs_l3_hits = _hits(_L3_PUB_TITLE_RE, abstract)
+        non_pub_media_title = bool(_L3_NON_PUB_MEDIA_TITLE_RE.search(title))
+        if non_pub_media_title and not title_l3_hit:
+            suggested = "likely_excluded"
+            scope_class = "exclude"
+            confidence = 0.92
+            reason = "L3 新传 SSCI 核查排除：标题属影视/社媒/政治传播或泛新闻议题，非出版物与出版实践研究"
+        elif title_l3_hit:
+            suggested = "core_candidate"
+            scope_class = "core_publishing"
+            confidence = 0.86
+            reason = "L3 新传/文化 SSCI 定向核查通过：标题直接聚焦出版产业、数字阅读、有声书/电子书、网文或 BookTok/文学出版场域"
+        elif len(abs_l3_hits) >= 2 and (a_hits or b_hits):
+            suggested = "core_candidate"
+            scope_class = "core_publishing"
+            confidence = 0.76
+            reason = "L3 新传/文化 SSCI 定向核查通过：摘要多重命中核心出版形态与出版实践信号"
+        elif len(abs_l3_hits) == 1 and a_hits and b_hits:
+            suggested = "borderline"
+            scope_class = "borderline"
+            confidence = 0.58
+            reason = "L3 新传/文化 SSCI 仅摘要边缘提及出版词，转边界复核队列不计入核心"
+        else:
+            suggested = "likely_excluded"
+            scope_class = "exclude"
+            confidence = 0.88
+            reason = "L3 新传/文化 SSCI 核查排除：正文未以出版活动或出版物为核心研究对象"
     elif has_strong_l2_title and not is_grant_or_eval:
         # High-precision direct publishing-practice signal in title (works cleanly even when OpenAlex lacks abstract)
         if c_hits and not re.search(r"\b(?:peer\s+review|retract|predatory|publisher|university\s+press|copyedit|typeset|jats|diamond|transformative|book\s+publishing|publishing\s+education|editorial)\b", title, re.I):

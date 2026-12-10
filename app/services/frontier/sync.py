@@ -13,6 +13,7 @@ import httpx
 
 from .config import (
     BOUNDARY_RULES_VERSION,
+    L3_COMM_TARGETED_QUERIES,
     QUERY_PACK_VERSION,
     WORKSPACE_VERSION,
     classify_publisher_group,
@@ -444,54 +445,63 @@ async def _fetch_source(
         )
 
     pages_done = 0
-    while fetched < max_records:
-        per_page = min(200, max_records - fetched)
-        params: Dict[str, Any] = {
-            "filter": f"primary_location.source.id:{source_id},from_publication_date:{from_year}-01-01,to_publication_date:{to_year}-12-31",
-            "select": WORK_SELECT,
-            "per-page": per_page,
-            "sort": "publication_date:desc",
-        }
-        if use_cursor:
-            params["cursor"] = cursor
-        else:
-            if page_num > 50:  # OpenAlex numeric paging cap (50 * 200 = 10,000 works)
+    is_l3 = journal.get("layer") == "comm_ssci_targeted"
+    query_batches = L3_COMM_TARGETED_QUERIES if is_l3 else [None]
+
+    for batch_idx, targeted_q in enumerate(query_batches):
+        batch_cursor = cursor if (batch_idx == 0 and use_cursor) else "*"
+        batch_page = page_num if (batch_idx == 0 and not use_cursor) else 1
+        while fetched < max_records:
+            per_page = min(200, max_records - fetched)
+            filt = f"primary_location.source.id:{source_id},from_publication_date:{from_year}-01-01,to_publication_date:{to_year}-12-31"
+            if targeted_q:
+                filt += f",type:article|review,title_and_abstract.search:{targeted_q}"
+            params: Dict[str, Any] = {
+                "filter": filt,
+                "select": WORK_SELECT,
+                "per-page": per_page,
+                "sort": "publication_date:desc",
+            }
+            if use_cursor:
+                params["cursor"] = batch_cursor
+            else:
+                if batch_page > 50:  # OpenAlex numeric paging cap (50 * 200 = 10,000 works)
+                    break
+                params["page"] = batch_page
+
+            resp = await _get_with_retry(client, f"{OPENALEX_BASE}/works", params=params)
+            payload = resp.json()
+            results = payload.get("results") or []
+            if not results:
                 break
-            params["page"] = page_num
+            raw_path = _write_raw_page(snapshot_id, source_id, pages_done + 1, payload)
+            with get_frontier_db() as conn:
+                for item in results:
+                    _upsert_work(conn, item, journal, raw_path)
+            fetched += len(results)
+            pages_done += 1
+            RUNTIME_SYNC_STATE["fetched_total"] = int(RUNTIME_SYNC_STATE.get("fetched_total", 0)) + len(results)
 
-        resp = await _get_with_retry(client, f"{OPENALEX_BASE}/works", params=params)
-        payload = resp.json()
-        results = payload.get("results") or []
-        if not results:
-            break
-        raw_path = _write_raw_page(snapshot_id, source_id, page_num, payload)
-        with get_frontier_db() as conn:
-            for item in results:
-                _upsert_work(conn, item, journal, raw_path)
-        fetched += len(results)
-        pages_done += 1
-        RUNTIME_SYNC_STATE["fetched_total"] = int(RUNTIME_SYNC_STATE.get("fetched_total", 0)) + len(results)
+            if use_cursor:
+                next_cursor = (payload.get("meta") or {}).get("next_cursor")
+                next_token = next_cursor or ""
+            else:
+                total_avail = int((payload.get("meta") or {}).get("count") or 0)
+                batch_page += 1
+                has_more = len(results) >= per_page and (total_avail == 0 or fetched < total_avail)
+                next_cursor = "more" if has_more else ""
+                next_token = f"page:{batch_page}" if has_more else ""
 
-        if use_cursor:
-            next_cursor = (payload.get("meta") or {}).get("next_cursor")
-            next_token = next_cursor or ""
-        else:
-            total_avail = int((payload.get("meta") or {}).get("count") or 0)
-            page_num += 1
-            has_more = len(results) >= per_page and (total_avail == 0 or fetched < total_avail)
-            next_cursor = "more" if has_more else ""
-            next_token = f"page:{page_num}" if has_more else ""
-
-        with get_frontier_db() as conn:
-            conn.execute(
-                "UPDATE frontier_sync_checkpoints SET cursor = ?, fetched = ?, last_run_at = ? WHERE source_id = ? AND query_key = ?",
-                (next_token, fetched, _now(), source_id, query_key),
-            )
-        if not next_cursor:
-            break
-        if use_cursor:
-            cursor = next_cursor
-        await asyncio.sleep(0.15)
+            with get_frontier_db() as conn:
+                conn.execute(
+                    "UPDATE frontier_sync_checkpoints SET cursor = ?, fetched = ?, last_run_at = ? WHERE source_id = ? AND query_key = ?",
+                    (next_token, fetched, _now(), source_id, query_key),
+                )
+            if not next_cursor:
+                break
+            if use_cursor:
+                batch_cursor = next_cursor
+            await asyncio.sleep(0.15)
 
     with get_frontier_db() as conn:
         conn.execute(
@@ -562,6 +572,8 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
     l1_in = 0
     l2_total = 0
     l2_in = 0
+    l3_total = 0
+    l3_in = 0
     borderline = 0
     adj_excluded = 0
     for r in layer_rows:
@@ -571,6 +583,10 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
             l1_total += cnt
             if eff == "core_publishing":
                 l1_in += cnt
+        elif r["layer"] == "comm_ssci_targeted":
+            l3_total += cnt
+            if eff == "core_publishing":
+                l3_in += cnt
         else:
             l2_total += cnt
             if eff == "core_publishing":
@@ -580,17 +596,17 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         elif eff != "core_publishing":
             adj_excluded += cnt
 
-    core_total = l1_in + l2_in
+    core_total = l1_in + l2_in + l3_in
     boundary_excluded = max(eligible - core_total, 0)
 
     stages = [
         (
             1,
-            "原始拉取（启用期刊）",
+            "原始拉取（L1/L2 全量 + L3 定向）",
             total,
             0,
             total,
-            {"l1_raw": l1_total, "l2_raw": l2_total},
+            {"l1_raw": l1_total, "l2_raw": l2_total, "l3_raw": l3_total},
         ),
         (
             2,
@@ -618,6 +634,14 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         ),
         (
             5,
+            "L3 新传/文化 SSCI 定向核查纳入",
+            l3_total,
+            max(l3_total - l3_in, 0),
+            l3_in,
+            {"l3_filtered_out": max(l3_total - l3_in, 0)},
+        ),
+        (
+            6,
             "最终核心出版学分析集（含人工复核）",
             eligible,
             boundary_excluded,

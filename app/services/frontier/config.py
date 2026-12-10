@@ -4,9 +4,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
-WORKSPACE_VERSION = "0.4.0"
-BOUNDARY_RULES_VERSION = "0.4.0"
-QUERY_PACK_VERSION = "0.4.0"
+WORKSPACE_VERSION = "0.5.0"
+BOUNDARY_RULES_VERSION = "0.5.0"
+QUERY_PACK_VERSION = "0.5.0"
+
+# Targeted OpenAlex title_and_abstract queries for L3 Communication & Cultural Sociology SSCI journals.
+# Split into 2 clean batches so OpenAlex never truncates long OR queries.
+L3_COMM_TARGETED_QUERIES: List[str] = [
+    '"book publishing"|"publishing industry"|"publishing house"|"scholarly publishing"|"academic publishing"|"digital publishing"|"self-publishing"|"university press"|"open access publishing"|"book market"|"book trade"',
+    '"audiobook"|"audiobooks"|"e-book"|"ebook"|"bookshop"|"bookstore"|"web novel"|"online literature"|"booktok"|"booktube"|"bookstagram"|"literary agent"|"wattpad"|"goodreads"|"kindle"|"print culture"',
+]
 
 # OpenAlex source IDs and ISSNs verified against OpenAlex API.
 JOURNALS: List[Dict[str, Any]] = [
@@ -154,12 +161,103 @@ JOURNALS: List[Dict[str, Any]] = [
         "enabled": 1,
         "note": "同行评审、科研诚信与出版治理",
     },
+    # ---- L3: Communication & Cultural Sociology SSCI (Targeted Retrieval + Strict Audit) ----
+    {
+        "openalex_source_id": "S88603889",
+        "issn": "1461-4448",
+        "name": "New Media & Society",
+        "name_zh": "新媒体与社会",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "新传 SSCI Q1 · 定向检索电子书、有声书订阅、数字阅读与平台化出版",
+    },
+    {
+        "openalex_source_id": "S18522216",
+        "issn": "0163-4437",
+        "name": "Media, Culture & Society",
+        "name_zh": "媒介、文化与社会",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "新传 SSCI Q1 · 定向检索出版产业政治经济学、网络文学与出版集团",
+    },
+    {
+        "openalex_source_id": "S46576051",
+        "issn": "1354-8565",
+        "name": "Convergence",
+        "name_zh": "媒介融合",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "新传 SSCI Q1 · 定向检索社交作者、跨媒介出版与数字阅读平台",
+    },
+    {
+        "openalex_source_id": "S70010600",
+        "issn": "1369-118X",
+        "name": "Information, Communication & Society",
+        "name_zh": "信息、传播与社会",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "新传 SSCI Q1 · 定向检索数字阅读平台、开放知识与出版生态治理",
+    },
+    {
+        "openalex_source_id": "S2764570952",
+        "issn": "2056-3051",
+        "name": "Social Media + Society",
+        "name_zh": "社交媒体与社会",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "新传 SSCI Q1 · 定向检索 BookTok / BookTube 图书社交营销与出版商协作",
+    },
+    {
+        "openalex_source_id": "S191319304",
+        "issn": "1932-8036",
+        "name": "International Journal of Communication",
+        "name_zh": "国际传播杂志",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "新传 SSCI · 定向检索学术出版基础设施、开放获取与跨国图书市场",
+    },
+    {
+        "openalex_source_id": "S98355519",
+        "issn": "0304-422X",
+        "name": "Poetics",
+        "name_zh": "诗学（文化消费与场域）",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "文化社会学 SSCI Q1 · 定向检索出版场域、图书市场与文学奖项象征经济",
+    },
+    {
+        "openalex_source_id": "S69220080",
+        "issn": "1749-9755",
+        "name": "Cultural Sociology",
+        "name_zh": "文化社会学",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "文化社会学 SSCI · 定向检索自助出版正当化、翻译象征资本与独立出版",
+    },
+    {
+        "openalex_source_id": "S44753038",
+        "issn": "1367-5494",
+        "name": "European Journal of Cultural Studies",
+        "name_zh": "欧洲文化研究杂志",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "文化传播 SSCI Q1 · 定向检索 BookTok、电子书经济与阅读文化",
+    },
+    {
+        "openalex_source_id": "S87403961",
+        "issn": "1754-4750",
+        "name": "Chinese Journal of Communication",
+        "name_zh": "中国传播学刊",
+        "layer": "comm_ssci_targeted",
+        "enabled": 1,
+        "note": "区域新传 SSCI · 定向检索中国数字出版、网络文学与印刷版权史",
+    },
 ]
 
 SCOPE_MODES = {
-    "filtered": "L1 + L2 过滤（推荐）",
+    "filtered": "L1 + L2 + L3 过滤（推荐）",
     "strict": "严格 L1 核心刊",
-    "reference": "全量 L1 + L2 参照",
+    "reference": "全量 L1 + L2 + L3 参照",
 }
 
 DOCUMENT_TYPES = {
