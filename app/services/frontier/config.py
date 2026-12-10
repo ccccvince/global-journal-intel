@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Tuple
 
 WORKSPACE_VERSION = "0.6.0"
@@ -36,7 +37,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "学术出版",
         "layer": "core_seed",
         "enabled": 1,
-        "note": "当代核心学术出版实践刊（Wiley / ALPSP）",
+        "note": "当代学术出版实务刊，ALPSP 主办、Wiley 出版发行",
     },
     {
         "openalex_source_id": "S13921844",
@@ -45,7 +46,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "学术出版杂志",
         "layer": "core_seed",
         "enabled": 1,
-        "note": "大学出版社、人文社科专著与编辑实务",
+        "note": "多伦多大学出版社主办，偏重大学出版社、专著与编辑实务",
     },
     {
         "openalex_source_id": "S16603589",
@@ -54,7 +55,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "出版研究季刊",
         "layer": "core_seed",
         "enabled": 1,
-        "note": "图书出版、数字出版与出版业经济",
+        "note": "图书出版、数字出版与出版经济",
     },
     {
         "openalex_source_id": "S2738164666",
@@ -63,7 +64,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "UKSG 学术信息洞察",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "出版商与图书馆双边刊，经非图书馆学门控严筛出版实践文",
+        "note": "兼顾出版商与图书馆议题，已筛除纯馆务文章",
     },
     {
         "openalex_source_id": "S105231406",
@@ -72,7 +73,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "电子出版杂志",
         "layer": "core_seed",
         "enabled": 1,
-        "note": "数字学术出版、开放专著与大学出版社转型",
+        "note": "密歇根大学出版机构主办，关注数字出版与开放专著",
     },
     {
         "openalex_source_id": "S2738007992",
@@ -81,7 +82,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "出版学开放期刊",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "跨界开放刊，严筛排除纯文献计量综述与图书馆编目服务",
+        "note": "MDPI 开放获取期刊，已排除纯文献计量综述和图书馆编目文",
     },
     {
         "openalex_source_id": "S4210214616",
@@ -90,7 +91,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "国际出版界论坛",
         "layer": "core_seed",
         "enabled": 1,
-        "note": "全球图书与学术出版产业、版权与政策",
+        "note": "Brill 出版，关注国际图书业、学术出版与版权政策",
     },
     {
         "openalex_source_id": "S149807985",
@@ -99,7 +100,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "书籍史",
         "layer": "core_seed",
         "enabled": 1,
-        "note": "出版史与出版文化核心刊（前台可一键排除看纯当代前沿）",
+        "note": "书籍史与印刷文化专业刊，可在上方勾选排除以仅看当代出版",
     },
     {
         "openalex_source_id": "S148561398",
@@ -108,7 +109,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "科学计量学",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "A×B−C 过滤（排除纯指标与他学科计量）",
+        "note": "经 A×B−C 筛选，排除纯指标模型与他学科计量研究",
     },
     {
         "openalex_source_id": "S4210195326",
@@ -117,7 +118,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "定量科学研究",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "A×B−C 过滤（开放科学基础设施与出版实践）",
+        "note": "MIT 出版社开放刊，经 A×B−C 筛选保留出版与开放科学文",
     },
     {
         "openalex_source_id": "S205292342",
@@ -126,7 +127,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "信息计量学杂志",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "A×B−C 过滤（排除纯计量模型）",
+        "note": "经 A×B−C 筛选，排除纯计量方法文章",
     },
     {
         "openalex_source_id": "S16793705",
@@ -135,7 +136,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "科研评价",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "A×B−C 过滤（仅留期刊/出版治理实践）",
+        "note": "经 A×B−C 筛选，仅保留涉及期刊与出版治理的研究",
     },
     {
         "openalex_source_id": "S939220348",
@@ -144,7 +145,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "欧洲科学编辑",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "编辑实践与出版规范",
+        "note": "欧洲科学编辑协会主办，讨论编辑实务与出版规范",
     },
     {
         "openalex_source_id": "S2739153651",
@@ -153,7 +154,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "科学编辑",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "东亚与非欧美编辑实践视角",
+        "note": "韩国科学编辑委员会主办，含较多东亚科技期刊编辑实践",
     },
     {
         "openalex_source_id": "S2736656839",
@@ -162,7 +163,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "图书馆学与学术传播杂志",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "学术传播、钻石 OA 与图书馆出版实践",
+        "note": "爱荷华州立大学主办，关注学术传播、钻石 OA 与图书馆出版",
     },
     {
         "openalex_source_id": "S4210167556",
@@ -171,7 +172,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "科研诚信与同行评审",
         "layer": "adjacent_filtered",
         "enabled": 1,
-        "note": "同行评审、科研诚信与出版治理",
+        "note": "BMC 出版，聚焦同行评审、科研诚信与撤稿处理",
     },
     # ---- L3: Communication & Cultural Sociology SSCI (Targeted Retrieval + Strict Audit) ----
     {
@@ -181,7 +182,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "新媒体与社会",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "新传 SSCI Q1 · 定向检索电子书、有声书订阅、数字阅读与平台化出版",
+        "note": "SAGE，定向检索电子书、有声书订阅、数字阅读与平台出版",
     },
     {
         "openalex_source_id": "S18522216",
@@ -190,7 +191,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "媒介、文化与社会",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "新传 SSCI Q1 · 定向检索出版产业政治经济学、网络文学与出版集团",
+        "note": "SAGE，定向检索出版政治经济、网络文学与出版集团",
     },
     {
         "openalex_source_id": "S46576051",
@@ -199,7 +200,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "媒介融合",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "新传 SSCI Q1 · 定向检索社交作者、跨媒介出版与数字阅读平台",
+        "note": "SAGE，定向检索社交作者、跨媒介出版与数字阅读平台",
     },
     {
         "openalex_source_id": "S70010600",
@@ -208,7 +209,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "信息、传播与社会",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "新传 SSCI Q1 · 定向检索数字阅读平台、开放知识与出版生态治理",
+        "note": "Routledge，定向检索数字阅读平台、开放知识与出版治理",
     },
     {
         "openalex_source_id": "S2764570952",
@@ -217,7 +218,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "社交媒体与社会",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "新传 SSCI Q1 · 定向检索 BookTok / BookTube 图书社交营销与出版商协作",
+        "note": "SAGE，定向检索 BookTok、BookTube 图书营销与读者社群",
     },
     {
         "openalex_source_id": "S191319304",
@@ -226,16 +227,16 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "国际传播杂志",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "新传 SSCI · 定向检索学术出版基础设施、开放获取与跨国图书市场",
+        "note": "南加州大学安嫩伯格学院主办，定向检索学术出版与跨国图书市场",
     },
     {
         "openalex_source_id": "S98355519",
         "issn": "0304-422X",
         "name": "Poetics",
-        "name_zh": "诗学（文化消费与场域）",
+        "name_zh": "诗学",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "文化社会学 SSCI Q1 · 定向检索出版场域、图书市场与文学奖项象征经济",
+        "note": "Elsevier，定向检索出版场域、图书市场与文学奖项",
     },
     {
         "openalex_source_id": "S69220080",
@@ -244,7 +245,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "文化社会学",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "文化社会学 SSCI · 定向检索自助出版正当化、翻译象征资本与独立出版",
+        "note": "SAGE，定向检索自助出版、翻译流通与独立出版社",
     },
     {
         "openalex_source_id": "S44753038",
@@ -253,7 +254,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "欧洲文化研究杂志",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "文化传播 SSCI Q1 · 定向检索 BookTok、电子书经济与阅读文化",
+        "note": "SAGE，定向检索 BookTok、电子书消费与阅读文化",
     },
     {
         "openalex_source_id": "S87403961",
@@ -262,53 +263,53 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "中国传播学刊",
         "layer": "comm_ssci_targeted",
         "enabled": 1,
-        "note": "区域新传 SSCI · 定向检索中国数字出版、网络文学与印刷版权史",
+        "note": "Taylor & Francis，定向检索中国数字出版、网络文学与版权史",
     },
     # ---- L4: Latin American Diamond-OA Publishing & Scholarly Communication (ES/PT Targeted + Audited) ----
     {
         "openalex_source_id": "S182966198",
         "issn": "0103-3786",
         "name": "Transinformação",
-        "name_zh": "巴西信息转化（SciELO 钻石 OA）",
+        "name_zh": "信息转化（巴西）",
         "layer": "latam_ssci_targeted",
         "enabled": 1,
-        "note": "巴西 PUC-Campinas · SciELO/WoS · 开放科学、钻石 OA 与葡语学术传播核心刊",
+        "note": "巴西坎皮纳斯天主教大学主办，SciELO 收录，关注开放科学与葡语学术传播",
     },
     {
         "openalex_source_id": "S4210172795",
         "issn": "1807-8893",
         "name": "Em Questão",
-        "name_zh": "巴西学术传播问题研究（SciELO）",
+        "name_zh": "问题研究（巴西）",
         "layer": "latam_ssci_targeted",
         "enabled": 1,
-        "note": "巴西 UFRGS · SciELO/Scopus · 公共资助出版、APC 负担与期刊评价",
+        "note": "巴西南里奥格兰德联邦大学主办，涉及公共资助出版、APC 与期刊管理",
     },
     {
         "openalex_source_id": "S2738714733",
         "issn": "1518-2924",
         "name": "Encontros Bibli",
-        "name_zh": "巴西学术传播与图书情报（SciELO）",
+        "name_zh": "文献会刊（巴西）",
         "layer": "latam_ssci_targeted",
         "enabled": 1,
-        "note": "巴西 UFSC · SciELO/Scopus · 开放获取基础设施、同行评审与科学出版",
+        "note": "巴西圣卡塔琳娜联邦大学主办，关注开放获取平台、同行评审与科学出版",
     },
     {
         "openalex_source_id": "S4210227022",
         "issn": "0100-1965",
         "name": "Ciência da Informação",
-        "name_zh": "巴西信息科学（IBICT 旗舰刊）",
+        "name_zh": "信息科学（巴西）",
         "layer": "latam_ssci_targeted",
         "enabled": 1,
-        "note": "巴西 IBICT · SciELO · 拉美开放获取运动与巴西学术期刊政策重镇",
+        "note": "巴西 IBICT 主办，SciELO 收录，侧重拉美开放获取与学术期刊政策",
     },
     {
         "openalex_source_id": "S2737650051",
         "issn": "1514-8327",
         "name": "Información, cultura y sociedad",
-        "name_zh": "阿根廷信息、文化与社会（UBA）",
+        "name_zh": "信息、文化与社会（阿根廷）",
         "layer": "latam_ssci_targeted",
         "enabled": 1,
-        "note": "阿根廷布宜诺斯艾利斯大学 · SciELO · 拉美书籍史、出版研究与开放仓储重镇",
+        "note": "布宜诺斯艾利斯大学主办，涵盖拉美书籍史、出版研究与开放仓储",
     },
     {
         "openalex_source_id": "S2738570033",
@@ -317,25 +318,25 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "泛美图书情报评论（哥伦比亚）",
         "layer": "latam_ssci_targeted",
         "enabled": 1,
-        "note": "哥伦比亚安蒂奥基亚大学 · SciELO · 拉美与加勒比学术期刊质量与可见度",
+        "note": "哥伦比亚安蒂奥基亚大学主办，讨论拉美与加勒比学术期刊质量与可见度",
     },
     {
         "openalex_source_id": "S2898232462",
         "issn": "0187-358X",
         "name": "Investigación Bibliotecológica",
-        "name_zh": "墨西哥文献与出版研究（UNAM）",
+        "name_zh": "图书情报研究（墨西哥）",
         "layer": "latam_ssci_targeted",
         "enabled": 1,
-        "note": "墨西哥国立自治大学 UNAM · SciELO/WoS · 西语学术出版与开放获取旗舰刊",
+        "note": "墨西哥国立自治大学主办，涉及西语学术出版、编辑透明度与开放获取",
     },
     {
         "openalex_source_id": "S2739067955",
         "issn": "1659-4142",
         "name": "e-Ciencias de la Información",
-        "name_zh": "哥斯达黎加信息科学电子刊（UCR）",
+        "name_zh": "信息科学电子刊（哥斯达黎加）",
         "layer": "latam_ssci_targeted",
         "enabled": 1,
-        "note": "哥斯达黎加大学 · SciELO · 中美洲学术期刊出版实践、编辑管理与开放科学",
+        "note": "哥斯达黎加大学主办，刊载中美洲学术期刊编辑管理与开放科学研究",
     },
     # ---- L5: African Publishing & Scholarly Communication Journals (AJOL / SciELO SA / Targeted + Audited) ----
     {
@@ -345,7 +346,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "南非图书馆与信息科学杂志（SAJLIS）",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "南非 LIASA · SciELO SA / DOAJ · 南非开放获取出版、数字阅读与学术传播旗舰刊",
+        "note": "南非图书馆与信息协会主办，SciELO SA 收录，关注开放获取与电子书",
     },
     {
         "openalex_source_id": "S183101891",
@@ -354,16 +355,16 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "非洲图书馆、档案与信息科学杂志（AJLAIS）",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "尼日利亚伊巴丹大学 · SSCI / AJOL · 西非与泛非学术出版、开放获取与知识可见度核心刊",
+        "note": "尼日利亚伊巴丹大学主办，AJOL 收录，关注非洲学术出版与知识可见度",
     },
     {
         "openalex_source_id": "S4210188595",
         "issn": "0027-2639",
         "name": "Mousaion: South African Journal of Information Studies",
-        "name_zh": "南非信息与出版研究（Mousaion）",
+        "name_zh": "南非信息研究（Mousaion）",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "南非大学 UNISA · 非洲图书出版史、绿色 OA 机构库与信息出版研究重镇",
+        "note": "南非大学出版社（Unisa Press）出版，涉及非洲图书出版与机构知识库",
     },
     {
         "openalex_source_id": "S2764463561",
@@ -372,7 +373,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "南非信息管理杂志（SAJIM）",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "南非 AOSIS · SciELO SA / Scopus · 非洲开放获取学术传播与数字内容出版",
+        "note": "南非 AOSIS 出版，SciELO SA 收录，定向提取开放获取与书业相关研究",
     },
     {
         "openalex_source_id": "S4210219133",
@@ -381,7 +382,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "非洲信息与传播杂志（AJIC）",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "南非金山大学 Wits · 钻石 OA · 非洲版权法、学术出版价值评估与开放知识治理",
+        "note": "南非金山大学主办的钻石 OA 刊，涉及版权法、学术出版与开放知识",
     },
     {
         "openalex_source_id": "S2764475542",
@@ -390,43 +391,43 @@ JOURNALS: List[Dict[str, Any]] = [
         "name_zh": "达累斯萨拉姆大学图书馆学刊（坦桑尼亚）",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "坦桑尼亚达累斯萨拉姆大学 · AJOL 钻石 OA · 东非机构知识库与学术出版可见度",
+        "note": "坦桑尼亚达累斯萨拉姆大学主办，AJOL 收录，侧重东非机构库与期刊出版",
     },
     {
         "openalex_source_id": "S2764992432",
         "issn": "2141-4297",
         "name": "Information Impact: Journal of Information and Knowledge Management",
-        "name_zh": "尼日利亚信息影响学刊（AJOL）",
+        "name_zh": "信息影响学刊（尼日利亚）",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "尼日利亚图书馆协会 · AJOL 钻石 OA · 西非高校机构库与学术出版实践",
+        "note": "AJOL 收录，提取尼日利亚机构库建设与图书生产相关文章",
     },
     {
         "openalex_source_id": "S2764400042",
         "issn": "0855-3033",
         "name": "Ghana Library Journal",
-        "name_zh": "加纳图书馆杂志（AJOL）",
+        "name_zh": "加纳图书馆杂志",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "加纳图书馆协会 · AJOL 钻石 OA · 西非开放获取治理与学术出版伦理",
+        "note": "加纳图书馆协会主办，AJOL 收录，涉及西非开放获取与反盗版立法",
     },
     {
         "openalex_source_id": "S27554591",
         "issn": "0038-2353",
         "name": "South African Journal of Science",
-        "name_zh": "南非科学杂志（ASSAf 钻石 OA）",
+        "name_zh": "南非科学杂志",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "南非科学院 ASSAf · SciELO SA 钻石 OA · 定向提取南非掠夺性期刊、学术期刊政治经济与 OA 专题",
+        "note": "南非科学院（ASSAf）主办，定向提取掠夺性期刊、期刊经费与 OA 专题",
     },
     {
         "openalex_source_id": "S2764857279",
         "issn": "2755-1369",
         "name": "African Research & Documentation",
-        "name_zh": "非洲研究与文献（SCOLMA）",
+        "name_zh": "非洲研究与文献",
         "layer": "africa_ssci_targeted",
         "enabled": 1,
-        "note": "SCOLMA 泛非书业与文献刊 · 非洲本土语言出版、非洲书业联合体（ABC）与跨国发行",
+        "note": "剑桥大学出版社代发、SCOLMA 主办，关注非洲本土语言与图书发行",
     },
 ]
 
@@ -801,78 +802,56 @@ DIFFUSION_CONCEPTS: List[Tuple[str, str, List[str]]] = [
     ("C09", "开放同行评审（Open Peer Review）", ["open peer review", "transparent peer review"]),
 ]
 
-BIG5_PUBLISHER_KEYWORDS = (
-    "elsevier",
-    "relx",
-    "springer",
-    "nature portfolio",
-    "biomed central",
-    "wiley",
-    "taylor & francis",
-    "informa",
-    "routledge",
-    "sage",
+# Publisher grouping follows Larivière, Haustein & Mongeon (2015, PLOS ONE) for the Big Five commercial publishers:
+# Elsevier (RELX), Springer Nature (incl. BioMed Central), Wiley, Taylor & Francis (Informa, incl. Routledge), and SAGE.
+# Word-boundary regexes match OpenAlex `host_organization_name` only (never journal titles) so `\binforma\b` never
+# falsely captures "Information", "Informação", or "Información", and MDPI is checked before generic "institute".
+_COMMERCIAL_OA_RE = re.compile(
+    r"\b(?:mdpi|multidisciplinary digital publishing institute|frontiers|hindawi|de gruyter|brill|emerald|wolters kluwer|aosis)\b",
+    re.IGNORECASE,
 )
 
-UNIVERSITY_PRESS_KEYWORDS = (
-    "university press",
-    "mit press",
-    "michigan publishing",
-    "johns hopkins",
-    "oxford university",
-    "cambridge university",
-    "toronto press",
-    "chicago press",
-    "duke university",
-    "harvard university",
+_BIG5_PUBLISHER_RE = re.compile(
+    r"\b(?:elsevier|relx|springer|nature portfolio|biomed central|wiley|taylor\s*&\s*francis|informa|routledge|sage)\b",
+    re.IGNORECASE,
 )
 
-SOCIETY_NONPROFIT_KEYWORDS = (
-    "alpsp",
-    "uksg",
-    "ubiquity",
-    "ease",
-    "korean council of science editors",
-    "pacific university",
-    "society",
-    "association",
-    "institute",
-    "council",
-    "academy",
-    "scielo",
-    "redalyc",
-    "ajol",
-    "public knowledge project",
+_UNIVERSITY_PRESS_RE = re.compile(
+    r"\b(?:university press|unisa press|mit press|michigan publishing|johns hopkins|oxford university|cambridge university|"
+    r"toronto press|chicago press|duke university|harvard university|iowa state university|usc annenberg|"
+    r"university|universidade|universidad|universit[eé]|universit[aä]t)\b",
+    re.IGNORECASE,
 )
 
-COMMERCIAL_OA_KEYWORDS = (
-    "mdpi",
-    "frontiers",
-    "hindawi",
-    "de gruyter",
-    "brill",
-    "emerald",
-    "wolters kluwer",
+_SOCIETY_NONPROFIT_RE = re.compile(
+    r"\b(?:alpsp|uksg|ubiquity|ease|korean council of science editors|european association of science editors|"
+    r"african journals online|ajol|scielo|redalyc|amelica|public knowledge project|society|association|institute|council|academy)\b",
+    re.IGNORECASE,
 )
 
 
 def classify_publisher_group(publisher_name: str, journal_name: str = "") -> str:
-    text = f"{publisher_name or ''} {journal_name or ''}".lower()
-    if any(k in text for k in UNIVERSITY_PRESS_KEYWORDS):
-        return "university_press"
-    if any(k in text for k in BIG5_PUBLISHER_KEYWORDS):
-        return "big5_commercial"
-    if any(k in text for k in COMMERCIAL_OA_KEYWORDS):
+    """Classify a journal work's publisher group from OpenAlex host_organization_name using word boundaries."""
+    text = (publisher_name or "").strip()
+    if not text:
+        text = (journal_name or "").strip()
+    if not text:
+        return "other"
+    if _COMMERCIAL_OA_RE.search(text):
         return "other_commercial"
-    if any(k in text for k in SOCIETY_NONPROFIT_KEYWORDS):
+    if _BIG5_PUBLISHER_RE.search(text):
+        return "big5_commercial"
+    if _UNIVERSITY_PRESS_RE.search(text):
+        return "university_press"
+    if _SOCIETY_NONPROFIT_RE.search(text):
         return "society_nonprofit"
     return "other"
 
 
 PUBLISHER_GROUP_LABELS = {
     "big5_commercial": "五大商业出版集团",
-    "university_press": "大学出版社",
-    "society_nonprofit": "学会/非营利与区域平台",
+    "university_press": "大学出版社/高校出版",
+    "society_nonprofit": "学会/非营利平台",
     "other_commercial": "其他商业/OA 出版商",
     "other": "其他/未标注",
 }

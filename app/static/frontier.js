@@ -1787,15 +1787,16 @@
     // Publisher Gatekeeping Table
     const pg = data.publisher_gatekeeping || [];
     $("frontier-ns-pub-table").innerHTML = tableShell(
-      ["阵营", "五大商业集团", "大学出版社", "学会/非营利", "其他商业/OA"],
+      ["阵营", "五大商业集团", "大学社/高校", "学会/非营利", "其他商业/OA"],
       pg.map((r) => {
         const tot = Math.max(r.total || 0, 1);
+        const otherCnt = Number(r.other_commercial || 0) + Number(r.other || 0);
         return `<tr class="border-t border-stone-100">
           <td class="px-2.5 py-2 font-medium text-[#1c1917]">${esc(r.label)}</td>
           <td class="px-2.5 py-2 font-mono">${pct(r.big5_commercial / tot)}</td>
           <td class="px-2.5 py-2 font-mono">${pct(r.university_press / tot)}</td>
           <td class="px-2.5 py-2 font-mono">${pct(r.society_nonprofit / tot)}</td>
-          <td class="px-2.5 py-2 font-mono">${pct(r.other_commercial / tot)}</td>
+          <td class="px-2.5 py-2 font-mono">${pct(otherCnt / tot)}</td>
         </tr>`;
       })
     );
@@ -1849,9 +1850,9 @@
         yAxis: { type: "value", max: 100, name: "份额%", nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#f1efe9" } } },
         series: [
           { name: "五大商业集团", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.accent }, data: pubAnn.map((r) => Number((r.big5_share * 100).toFixed(1))) },
-          { name: "大学出版社", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.navy }, data: pubAnn.map((r) => Number((r.university_press_share * 100).toFixed(1))) },
+          { name: "大学社/高校", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.navy }, data: pubAnn.map((r) => Number((r.university_press_share * 100).toFixed(1))) },
           { name: "学会/非营利", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.teal }, data: pubAnn.map((r) => Number((r.society_share * 100).toFixed(1))) },
-          { name: "其他商业/纯OA", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.ochre }, data: pubAnn.map((r) => Number((r.other_share * 100).toFixed(1))) },
+          { name: "其他商业/OA", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.ochre }, data: pubAnn.map((r) => Number((r.other_share * 100).toFixed(1))) },
         ],
       });
     }

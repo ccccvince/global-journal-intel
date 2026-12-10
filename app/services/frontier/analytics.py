@@ -35,7 +35,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-CACHE_NAMESPACE = "v7:"
+CACHE_NAMESPACE = "v8:"
 
 
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
