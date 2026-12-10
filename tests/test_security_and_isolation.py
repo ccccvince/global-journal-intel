@@ -291,7 +291,12 @@ def run_all_tests() -> None:
             )
             assert r_redir.status_code == 301 and r_redir.headers.get("location", "").startswith("https://qikanpublishing.bond/"), r_redir.headers
 
-            r_https = client.get("/", headers={"X-Forwarded-Proto": "https", "CF-Visitor": '{"scheme":"https"}'})
+            r_https = client.get(
+                "http://qikanpublishing.bond/",
+                headers={"X-Forwarded-Proto": "http", "CF-Visitor": '{"scheme":"https"}', "CF-Ray": "test-ray"},
+                follow_redirects=False,
+            )
+            assert r_https.status_code == 200, f"CF-Visitor https must NOT redirect: {r_https.status_code}"
             assert r_https.headers.get("x-content-type-options") == "nosniff"
             assert r_https.headers.get("x-frame-options") == "DENY"
             assert "frame-ancestors 'none'" in (r_https.headers.get("content-security-policy") or "")

@@ -434,7 +434,9 @@ async def lifespan(_: FastAPI):
 
 
 def _is_external_plain_http(request: Request) -> bool:
-    """Detect plain HTTP requests arriving via Cloudflare / public proxy (never redirect loopback/internal probes)."""
+    """Detect plain HTTP requests arriving via Cloudflare / public proxy (never redirect HTTPS or loopback probes)."""
+    if _is_https_request(request):
+        return False
     host = (request.url.hostname or "").strip().lower()
     if host in ("127.0.0.1", "localhost", "testserver", "publisher-blue", "publisher-green", "router"):
         return False
@@ -445,7 +447,7 @@ def _is_external_plain_http(request: Request) -> bool:
     if proto == "http" and (request.headers.get("cf-ray") or request.headers.get("cf-connecting-ip")):
         return True
     app_domain = (os.getenv("APP_DOMAIN") or "").strip().lower()
-    if app_domain and host == app_domain and not _is_https_request(request):
+    if app_domain and host == app_domain:
         return True
     return False
 
