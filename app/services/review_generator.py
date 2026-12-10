@@ -1,10 +1,12 @@
 from datetime import datetime
+import json
 from typing import Any, Dict, List, Optional
 import httpx
 
 from ..database import get_db
 from .ai_analyst import get_llm_config
 from .openalex_client import search_papers
+from .safe_http import UnsafeURLError, safe_post_json, validate_public_url
 
 STYLE_INSTRUCTIONS = {
     "thematic": (
@@ -151,6 +153,7 @@ async def generate_literature_review(
     if api_mode == "custom" and custom_api_key.strip():
         api_key = custom_api_key.strip()
         base_url = (custom_base_url.strip() or "https://api.deepseek.com/v1").rstrip("/")
+        validate_public_url(f"{base_url}/chat/completions", allow_http=False, allowed_ports={443})
         model = custom_model.strip() or "deepseek-chat"
         source_label = f"自定义 API ({model})"
     else:
@@ -205,29 +208,32 @@ async def generate_literature_review(
     )
 
     try:
-        async with httpx.AsyncClient(timeout=90.0) as client:
-            resp = await client.post(
-                f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={
-                    "model": model,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    "temperature": 0.3,
-                },
-            )
-            resp.raise_for_status()
-            md = resp.json()["choices"][0]["message"]["content"]
-            return {
-                "mode": "llm",
-                "model": source_label,
-                "paper_count": len(papers_used),
-                "review_markdown": md,
-                "papers_used": papers_used,
-                "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            }
+        status_code, _, body = await safe_post_json(
+            f"{base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json_body={
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                "temperature": 0.3,
+            },
+            timeout=90.0,
+        )
+        if status_code >= 400:
+            raise httpx.HTTPStatusError(f"LLM HTTP {status_code}", request=None, response=None)
+        md = json.loads(body.decode("utf-8", errors="ignore"))["choices"][0]["message"]["content"]
+        return {
+            "mode": "llm",
+            "model": source_label,
+            "paper_count": len(papers_used),
+            "review_markdown": md,
+            "papers_used": papers_used,
+            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        }
+    except UnsafeURLError:
+        raise
     except Exception as exc:
         return {
             "mode": "error_fallback",

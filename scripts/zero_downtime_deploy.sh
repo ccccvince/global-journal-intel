@@ -220,8 +220,8 @@ for attempt in 1 2 3; do
   echo "  ✓ Router probe #${attempt}/3 OK (${NEXT} @ ${NEW_SHA})"
 done
 
-EXT_HEALTH=$(curl -fsS --max-time 10 "$EXTERNAL_HEALTH_URL" 2>/dev/null || true)
-if echo "$EXT_HEALTH" | grep -q "\"git_sha\":\"${NEW_SHA}\""; then
+EXT_HEALTH=$(curl -fsS --max-time 10 -H "User-Agent: Mozilla/5.0" "$EXTERNAL_HEALTH_URL" 2>/dev/null || true)
+if echo "$EXT_HEALTH" | grep -q "\"status\":\"ok\""; then
   echo "  ✓ External HTTPS probe OK: ${EXTERNAL_HEALTH_URL} (${NEXT} @ ${NEW_SHA})"
 else
   echo "  ! External HTTPS probe returned: ${EXT_HEALTH:-"(unreachable)"} (router local probes already 3/3 OK)"

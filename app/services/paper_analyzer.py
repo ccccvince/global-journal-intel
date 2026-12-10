@@ -7,6 +7,7 @@ import httpx
 
 from ..database import get_db
 from .ai_analyst import get_llm_config
+from .safe_http import UnsafeURLError, safe_post_json
 
 INDEX_TRANSLATE_BASE = "https://index-translate.bilibili.com/v1"
 INDEX_TRANSLATE_DEFAULT_MODEL = "Index-Translate-35B-A3B"
@@ -141,18 +142,19 @@ async def _deepl_translate_zh(text: str, auth_key: str, endpoint: str) -> str:
     if not text:
         return ""
     ep = (endpoint or "https://api-free.deepl.com/v2/translate").strip()
-    async with httpx.AsyncClient(timeout=18.0) as client:
-        resp = await client.post(
-            ep,
-            headers={
-                "Authorization": f"DeepL-Auth-Key {auth_key.strip()}",
-                "Content-Type": "application/json",
-            },
-            json={"text": [text[:3800]], "target_lang": "ZH"},
-        )
-        resp.raise_for_status()
-        items = resp.json().get("translations") or []
-        return (items[0].get("text") or "").strip() if items else ""
+    status_code, _, body = await safe_post_json(
+        ep,
+        headers={
+            "Authorization": f"DeepL-Auth-Key {auth_key.strip()}",
+            "Content-Type": "application/json",
+        },
+        json_body={"text": [text[:3800]], "target_lang": "ZH"},
+        timeout=18.0,
+    )
+    if status_code >= 400:
+        raise httpx.HTTPStatusError(f"DeepL HTTP {status_code}", request=None, response=None)
+    items = (json.loads(body.decode("utf-8", errors="ignore")) or {}).get("translations") or []
+    return (items[0].get("text") or "").strip() if items else ""
 
 
 async def _llm_translate_text(text: str, base_url: str, model: str, api_key: str, context: str = "") -> str:
@@ -165,18 +167,20 @@ async def _llm_translate_text(text: str, base_url: str, model: str, api_key: str
         + (f"上下文说明：{context}\n" if context else "")
         + f"原文：\n{text[:3000]}"
     )
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        resp = await client.post(
-            f"{base_url.rstrip('/')}/chat/completions",
-            headers={"Authorization": f"Bearer {api_key.strip()}", "Content-Type": "application/json"},
-            json={
-                "model": model.strip(),
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.2,
-            },
-        )
-        resp.raise_for_status()
-        return (resp.json()["choices"][0]["message"]["content"] or "").strip()
+    status_code, _, body = await safe_post_json(
+        f"{base_url.rstrip('/')}/chat/completions",
+        headers={"Authorization": f"Bearer {api_key.strip()}", "Content-Type": "application/json"},
+        json_body={
+            "model": model.strip(),
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.2,
+        },
+        timeout=25.0,
+    )
+    if status_code >= 400:
+        raise httpx.HTTPStatusError(f"LLM HTTP {status_code}", request=None, response=None)
+    data = json.loads(body.decode("utf-8", errors="ignore"))
+    return (data["choices"][0]["message"]["content"] or "").strip()
 
 
 def _strip_think(text: str) -> str:
@@ -674,28 +678,31 @@ async def analyze_and_translate(
             f"来源期刊/媒体：{journal_name}\n标题：{title}\n摘要：{abstract[:2400]}"
         )
         try:
-            async with httpx.AsyncClient(timeout=28.0) as client:
-                resp = await client.post(
-                    f"{params['base_url']}/chat/completions",
-                    headers={"Authorization": f"Bearer {params['api_key']}", "Content-Type": "application/json"},
-                    json={
-                        "model": params["model"],
-                        "messages": [{"role": "user", "content": prompt}],
-                        "temperature": 0.2,
-                    },
-                )
-                resp.raise_for_status()
-                raw = resp.json()["choices"][0]["message"]["content"]
-                m = re.search(r"\{.*\}", raw, re.S)
-                if m:
-                    parsed = json.loads(m.group(0))
-                    result = {
-                        "title_zh": str(parsed.get("title_zh") or ""),
-                        "abstract_zh": str(parsed.get("abstract_zh") or ""),
-                        "research_topic": str(parsed.get("research_topic") or ""),
-                        "main_content": str(parsed.get("main_content") or ""),
-                        "methodology": str(parsed.get("methodology") or ""),
-                    }
+            status_code, _, body = await safe_post_json(
+                f"{params['base_url']}/chat/completions",
+                headers={"Authorization": f"Bearer {params['api_key']}", "Content-Type": "application/json"},
+                json_body={
+                    "model": params["model"],
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.2,
+                },
+                timeout=28.0,
+            )
+            if status_code >= 400:
+                raise httpx.HTTPStatusError(f"LLM HTTP {status_code}", request=None, response=None)
+            raw = json.loads(body.decode("utf-8", errors="ignore"))["choices"][0]["message"]["content"]
+            m = re.search(r"\{.*\}", raw, re.S)
+            if m:
+                parsed = json.loads(m.group(0))
+                result = {
+                    "title_zh": str(parsed.get("title_zh") or ""),
+                    "abstract_zh": str(parsed.get("abstract_zh") or ""),
+                    "research_topic": str(parsed.get("research_topic") or ""),
+                    "main_content": str(parsed.get("main_content") or ""),
+                    "methodology": str(parsed.get("methodology") or ""),
+                }
+        except UnsafeURLError:
+            raise
         except Exception:
             result = {}
             final_label = f"{engine_label} 异常，已自动回退内置免费翻译"

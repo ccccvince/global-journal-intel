@@ -6,6 +6,7 @@ import csv
 import io
 import os
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -105,11 +106,35 @@ def is_frontier_user_allowed(user: Optional[Dict[str, Any]], is_admin: bool = Fa
     return bool(get_user_vip_status(user, is_admin)["is_vip"])
 
 
+_FRONTIER_RATE: Dict[str, List[float]] = {}
+
+
+def _enforce_frontier_rate_limit(request: Request, limit: int = 120, window_seconds: int = 60) -> None:
+    ip = (
+        (request.headers.get("cf-connecting-ip") or "").strip()
+        or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+    now = time.time()
+    if len(_FRONTIER_RATE) > 2000:
+        for k in list(_FRONTIER_RATE.keys()):
+            if not _FRONTIER_RATE[k] or now - _FRONTIER_RATE[k][-1] > window_seconds:
+                _FRONTIER_RATE.pop(k, None)
+    bucket = [t for t in _FRONTIER_RATE.get(ip, []) if now - t < window_seconds]
+    if len(bucket) >= limit:
+        _FRONTIER_RATE[ip] = bucket
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="前沿工作区请求过于频繁，请稍后再试")
+    bucket.append(now)
+    _FRONTIER_RATE[ip] = bucket
+
+
 def resolve_frontier_access(request: Request) -> Dict[str, Any]:
     """Resolve visitor VIP status without blocking previewable analytics endpoints."""
     admin_data = verify_signed_token(request.cookies.get("gji_admin_token"))
     if admin_data and admin_data.get("role") == "admin":
         return {"is_vip": True, "role": "admin", "email": "admin", "vip_expires_at": "", "vip_source": "admin"}
+
+    _enforce_frontier_rate_limit(request, limit=120, window_seconds=60)
 
     user_data = verify_signed_token(request.cookies.get("gji_user_token"))
     if not user_data or user_data.get("role") != "user":

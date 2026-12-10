@@ -283,6 +283,89 @@ def run_all_tests() -> None:
                 assert required in adm_html, f"Admin control {required} missing from admin.html!"
             print("[PASS] Foreground read-only separation & Admin editorial console HTML verified")
 
+            # 10. Security audit hardening verification (HTTPS redirect, headers, SSRF, limit, docs, externalized secret)
+            r_redir = client.get(
+                "http://qikanpublishing.bond/",
+                headers={"CF-Visitor": '{"scheme":"http"}', "X-Forwarded-Proto": "http", "CF-Ray": "test-ray"},
+                follow_redirects=False,
+            )
+            assert r_redir.status_code == 301 and r_redir.headers.get("location", "").startswith("https://qikanpublishing.bond/"), r_redir.headers
+
+            r_https = client.get("/", headers={"X-Forwarded-Proto": "https", "CF-Visitor": '{"scheme":"https"}'})
+            assert r_https.headers.get("x-content-type-options") == "nosniff"
+            assert r_https.headers.get("x-frame-options") == "DENY"
+            assert "frame-ancestors 'none'" in (r_https.headers.get("content-security-policy") or "")
+            assert "max-age=31536000" in (r_https.headers.get("strict-transport-security") or "")
+            assert r_https.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+            assert "camera=()" in (r_https.headers.get("permissions-policy") or "")
+
+            assert client.get("/docs").status_code == 404
+            assert client.get("/redoc").status_code == 404
+            assert client.get("/openapi.json").status_code == 404
+            r_sectxt = client.get("/.well-known/security.txt")
+            assert r_sectxt.status_code == 200 and "Contact:" in r_sectxt.text
+
+            r_pub_health = client.get("/api/health", headers={"CF-Ray": "ext-probe", "CF-Connecting-IP": "1.2.3.4"}).json()
+            assert r_pub_health["status"] == "ok" and "git_sha" not in r_pub_health and "slot" not in r_pub_health
+            r_int_health = client.get("/api/health").json()
+            assert r_int_health["status"] == "ok" and "git_sha" in r_int_health and "slot" in r_int_health
+
+            # Custom LLM & DeepL SSRF rejection across all 4 endpoints
+            bad_urls = [
+                "http://127.0.0.1:8000/v1",
+                "http://169.254.169.254/latest/meta-data",
+                "https://10.0.0.1/v1",
+                "https://localhost/v1",
+                "https://api.deepseek.com:8443/v1",
+                "https://user:pass@api.deepseek.com/v1",
+            ]
+            alice_cookie = {"gji_user_token": tok_alice}
+            for bad_u in bad_urls:
+                assert client.post(
+                    "/api/translate/text",
+                    json={"text": "hello", "translate_mode": "custom_llm", "custom_base_url": bad_u, "custom_api_key": "sk-x"},
+                    cookies=alice_cookie,
+                ).status_code == 400, f"SSRF bypass on /api/translate/text for {bad_u}"
+                assert client.post(
+                    "/api/papers/analyze",
+                    json={"item_key": "W1", "title": "t", "translate_mode": "custom_deepl", "custom_deepl_endpoint": bad_u, "custom_deepl_key": "k"},
+                    cookies=alice_cookie,
+                ).status_code == 400, f"SSRF bypass on /api/papers/analyze for {bad_u}"
+                assert client.post(
+                    "/api/intelligence/1/article/translate",
+                    json={"start_idx": 0, "translate_mode": "custom_llm", "custom_base_url": bad_u, "custom_api_key": "sk-x"},
+                    cookies=alice_cookie,
+                ).status_code == 400, f"SSRF bypass on /api/intelligence/1/article/translate for {bad_u}"
+                assert client.post(
+                    "/api/review/generate",
+                    json={"topic": "OA", "api_mode": "custom", "custom_base_url": bad_u, "custom_api_key": "sk-x"},
+                    cookies=alice_cookie,
+                ).status_code == 400, f"SSRF bypass on /api/review/generate for {bad_u}"
+
+            # SQLite LIMIT -1 blocked & guest force=true blocked
+            assert client.get("/api/intelligence?limit=-1").status_code == 422
+            assert client.get("/api/intelligence?limit=0").status_code == 422
+            assert client.get("/api/intelligence/1/article?force=true").status_code == 401
+
+            # Verify session_secret is NOT inside SQLite or SQLite backup
+            with get_db() as conn:
+                sec_row = conn.execute("SELECT value FROM app_settings WHERE key = 'session_secret'").fetchone()
+                assert sec_row is None, "session_secret must not be stored in SQLite!"
+            sec_bk = client.post("/api/admin/backups/run", cookies=admin_cookie).json()
+            sec_bk_path = Path(tmp_dir) / "backups" / sec_bk["filename"]
+            sec_raw = Path(tmp_dir) / "sec_check.db"
+            with gzip.open(sec_bk_path, "rb") as f_in, open(sec_raw, "wb") as f_out:
+                shutil.copyfileobj(f_in, f_out)
+            c_sec = sqlite3.connect(sec_raw)
+            assert c_sec.execute("SELECT COUNT(*) FROM app_settings WHERE key = 'session_secret'").fetchone()[0] == 0
+            assert c_sec.execute("SELECT COUNT(*) FROM email_codes WHERE used = 1").fetchone()[0] == 0
+            c_sec.close()
+
+            # Frontend XSS sanitizer check
+            app_js_src = client.get("/static/app.js").text
+            assert "&#39;" in app_js_src and "function safeHttpUrl(" in app_js_src
+            print("[PASS] Security audit hardening verified (HTTPS redirect, headers, SSRF, limit, force, secret externalization, XSS)")
+
         print("ALL SECURITY, ISOLATION, AND BACKUP TESTS PASSED!")
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

@@ -10,6 +10,7 @@ import httpx
 from ..database import get_db
 from .article_reader import BROWSER_HEADERS, decode_google_news_url, extract_clean_article
 from .classifier import classify_text, strip_html, summarize_with_llm
+from .safe_http import build_safe_async_client, is_safe_public_url, safe_fetch_get
 
 MEDIA_NAME_ALIASES = {
     "thepaper.cn": "澎湃新闻",
@@ -107,26 +108,34 @@ async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -
     }
     sem = asyncio.Semaphore(5)
 
-    async def fetch_feed(client: httpx.AsyncClient, src: Dict[str, Any], delay: float = 0.0) -> Tuple[Dict[str, Any], Any, str]:
+    async def fetch_feed(src: Dict[str, Any], delay: float = 0.0) -> Tuple[Dict[str, Any], Any, str]:
         async with sem:
             if delay > 0:
                 await asyncio.sleep(delay)
             last_exc: Exception = RuntimeError("fetch failed")
             for attempt in range(2):
                 try:
-                    resp = await client.get(src["url"])
-                    if resp.status_code in (429, 503) and attempt == 0:
+                    status_code, _, body, _ = await safe_fetch_get(
+                        src["url"],
+                        timeout=15.0,
+                        headers=BROWSER_HEADERS,
+                        allow_http=True,
+                        max_redirects=5,
+                        max_bytes=4_000_000,
+                    )
+                    if status_code in (429, 503) and attempt == 0:
                         await asyncio.sleep(1.2)
                         continue
-                    resp.raise_for_status()
-                    return src, feedparser.parse(resp.text), ""
+                    if status_code >= 400:
+                        raise httpx.HTTPStatusError(f"RSS HTTP {status_code}", request=None, response=None)
+                    return src, feedparser.parse(body.decode("utf-8", errors="ignore")), ""
                 except Exception as exc:
                     last_exc = exc
                     if attempt == 0:
                         await asyncio.sleep(0.8)
             return src, None, f"{src['name']}: {type(last_exc).__name__}"
 
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, headers=BROWSER_HEADERS) as client:
+    async with build_safe_async_client(timeout=15.0, headers=BROWSER_HEADERS, allow_http=True) as client:
         tasks = []
         gn_idx = 0
         for s in sources:
@@ -134,7 +143,7 @@ async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -
             if "news.google.com" in (s.get("url") or ""):
                 d = gn_idx * 0.35
                 gn_idx += 1
-            tasks.append(fetch_feed(client, s, d))
+            tasks.append(fetch_feed(s, d))
         fetched = await asyncio.gather(*tasks)
 
         llm_budget = 6  # Cap LLM translation/summarization per fetch batch to prevent timeouts
@@ -169,6 +178,10 @@ async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -
                         link = decoded_link
                         if link in existing_urls:
                             continue
+
+                # Reject non-http(s) or private/internal links before persisting RSS entries
+                if link and not is_safe_public_url(link, allow_http=True):
+                    link = ""
 
                 # Check if RSS feed itself already ships full HTML body (<content:encoded>)
                 full_html = ""

@@ -11,6 +11,8 @@ services:
       - GPI_SLOT=publisher-blue
     volumes:
       - ./data:/app/data
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 1024m
 
   publisher-green:
@@ -26,6 +28,8 @@ services:
       - GPI_SLOT=publisher-green
     volumes:
       - ./data:/app/data
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 1024m
 
   router:
@@ -39,6 +43,8 @@ services:
       - ./data/router:/etc/nginx/router
     command: >
       sh -c 'mkdir -p /etc/nginx/router && [ -f /etc/nginx/router/active_upstream.inc ] || echo "set $$active_backend \"publisher-blue\";" > /etc/nginx/router/active_upstream.inc; exec nginx -g "daemon off;"'
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 64m
 
   cloudflared:

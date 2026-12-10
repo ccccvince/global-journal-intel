@@ -457,6 +457,10 @@ def create_frontier_backup(keep_count: int = 14) -> Dict[str, Any]:
     try:
         with open(raw_tmp, "rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
             shutil.copyfileobj(f_in, f_out)
+        try:
+            os.chmod(gz_path, 0o600)
+        except OSError:
+            pass
     finally:
         raw_tmp.unlink(missing_ok=True)
 

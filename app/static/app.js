@@ -240,7 +240,20 @@ function esc(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeHttpUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.href;
+  } catch {
+    return "";
+  }
 }
 
 function renderSimpleMarkdown(md) {
@@ -292,7 +305,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261210_10";
+      script.src = "/static/frontier.js?v=20261210_11";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -567,7 +580,7 @@ function renderCuratedJournalRows(rows, label) {
               ${cols
                 .map(
                   (col) =>
-                    `<button onclick="openJournalColumnPapers('${esc(j.issn)}', '${esc(j.name)}', '${esc(col)}')" class="px-2 py-0.5 rounded bg-[#f8f7f4] hover:bg-[#faf0ec] border border-stone-200 hover:border-[#bf462b] text-stone-700 hover:text-[#bf462b] text-[11px] transition">${esc(col)}</button>`
+                    `<button type="button" data-app-act="journal-col" data-issn="${esc(j.issn)}" data-name="${esc(j.name)}" data-col="${esc(col)}" class="px-2 py-0.5 rounded bg-[#f8f7f4] hover:bg-[#faf0ec] border border-stone-200 hover:border-[#bf462b] text-stone-700 hover:text-[#bf462b] text-[11px] transition">${esc(col)}</button>`
                 )
                 .join("")}
             </div>
@@ -611,14 +624,14 @@ function renderCuratedJournalRows(rows, label) {
 
           <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex flex-wrap items-center gap-2">
-              <button onclick="openJournalPapersByIssn('${esc(j.issn)}', '${esc(j.name)}')" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">
+              <button type="button" data-app-act="journal-issn" data-issn="${esc(j.issn)}" data-name="${esc(j.name)}" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">
                 查看最新论文
               </button>
-              <button onclick="quickJournalSearch('${esc(j.name)}')" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 font-medium">
+              <button type="button" data-app-act="journal-qsearch" data-name="${esc(j.name)}" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 font-medium">
                 查询 APC 与被引指标
               </button>
             </div>
-            ${j.mjl_url ? `<a href="${esc(j.mjl_url)}" target="_blank" rel="noopener" class="text-[11px] text-stone-400 hover:text-[#bf462b] hover:underline" title="前往 Clarivate Master Journal List 核验收录状态">MJL 核验</a>` : ""}
+            ${safeHttpUrl(j.mjl_url) ? `<a href="${esc(safeHttpUrl(j.mjl_url))}" target="_blank" rel="noopener" class="text-[11px] text-stone-400 hover:text-[#bf462b] hover:underline" title="前往 Clarivate Master Journal List 核验收录状态">MJL 核验</a>` : ""}
           </div>
         </article>
       `;
@@ -710,7 +723,7 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
                 <div class="text-[11px] leading-snug ${apcColorClass} mt-0.5">${esc(apcText)}</div>
               </div>
             </div>
-            ${j.apc_note ? `<div class="text-[11px] ${j.apc_status === "conflict" ? "text-amber-700" : "text-stone-400"} mt-1.5">${esc(j.apc_note)}${j.apc_official_url ? ` · <a href="${esc(j.apc_official_url)}" target="_blank" rel="noopener" class="underline text-[#bf462b]">官网 APC 页</a>` : ""}</div>` : ""}
+            ${j.apc_note ? `<div class="text-[11px] ${j.apc_status === "conflict" ? "text-amber-700" : "text-stone-400"} mt-1.5">${esc(j.apc_note)}${safeHttpUrl(j.apc_official_url) ? ` · <a href="${esc(safeHttpUrl(j.apc_official_url))}" target="_blank" rel="noopener" class="underline text-[#bf462b]">官网 APC 页</a>` : ""}</div>` : ""}
 
             ${topics ? `<div class="flex flex-wrap gap-1.5 mt-3">${topics}</div>` : ""}
             <div id="j-zh-${esc(j.id)}" class="hidden mt-3 p-3 rounded bg-[#f4f7fb] border border-slate-200 text-xs"></div>
@@ -718,12 +731,12 @@ function renderOpenAlexJournalCards(journals, targetId, isSavedView = false) {
 
           <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex flex-wrap items-center gap-2">
-              <button onclick="openJournalPapers('${esc(j.id)}', '${esc(j.name)}')" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">
+              <button type="button" data-app-act="journal-papers" data-id="${esc(j.id)}" data-name="${esc(j.name)}" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-stone-800 text-white font-medium">
                 查看该刊最新论文
               </button>
-              <button onclick="translateJournalCard('${esc(j.id)}')" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1b2a4a] hover:text-[#1b2a4a] text-stone-700">中文翻译</button>
-              ${j.homepage_url ? `<a href="${esc(j.homepage_url)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded border border-stone-300 text-stone-600 hover:border-[#1c1917]">期刊官网</a>` : ""}
-              ${j.mjl_url ? `<a href="${esc(j.mjl_url)}" target="_blank" rel="noopener" class="text-[11px] text-stone-400 hover:text-[#bf462b] hover:underline">MJL 核验</a>` : ""}
+              <button type="button" data-app-act="journal-tr" data-id="${esc(j.id)}" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white hover:border-[#1b2a4a] hover:text-[#1b2a4a] text-stone-700">中文翻译</button>
+              ${safeHttpUrl(j.homepage_url) ? `<a href="${esc(safeHttpUrl(j.homepage_url))}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded border border-stone-300 text-stone-600 hover:border-[#1c1917]">期刊官网</a>` : ""}
+              ${safeHttpUrl(j.mjl_url) ? `<a href="${esc(safeHttpUrl(j.mjl_url))}" target="_blank" rel="noopener" class="text-[11px] text-stone-400 hover:text-[#bf462b] hover:underline">MJL 核验</a>` : ""}
             </div>
             ${
               isSavedView
@@ -875,12 +888,15 @@ function renderPaperList(papers, targetId, isSavedView = false) {
       const srcHtml = isNonJournalSrc
         ? `<span class="text-stone-500 text-[11px]">[${esc(p.source_type_zh || p.source_type)}]</span> <span class="font-semibold text-stone-700">${esc(srcLabel)}</span>`
         : `<span class="font-semibold text-[#1b2a4a]">${esc(srcLabel)}</span>`;
-      const primaryLink = p.oa_url || p.landing_page_url || p.doi_url || p.doi || "";
+      const primaryLink = safeHttpUrl(p.oa_url || p.landing_page_url || p.doi_url || p.doi || "");
       const absPreview = p.abstract ? (p.abstract.length > 380 ? p.abstract.slice(0, 380) + "..." : p.abstract) : "";
       const linkBits = [];
-      if (p.oa_url) linkBits.push(`<a href="${esc(p.oa_url)}" target="_blank" rel="noopener" class="text-emerald-700 font-medium hover:underline">OA 全文</a>`);
-      if (p.pdf_url && p.pdf_url !== p.oa_url) linkBits.push(`<a href="${esc(p.pdf_url)}" target="_blank" rel="noopener" class="text-[#bf462b] font-medium hover:underline">PDF</a>`);
-      if (p.doi_url || p.doi) linkBits.push(`<a href="${esc(p.doi_url || p.doi)}" target="_blank" rel="noopener" class="text-stone-400 hover:text-[#1c1917] font-mono break-all">DOI: ${esc(p.doi)}</a>`);
+      const oaHref = safeHttpUrl(p.oa_url);
+      const pdfHref = safeHttpUrl(p.pdf_url);
+      const doiHref = safeHttpUrl(p.doi_url || p.doi);
+      if (oaHref) linkBits.push(`<a href="${esc(oaHref)}" target="_blank" rel="noopener" class="text-emerald-700 font-medium hover:underline">OA 全文</a>`);
+      if (pdfHref && pdfHref !== oaHref) linkBits.push(`<a href="${esc(pdfHref)}" target="_blank" rel="noopener" class="text-[#bf462b] font-medium hover:underline">PDF</a>`);
+      if (doiHref) linkBits.push(`<a href="${esc(doiHref)}" target="_blank" rel="noopener" class="text-stone-400 hover:text-[#1c1917] font-mono break-all">DOI: ${esc(p.doi)}</a>`);
       return `
         <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-4 sm:p-5 transition">
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1347,8 +1363,8 @@ function renderZoteroPaperBar(p) {
     .map(
       (t) => `
       <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#faf6f2] border border-[#e6c8ba] text-[#9c351e] text-[11px]">
-        <button type="button" onclick="selectZoteroTag('${esc(t)}')" class="hover:underline">${esc(t)}</button>
-        <button type="button" onclick="removePaperTag('${esc(p.id)}', '${esc(t)}')" class="text-stone-400 hover:text-[#9c351e] leading-none" title="移除标签">×</button>
+        <button type="button" data-app-act="zotero-tag" data-tag="${esc(t)}" class="hover:underline">${esc(t)}</button>
+        <button type="button" data-app-act="remove-tag" data-id="${esc(p.id)}" data-tag="${esc(t)}" class="text-stone-400 hover:text-[#9c351e] leading-none" title="移除标签">×</button>
       </span>`
     )
     .join("");
@@ -1441,7 +1457,7 @@ function renderZoteroSidebar(meta) {
       ? state.zoteroTags
           .map((t) => {
             const active = state.zoteroTagFilter.toLowerCase() === t.name.toLowerCase();
-            return `<button type="button" onclick="selectZoteroTag('${esc(t.name)}')" class="px-2 py-0.5 rounded border transition ${
+            return `<button type="button" data-app-act="zotero-tag" data-tag="${esc(t.name)}" class="px-2 py-0.5 rounded border transition ${
               active
                 ? "bg-[#1c1917] text-white border-[#1c1917] font-medium"
                 : "bg-[#f8f7f4] text-stone-700 border-stone-200 hover:border-[#bf462b] hover:text-[#bf462b]"
@@ -2163,7 +2179,7 @@ function renderNetworkInspector() {
 
     <div class="space-y-1.5">
       <h4 class="font-editorial text-sm font-bold text-[#1c1917] leading-snug">
-        ${linkHref ? `<a href="${esc(linkHref)}" target="_blank" rel="noopener" class="hover:text-[#bf462b] hover:underline">${esc(n.title)}</a>` : esc(n.title)}
+        ${safeHttpUrl(linkHref) ? `<a href="${esc(safeHttpUrl(linkHref))}" target="_blank" rel="noopener" class="hover:text-[#bf462b] hover:underline">${esc(n.title)}</a>` : esc(n.title)}
       </h4>
       <div class="text-[11px] text-stone-500">${n.year || "-"} · ${esc(n.journal_name || "学术文献")} · 被引 ${n.cited_by_count || 0}</div>
       ${n.authors ? `<div class="text-[11px] text-stone-500">作者：${esc(n.authors)}</div>` : ""}
@@ -2522,8 +2538,8 @@ async function loadIntelligence() {
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <button type="button" onclick="openArticleReader(${it.id})" class="px-2.5 py-1 rounded border border-[#bf462b] bg-[#faf6f2] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-medium transition">阅读全文</button>
-              ${it.source_url && !it.source_url.includes("news.google.com") ? `<a href="${esc(it.source_url)}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1c1917]">原网页 ↗</a>` : ""}
-              ${isEnglish ? `<button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>` : ""}
+              ${safeHttpUrl(it.source_url) && !it.source_url.includes("news.google.com") ? `<a href="${esc(safeHttpUrl(it.source_url))}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1c1917]">原网页 ↗</a>` : ""}
+              ${isEnglish ? `<button type="button" data-app-act="intel-tr" data-id="${Number(it.id)}" data-title="${esc(it.title)}" data-summary="${esc(it.summary)}" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>` : ""}
               <button type="button" data-starred="${it.starred ? 1 : 0}" onclick="toggleStar(${it.id}, this)" class="btn-save-star ${it.starred ? "is-saved" : ""} px-2 py-1 rounded border border-stone-300 text-stone-600 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${it.starred ? "已标星" : "标星"}</span></button>
               <span class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-200 bg-stone-50 text-stone-500"}">${it.verified ? "已核验" : "待核验"}</span>
             </div>
@@ -2652,7 +2668,7 @@ function renderPublishers() {
         </div>
         <div class="mt-3 pt-2 border-t border-stone-100 flex items-center justify-between text-xs text-stone-400">
           <span>母公司：${esc(p.parent_group)}</span>
-          ${p.ir_url ? `<a href="${esc(p.ir_url)}" target="_blank" rel="noopener" class="text-[#bf462b] hover:underline">年报官网</a>` : ""}
+          ${safeHttpUrl(p.ir_url) ? `<a href="${esc(safeHttpUrl(p.ir_url))}" target="_blank" rel="noopener" class="text-[#bf462b] hover:underline">年报官网</a>` : ""}
         </div>
       </div>`;
       }
@@ -2855,7 +2871,7 @@ async function loadChinaShortDramaProfiles() {
               </div>
               <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
                 <button type="button" onclick="filterChinaDramaIntelByPub('${esc(r.publisher_id)}')" class="text-[#bf462b] hover:underline font-medium">查看动态 (${r.intel_count || 0})</button>
-                ${r.ir_url ? `<a href="${esc(r.ir_url)}" target="_blank" rel="noopener" class="text-stone-400 hover:text-stone-700 hover:underline">官网</a>` : ""}
+                ${safeHttpUrl(r.ir_url) ? `<a href="${esc(safeHttpUrl(r.ir_url))}" target="_blank" rel="noopener" class="text-stone-400 hover:text-stone-700 hover:underline">官网</a>` : ""}
               </div>
             </td>
             <td class="py-3 px-2.5 text-stone-700 leading-relaxed font-medium">${esc(r.entry_mode || "-")}</td>
@@ -2940,8 +2956,8 @@ async function loadChinaShortDramaIntel() {
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <button type="button" onclick="openArticleReader(${it.id})" class="px-2.5 py-1 rounded border border-[#bf462b] bg-[#faf6f2] text-[#bf462b] hover:bg-[#bf462b] hover:text-white font-medium transition">阅读全文</button>
-              ${it.source_url && !it.source_url.includes("news.google.com") ? `<a href="${esc(it.source_url)}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1c1917]">原网页 ↗</a>` : ""}
-              ${isEnglish ? `<button onclick="translateIntelCard(${it.id}, ${esc(JSON.stringify(it.title))}, ${esc(JSON.stringify(it.summary))})" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>` : ""}
+              ${safeHttpUrl(it.source_url) && !it.source_url.includes("news.google.com") ? `<a href="${esc(safeHttpUrl(it.source_url))}" target="_blank" rel="noopener" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1c1917]">原网页 ↗</a>` : ""}
+              ${isEnglish ? `<button type="button" data-app-act="intel-tr" data-id="${Number(it.id)}" data-title="${esc(it.title)}" data-summary="${esc(it.summary)}" class="px-2 py-1 rounded border border-stone-300 text-stone-700 hover:border-[#1b2a4a]">中文翻译</button>` : ""}
               <button type="button" data-starred="${it.starred ? 1 : 0}" onclick="toggleStar(${it.id}, this)" class="btn-save-star ${it.starred ? "is-saved" : ""} px-2 py-1 rounded border border-stone-300 text-stone-600 hover:border-[#eab308] hover:text-[#92400e]">${STAR_ICON_SVG}<span class="save-label">${it.starred ? "已标星" : "标星"}</span></button>
               <span class="px-2 py-1 rounded border ${it.verified ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-stone-200 bg-stone-50 text-stone-500"}">${it.verified ? "已核验" : "待核验"}</span>
             </div>
@@ -4562,6 +4578,20 @@ function bindEvents() {
 }
 
 // ---------- Init (Single-Roundtrip Bootstrap!) ----------
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-app-act]");
+  if (!btn) return;
+  const act = btn.dataset.appAct;
+  if (act === "journal-col") window.openJournalColumnPapers?.(btn.dataset.issn || "", btn.dataset.name || "", btn.dataset.col || "");
+  else if (act === "journal-issn") window.openJournalPapersByIssn?.(btn.dataset.issn || "", btn.dataset.name || "");
+  else if (act === "journal-qsearch") window.quickJournalSearch?.(btn.dataset.name || "");
+  else if (act === "journal-papers") window.openJournalPapers?.(btn.dataset.id || "", btn.dataset.name || "");
+  else if (act === "journal-tr") window.translateJournalCard?.(btn.dataset.id || "");
+  else if (act === "zotero-tag") window.selectZoteroTag?.(btn.dataset.tag || "");
+  else if (act === "remove-tag") window.removePaperTag?.(btn.dataset.id || "", btn.dataset.tag || "");
+  else if (act === "intel-tr") window.translateIntelCard?.(Number(btn.dataset.id || 0), btn.dataset.title || "", btn.dataset.summary || "");
+});
+
 (async function init() {
   bindEvents();
   try {

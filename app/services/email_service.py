@@ -1,4 +1,5 @@
 import smtplib
+import ssl
 from email.header import Header
 from email.mime.text import MIMEText
 from email.utils import formataddr
@@ -126,14 +127,17 @@ async def send_email(to_email: str, subject: str, html_body: str) -> Tuple[bool,
         msg["From"] = formataddr((str(Header(cfg["from_name"], "utf-8")), sender_addr))
         msg["To"] = to_email
 
+        tls_ctx = ssl.create_default_context()
+        tls_ctx.check_hostname = True
+        tls_ctx.verify_mode = ssl.CERT_REQUIRED
         if port == 465:
-            with smtplib.SMTP_SSL(cfg["smtp_host"], port, timeout=15) as server:
+            with smtplib.SMTP_SSL(cfg["smtp_host"], port, timeout=15, context=tls_ctx) as server:
                 server.login(cfg["smtp_user"], cfg["smtp_password"])
                 server.sendmail(sender_addr, [to_email], msg.as_string())
         else:
             with smtplib.SMTP(cfg["smtp_host"], port, timeout=15) as server:
                 server.ehlo()
-                server.starttls()
+                server.starttls(context=tls_ctx)
                 server.ehlo()
                 server.login(cfg["smtp_user"], cfg["smtp_password"])
                 server.sendmail(sender_addr, [to_email], msg.as_string())

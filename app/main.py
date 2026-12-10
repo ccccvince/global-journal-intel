@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -71,6 +71,7 @@ from .services.article_reader import (
     repair_existing_google_news_urls,
     translate_cached_article_batch,
 )
+from .services.safe_http import UnsafeURLError, validate_public_url
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 APP_STARTED_AT = time.time()
@@ -432,10 +433,55 @@ async def lifespan(_: FastAPI):
             scheduler.shutdown(wait=False)
 
 
+def _is_external_plain_http(request: Request) -> bool:
+    """Detect plain HTTP requests arriving via Cloudflare / public proxy (never redirect loopback/internal probes)."""
+    host = (request.url.hostname or "").strip().lower()
+    if host in ("127.0.0.1", "localhost", "testserver", "publisher-blue", "publisher-green", "router"):
+        return False
+    cf_visitor = (request.headers.get("cf-visitor") or "").lower()
+    if '"http"' in cf_visitor and '"https"' not in cf_visitor:
+        return True
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if proto == "http" and (request.headers.get("cf-ray") or request.headers.get("cf-connecting-ip")):
+        return True
+    app_domain = (os.getenv("APP_DOMAIN") or "").strip().lower()
+    if app_domain and host == app_domain and not _is_https_request(request):
+        return True
+    return False
+
+
+def _is_internal_probe(request: Request) -> bool:
+    if request.headers.get("cf-ray") or request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for"):
+        return False
+    host = (request.url.hostname or "").strip().lower()
+    return host in ("127.0.0.1", "localhost", "testserver", "publisher-blue", "publisher-green")
+
+
+def _validate_custom_outbound_endpoints(
+    translate_mode: str = "",
+    custom_base_url: str = "",
+    custom_deepl_endpoint: str = "",
+    api_mode: str = "",
+) -> None:
+    """Validate user-supplied LLM/DeepL URLs against SSRF before dispatching outbound POSTs."""
+    try:
+        if (translate_mode == "custom_llm" or api_mode == "custom") and custom_base_url.strip():
+            validate_public_url(f"{custom_base_url.strip().rstrip('/')}/chat/completions", allow_http=False, allowed_ports={443})
+        if translate_mode == "custom_deepl" and custom_deepl_endpoint.strip():
+            validate_public_url(custom_deepl_endpoint.strip(), allow_http=False, allowed_ports={443})
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=400, detail=f"自定义接口地址不安全：{exc}") from exc
+
+
+_ENABLE_API_DOCS = os.getenv("GPI_ENABLE_DOCS", "").strip().lower() in ("1", "true", "yes")
+
 app = FastAPI(
     title="全球期刊情报库",
     version="2.3.0",
     lifespan=lifespan,
+    docs_url="/docs" if _ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if _ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if _ENABLE_API_DOCS else None,
 )
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -444,8 +490,22 @@ app.include_router(frontier_admin_router)
 
 
 @app.middleware("http")
-async def static_cache_headers(request: Request, call_next):
+async def security_and_cache_headers(request: Request, call_next):
+    if _is_external_plain_http(request):
+        https_url = str(request.url.replace(scheme="https"))
+        return RedirectResponse(url=https_url, status_code=301)
+
     response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+    )
+    if _is_https_request(request):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     if request.url.path.startswith("/static/") and "v=" in str(request.url.query):
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
@@ -1501,17 +1561,34 @@ async def admin_test_email(payload: EmailTestRequest):
     }
 
 
+@app.get("/.well-known/security.txt", include_in_schema=False)
+def security_txt():
+    body = (
+        "Contact: mailto:vinceyuan@gmail.com\n"
+        "Preferred-Languages: zh, en\n"
+        "Canonical: https://qikanpublishing.bond/.well-known/security.txt\n"
+        "Expires: 2027-12-31T23:59:59.000Z\n"
+    )
+    return PlainTextResponse(body, media_type="text/plain; charset=utf-8")
+
+
 @app.get("/api/health")
-def health():
-    return {
+def health(request: Request):
+    base = {
         "status": "ok",
-        "slot": os.getenv("GPI_SLOT", "standalone"),
-        "git_sha": os.getenv("GPI_GIT_SHA", "dev"),
-        "auto_fetch_hours": int(os.getenv("AUTO_FETCH_HOURS", "12")),
         "llm_configured": bool(get_llm_config()["api_key"]),
         "translate": get_public_translate_status(),
-        "password_protected": bool(os.getenv("APP_PASSWORD", "").strip()),
     }
+    if _is_internal_probe(request):
+        base.update(
+            {
+                "slot": os.getenv("GPI_SLOT", "standalone"),
+                "git_sha": os.getenv("GPI_GIT_SHA", "dev"),
+                "auto_fetch_hours": int(os.getenv("AUTO_FETCH_HOURS", "12")),
+                "password_protected": bool(os.getenv("APP_PASSWORD", "").strip()),
+            }
+        )
+    return base
 
 
 @app.get("/api/translate/status")
@@ -1524,19 +1601,30 @@ async def api_translate_text(payload: TranslateTextRequest, request: Request):
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="待翻译内容不能为空")
     actor = require_user_or_admin(request)
-    if payload.translate_mode.strip() not in ("custom_llm", "custom_deepl"):
+    mode = payload.translate_mode.strip()
+    _validate_custom_outbound_endpoints(
+        translate_mode=mode,
+        custom_base_url=payload.custom_base_url,
+        custom_deepl_endpoint=payload.custom_deepl_endpoint,
+    )
+    if mode in ("custom_llm", "custom_deepl"):
+        _enforce_ai_quota(actor, request, "translate_custom", user_daily=300, ip_daily=450)
+    else:
         _enforce_ai_quota(actor, request, "translate", user_daily=150, ip_daily=220)
     _log_event(request, "journal_translate", payload.text.strip()[:80], user_id=actor["id"] if actor["role"] == "user" else None)
-    return await translate_simple_text(
-        text=payload.text.strip(),
-        context=payload.context.strip(),
-        translate_mode=payload.translate_mode.strip(),
-        custom_base_url=payload.custom_base_url.strip(),
-        custom_model=payload.custom_model.strip(),
-        custom_api_key=payload.custom_api_key.strip(),
-        custom_deepl_key=payload.custom_deepl_key.strip(),
-        custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
-    )
+    try:
+        return await translate_simple_text(
+            text=payload.text.strip(),
+            context=payload.context.strip(),
+            translate_mode=mode,
+            custom_base_url=payload.custom_base_url.strip(),
+            custom_model=payload.custom_model.strip(),
+            custom_api_key=payload.custom_api_key.strip(),
+            custom_deepl_key=payload.custom_deepl_key.strip(),
+            custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
+        )
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=400, detail=f"自定义接口地址不安全：{exc}") from exc
 
 
 @app.get("/api/admin/settings/translate", dependencies=[Depends(require_admin)])
@@ -1845,8 +1933,9 @@ def list_intelligence(
     source_type: str = "",
     region: str = "",
     source_q: str = "",
-    limit: int = Query(default=200, le=1000),
+    limit: int = Query(default=200, ge=1, le=1000),
 ):
+    _check_rate_limit(f"pub:intel:{_client_ip(request)}", 120, 60, "请求过于频繁，请稍后再试")
     user = get_current_user(request)
     return _query_intelligence(
         sector, publisher_id, category, q, starred, verified, source_type, limit,
@@ -1908,9 +1997,22 @@ class ArticleTranslateRequest(BaseModel):
 
 
 @app.get("/api/intelligence/{item_id}/article")
-async def get_intelligence_article(item_id: int, force: bool = False):
+async def get_intelligence_article(item_id: int, request: Request, force: bool = False):
     """Fetch and return clean full-text reader content + decoded direct URL for an intelligence item."""
-    res = await fetch_and_cache_intel_article(item_id, force=force)
+    ip = _client_ip(request)
+    _check_rate_limit(f"pub:article:{ip}", 60, 60, "全文读取过于频繁，请稍后再试")
+    allow_force = False
+    if force:
+        if get_current_admin(request):
+            allow_force = True
+        else:
+            user = get_current_user(request)
+            if not user:
+                raise HTTPException(status_code=401, detail="强制重新提取全文仅限登录用户或管理员操作")
+            _check_rate_limit(f"article_force:u:{user['id']}", 5, 600, "重新提取过于频繁，请 10 分钟后再试")
+            _check_rate_limit(f"article_force:item:{item_id}", 2, 300, "该条正文刚刚已重新提取，请稍后再试")
+            allow_force = True
+    res = await fetch_and_cache_intel_article(item_id, force=allow_force)
     if res.get("error") == "not_found":
         raise HTTPException(status_code=404, detail="情报条目不存在")
     return res
@@ -1920,22 +2022,35 @@ async def get_intelligence_article(item_id: int, force: bool = False):
 async def translate_intelligence_article(item_id: int, payload: ArticleTranslateRequest, request: Request):
     """Progressively translate cached English full-text article paragraphs into Chinese."""
     actor = require_user_or_admin(request)
-    if payload.translate_mode.strip() not in ("custom_llm", "custom_deepl"):
+    mode = payload.translate_mode.strip()
+    _validate_custom_outbound_endpoints(
+        translate_mode=mode,
+        custom_base_url=payload.custom_base_url,
+        custom_deepl_endpoint=payload.custom_deepl_endpoint,
+    )
+    if mode in ("custom_llm", "custom_deepl"):
+        if payload.start_idx == 0:
+            _enforce_ai_quota(actor, request, "article_translate_custom", user_daily=120, ip_daily=180)
+        _enforce_ai_quota(actor, request, "article_translate_batch_custom", user_daily=900, ip_daily=1300)
+    else:
         if payload.start_idx == 0:
             _enforce_ai_quota(actor, request, "article_translate", user_daily=60, ip_daily=90)
         _enforce_ai_quota(actor, request, "article_translate_batch", user_daily=450, ip_daily=650)
-    res = await translate_cached_article_batch(
-        intel_id=item_id,
-        start_idx=payload.start_idx,
-        batch_size=payload.batch_size,
-        force=payload.force,
-        translate_mode=payload.translate_mode.strip(),
-        custom_base_url=payload.custom_base_url.strip(),
-        custom_model=payload.custom_model.strip(),
-        custom_api_key=payload.custom_api_key.strip(),
-        custom_deepl_key=payload.custom_deepl_key.strip(),
-        custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
-    )
+    try:
+        res = await translate_cached_article_batch(
+            intel_id=item_id,
+            start_idx=payload.start_idx,
+            batch_size=payload.batch_size,
+            force=payload.force,
+            translate_mode=mode,
+            custom_base_url=payload.custom_base_url.strip(),
+            custom_model=payload.custom_model.strip(),
+            custom_api_key=payload.custom_api_key.strip(),
+            custom_deepl_key=payload.custom_deepl_key.strip(),
+            custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
+        )
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=400, detail=f"自定义接口地址不安全：{exc}") from exc
     if res.get("error") == "not_found":
         raise HTTPException(status_code=404, detail="情报条目不存在")
     if payload.start_idx == 0:
@@ -2646,8 +2761,9 @@ async def api_search_journals(
     sort: str = "cited_by_count:desc",
     min_if: Optional[float] = None,
     max_if: Optional[float] = None,
-    per_page: int = Query(default=18, le=50),
+    per_page: int = Query(default=18, ge=1, le=50),
 ):
+    _check_rate_limit(f"pub:jsearch:{_client_ip(request)}", 40, 60, "期刊检索过于频繁，请稍后再试")
     _log_event(request, "journal_search", q.strip())
     try:
         return await search_journals(
@@ -2763,9 +2879,10 @@ async def api_search_papers(
     oa_only: bool = False,
     work_type: str = "",
     sort: str = "relevance_score:desc",
-    per_page: int = Query(default=18, le=50),
+    per_page: int = Query(default=18, ge=1, le=50),
     translate_to_en: bool = False,
 ):
+    _check_rate_limit(f"pub:psearch:{_client_ip(request)}", 40, 60, "论文检索过于频繁，请稍后再试")
     _log_event(request, "paper_search", q.strip() or issn.strip())
     try:
         return await search_papers(
@@ -3280,22 +3397,33 @@ async def api_papers_citation_network(
 @app.post("/api/papers/analyze")
 async def api_analyze_paper(payload: PaperAnalyzeRequest, request: Request):
     actor = require_user_or_admin(request)
-    if payload.translate_mode.strip() not in ("custom_llm", "custom_deepl"):
+    mode = payload.translate_mode.strip()
+    _validate_custom_outbound_endpoints(
+        translate_mode=mode,
+        custom_base_url=payload.custom_base_url,
+        custom_deepl_endpoint=payload.custom_deepl_endpoint,
+    )
+    if mode in ("custom_llm", "custom_deepl"):
+        _enforce_ai_quota(actor, request, "paper_analyze_custom", user_daily=240, ip_daily=360)
+    else:
         _enforce_ai_quota(actor, request, "paper_analyze", user_daily=120, ip_daily=180)
     _log_event(request, "paper_translate", payload.title.strip()[:80], user_id=actor["id"] if actor["role"] == "user" else None)
-    return await analyze_and_translate(
-        item_key=payload.item_key.strip(),
-        title=payload.title.strip(),
-        abstract=payload.abstract.strip(),
-        journal_name=payload.journal_name.strip(),
-        force=payload.force,
-        translate_mode=payload.translate_mode.strip(),
-        custom_base_url=payload.custom_base_url.strip(),
-        custom_model=payload.custom_model.strip(),
-        custom_api_key=payload.custom_api_key.strip(),
-        custom_deepl_key=payload.custom_deepl_key.strip(),
-        custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
-    )
+    try:
+        return await analyze_and_translate(
+            item_key=payload.item_key.strip(),
+            title=payload.title.strip(),
+            abstract=payload.abstract.strip(),
+            journal_name=payload.journal_name.strip(),
+            force=payload.force,
+            translate_mode=mode,
+            custom_base_url=payload.custom_base_url.strip(),
+            custom_model=payload.custom_model.strip(),
+            custom_api_key=payload.custom_api_key.strip(),
+            custom_deepl_key=payload.custom_deepl_key.strip(),
+            custom_deepl_endpoint=payload.custom_deepl_endpoint.strip(),
+        )
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=400, detail=f"自定义接口地址不安全：{exc}") from exc
 
 
 @app.post("/api/review/generate")
@@ -3305,23 +3433,27 @@ async def api_generate_review(payload: ReviewGenerateRequest, request: Request):
     if payload.api_mode.strip() == "custom" and not payload.custom_api_key.strip():
         raise HTTPException(status_code=400, detail="使用自定义 API 时请填写个人 API Key，或切回本站 API")
     actor = require_user_or_admin(request)
+    _validate_custom_outbound_endpoints(api_mode=payload.api_mode.strip(), custom_base_url=payload.custom_base_url)
     if payload.api_mode.strip() == "custom":
         _enforce_ai_quota(actor, request, "review_custom", user_daily=30, ip_daily=50)
     else:
         _enforce_ai_quota(actor, request, "review_site", user_daily=10, ip_daily=18)
     uid = actor["id"] if actor["role"] == "user" else None
     _log_event(request, "review_generate", payload.topic.strip()[:80], user_id=uid)
-    return await generate_literature_review(
-        topic=payload.topic.strip(),
-        style=payload.style.strip(),
-        paper_ids=payload.paper_ids,
-        auto_fetch_query=payload.auto_fetch_query.strip(),
-        api_mode=payload.api_mode.strip(),
-        custom_base_url=payload.custom_base_url.strip(),
-        custom_model=payload.custom_model.strip(),
-        custom_api_key=payload.custom_api_key.strip(),
-        user_id=uid,
-    )
+    try:
+        return await generate_literature_review(
+            topic=payload.topic.strip(),
+            style=payload.style.strip(),
+            paper_ids=payload.paper_ids,
+            auto_fetch_query=payload.auto_fetch_query.strip(),
+            api_mode=payload.api_mode.strip(),
+            custom_base_url=payload.custom_base_url.strip(),
+            custom_model=payload.custom_model.strip(),
+            custom_api_key=payload.custom_api_key.strip(),
+            user_id=uid,
+        )
+    except UnsafeURLError as exc:
+        raise HTTPException(status_code=400, detail=f"自定义接口地址不安全：{exc}") from exc
 
 
 # ---------- Exports ----------

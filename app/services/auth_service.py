@@ -7,24 +7,52 @@ import secrets
 import time
 from typing import Any, Dict, Optional
 
-from ..database import get_db
+from ..database import DB_PATH, get_db
+
+
+def _secret_file_path():
+    return DB_PATH.parent / ".session_secret"
 
 
 def _get_secret_key() -> str:
-    """Return independent HMAC signing key (never reuse APP_PASSWORD)."""
+    """Return independent HMAC signing key externalized outside SQLite (never stored in DB backups)."""
     env_secret = os.getenv("SESSION_SECRET", "").strip()
     if env_secret:
         return env_secret
-    with get_db() as conn:
-        row = conn.execute("SELECT value FROM app_settings WHERE key = 'session_secret'").fetchone()
-        if row and row["value"]:
-            return row["value"]
-        gen = secrets.token_hex(32)
-        conn.execute(
-            "INSERT INTO app_settings (key, value) VALUES ('session_secret', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (gen,),
-        )
-        return gen
+
+    sec_file = _secret_file_path()
+    try:
+        if sec_file.is_file():
+            val = sec_file.read_text(encoding="utf-8").strip()
+            if val:
+                return val
+    except Exception:
+        pass
+
+    # One-time transparent migration out of legacy SQLite app_settings row
+    secret_val = ""
+    try:
+        with get_db() as conn:
+            row = conn.execute("SELECT value FROM app_settings WHERE key = 'session_secret'").fetchone()
+            if row and row["value"]:
+                secret_val = str(row["value"]).strip()
+                conn.execute("DELETE FROM app_settings WHERE key = 'session_secret'")
+    except Exception:
+        pass
+
+    if not secret_val:
+        secret_val = secrets.token_hex(32)
+
+    try:
+        sec_file.parent.mkdir(parents=True, exist_ok=True)
+        sec_file.write_text(secret_val, encoding="utf-8")
+        try:
+            os.chmod(sec_file, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        pass
+    return secret_val
 
 
 def hash_password(password: str) -> str:

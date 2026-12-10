@@ -460,12 +460,27 @@ def create_sqlite_backup(keep_count: int = 14) -> Dict[str, Any]:
     dst = sqlite3.connect(raw_tmp)
     try:
         src.backup(dst)
+        # Sanitize backup copy: strip any legacy session_secret and expired/used email OTP codes
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        dst.execute("DELETE FROM app_settings WHERE key = 'session_secret'")
+        dst.execute("DELETE FROM email_codes WHERE used = 1 OR expires_at < ?", (now_ts,))
+        dst.commit()
     finally:
         dst.close()
         src.close()
+    # Also prune stale OTP records in live DB
+    try:
+        with get_db() as conn:
+            conn.execute("DELETE FROM email_codes WHERE used = 1 OR expires_at < ?", (int(datetime.now(timezone.utc).timestamp()),))
+    except Exception:
+        pass
     try:
         with open(raw_tmp, "rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
             shutil.copyfileobj(f_in, f_out)
+        try:
+            os.chmod(gz_path, 0o600)
+        except OSError:
+            pass
     finally:
         raw_tmp.unlink(missing_ok=True)
 

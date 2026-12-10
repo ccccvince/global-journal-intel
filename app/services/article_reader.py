@@ -11,6 +11,7 @@ import urllib.parse
 import httpx
 
 from ..database import get_db
+from .safe_http import UnsafeURLError, build_safe_async_client, is_safe_public_url, safe_fetch_get
 
 BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
@@ -26,23 +27,9 @@ BOILERPLATE_RE = re.compile(
 )
 
 
-def is_safe_public_url(url: str) -> bool:
-    """Prevent SSRF by allowing only http/https URLs pointing to public global IPs."""
-    try:
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme not in ("http", "https"):
-            return False
-        host = (parsed.hostname or "").strip().lower()
-        if not host or host in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
-            return False
-        infos = socket.getaddrinfo(host, None)
-        for info in infos:
-            ip = ipaddress.ip_address(info[4][0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
-                return False
-        return True
-    except Exception:
-        return False
+# Re-export unified SSRF-safe public URL validator from safe_http.py (keeps backward-compatible import path).
+def _is_safe_decoded_article_url(url: str) -> bool:
+    return is_safe_public_url(url, allow_http=True, allowed_ports={80, 443})
 
 
 async def decode_google_news_url(client: httpx.AsyncClient, url: str) -> str:
@@ -63,7 +50,7 @@ async def decode_google_news_url(client: httpx.AsyncClient, url: str) -> str:
         um = re.search(rb"https?://[^\x00-\x20\x7f-\xff\"'<>]+", raw)
         if um:
             decoded = um.group(0).decode("utf-8", errors="ignore").strip()
-            if decoded.startswith(("http://", "https://")) and "news.google.com" not in decoded and "google.com" not in urllib.parse.urlparse(decoded).netloc:
+            if decoded.startswith(("http://", "https://")) and "news.google.com" not in decoded and "google.com" not in urllib.parse.urlparse(decoded).netloc and _is_safe_decoded_article_url(decoded):
                 return decoded
     except Exception:
         pass
@@ -92,7 +79,7 @@ async def decode_google_news_url(client: httpx.AsyncClient, url: str) -> str:
             m2 = re.search(r'garturlres\\",\\"(https?://[^\\"]+)', r2.text)
             if m2:
                 real = m2.group(1).replace("\\u003d", "=").replace("\\u0026", "&").strip()
-                if real.startswith(("http://", "https://")) and "news.google.com" not in real:
+                if real.startswith(("http://", "https://")) and "news.google.com" not in real and _is_safe_decoded_article_url(real):
                     return real
     except Exception:
         pass
@@ -368,30 +355,41 @@ async def fetch_and_cache_intel_article(intel_id: int, force: bool = False) -> D
     fetch_status = "no_url"
 
     if raw_url:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, headers=BROWSER_HEADERS) as client:
-            if "news.google.com" in raw_url:
+        if "news.google.com" in raw_url:
+            async with build_safe_async_client(timeout=15.0, headers=BROWSER_HEADERS, allow_http=True) as client:
                 resolved_url = await decode_google_news_url(client, raw_url)
 
-            if resolved_url and resolved_url != raw_url and "news.google.com" not in resolved_url:
-                with get_db() as conn:
-                    conn.execute("UPDATE intelligence_items SET source_url = ? WHERE id = ?", (resolved_url, intel_id))
+        if resolved_url and resolved_url != raw_url and "news.google.com" not in resolved_url and is_safe_public_url(resolved_url, allow_http=True):
+            with get_db() as conn:
+                conn.execute("UPDATE intelligence_items SET source_url = ? WHERE id = ?", (resolved_url, intel_id))
 
-            if resolved_url and "news.google.com" not in resolved_url and is_safe_public_url(resolved_url):
-                try:
-                    resp = await client.get(resolved_url, timeout=14.0)
-                    ct = resp.headers.get("content-type", "")
-                    if resp.status_code == 200 and ("html" in ct.lower() or "xml" in ct.lower() or not ct):
-                        html_text = _decode_html_bytes(resp.content, ct)
-                        _, paragraphs = extract_clean_article(html_text)
-                        fetch_status = "ok" if sum(len(p) for p in paragraphs) >= 120 else "partial"
-                    else:
-                        fetch_status = f"http_{resp.status_code}"
-                except Exception as exc:
-                    fetch_status = f"error_{type(exc).__name__}"
-            elif "news.google.com" in resolved_url:
-                fetch_status = "decode_pending"
-            else:
+        if resolved_url and "news.google.com" not in resolved_url and is_safe_public_url(resolved_url, allow_http=True):
+            try:
+                status_code, resp_headers, raw_body, final_url = await safe_fetch_get(
+                    resolved_url,
+                    timeout=14.0,
+                    headers=BROWSER_HEADERS,
+                    allow_http=True,
+                    max_redirects=5,
+                    max_bytes=5_000_000,
+                )
+                if final_url and is_safe_public_url(final_url, allow_http=True):
+                    resolved_url = final_url
+                ct = next((v for k, v in resp_headers.items() if k.lower() == "content-type"), "")
+                if status_code == 200 and ("html" in ct.lower() or "xml" in ct.lower() or not ct):
+                    html_text = _decode_html_bytes(raw_body, ct)
+                    _, paragraphs = extract_clean_article(html_text)
+                    fetch_status = "ok" if sum(len(p) for p in paragraphs) >= 120 else "partial"
+                else:
+                    fetch_status = f"http_{status_code}"
+            except UnsafeURLError:
                 fetch_status = "blocked_url"
+            except Exception as exc:
+                fetch_status = f"error_{type(exc).__name__}"
+        elif "news.google.com" in resolved_url:
+            fetch_status = "decode_pending"
+        else:
+            fetch_status = "blocked_url"
 
     word_count = sum(len(p) for p in paragraphs)
     with get_db() as conn:
@@ -571,11 +569,11 @@ async def repair_existing_google_news_urls(limit: int = 120) -> int:
 
     sem = asyncio.Semaphore(4)
     updates: List[Tuple[str, int]] = []
-    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True, headers=BROWSER_HEADERS) as client:
+    async with build_safe_async_client(timeout=12.0, headers=BROWSER_HEADERS, allow_http=True) as client:
         async def _one(rid: int, url: str) -> None:
             async with sem:
                 real = await decode_google_news_url(client, url)
-                if real and real != url and "news.google.com" not in real:
+                if real and real != url and "news.google.com" not in real and is_safe_public_url(real, allow_http=True):
                     updates.append((real, rid))
 
         await asyncio.gather(*(_one(r["id"], r["source_url"]) for r in rows))
