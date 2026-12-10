@@ -978,7 +978,7 @@
               <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button id="frontier-export-csv" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">导出 CSV</button>
                 <button id="frontier-export-bib" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">导出 BibTeX</button>
-                <button id="frontier-export-prisma" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">PRISMA 审计表</button>
+                <button id="frontier-export-prisma" class="px-2.5 py-1 rounded border border-stone-300 bg-white hover:border-[#1c1917] text-stone-700 transition">全库 PRISMA 审计表</button>
               </div>
             </div>
           </div>
@@ -1015,7 +1015,7 @@
           <div class="grid lg:grid-cols-12 gap-4">
             <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <div class="flex items-center justify-between gap-2">
-                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">可审计 PRISMA 筛库漏斗</h3>
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">全库 PRISMA 筛库漏斗</h3>
                 <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1–L5 期刊与标准 ↓</a>
               </div>
               <div id="frontier-prisma" class="mt-3 sm:mt-4 space-y-3"></div>
@@ -1212,6 +1212,12 @@
 
         <!-- View 2: Journals & Topic Momentum Frontier -->
         <div id="frontier-view-journals" class="frontier-view hidden space-y-4 sm:space-y-5">
+          <section aria-labelledby="frontier-compare-title" class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+            <h3 id="frontier-compare-title" class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">两种选刊范围下的议题变化</h3>
+            <p id="frontier-compare-period" class="text-xs text-stone-500 mt-1"></p>
+            <div class="overflow-x-auto mt-3"><table id="frontier-compare-table" class="w-full text-xs text-left" aria-labelledby="frontier-compare-title"></table></div>
+            <button type="button" id="frontier-compare-more" aria-expanded="false" aria-controls="frontier-compare-table" class="hidden mt-3 px-3 py-1.5 rounded border border-stone-300 text-xs text-stone-700">展开其余议题</button>
+          </section>
           <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1534,12 +1540,12 @@
               <div class="text-[11px] text-stone-400 mt-1">随顶部时间窗与排除项同步变化</div>
             </div>
             <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4">
-              <div class="text-[11px] text-stone-500">显式识别方法论文</div>
+              <div class="text-[11px] text-stone-500">已标注研究方法的论文</div>
               <div id="frontier-m-kpi-tagged" class="font-editorial text-xl sm:text-2xl font-bold text-[#2d6a6a] mt-1">--</div>
               <div id="frontier-m-kpi-coverage" class="text-[11px] text-stone-400 mt-1">方法覆盖率 --</div>
             </div>
             <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4">
-              <div class="text-[11px] text-stone-500">混合方法论文（2 类及以上）</div>
+              <div class="text-[11px] text-stone-500">命中多个方法标签的论文</div>
               <div id="frontier-m-kpi-mixed" class="font-editorial text-xl sm:text-2xl font-bold text-[#bf462b] mt-1">--</div>
               <div id="frontier-m-kpi-mixed-rate" class="text-[11px] text-stone-400 mt-1">占方法识别论文 --</div>
             </div>
@@ -1555,7 +1561,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">8 类研究方法分布（M01–M08）</h3>
-                  <p class="text-[11px] text-stone-400 mt-0.5">基于中英文及西葡语标题与摘要特征词多标签识别，点击任意条目查看论文</p>
+                  <p class="text-[11px] text-stone-400 mt-0.5">方法标签来自中、英、西、葡语题名和摘要的关键词匹配。《Book History》另有按刊名补标 M08 的规则。点击条目查看论文。</p>
                 </div>
                 <span id="frontier-m-coverage-note" class="text-[11px] text-stone-400 font-mono"></span>
               </div>

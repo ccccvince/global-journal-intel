@@ -36,6 +36,13 @@
     return `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
   };
 
+  function growthText(item) {
+    if (item.growth_rate != null) return signedPct(item.growth_rate);
+    if (item.growth_status === "new_in_window") return "基期零篇，近期出现";
+    if (item.growth_status === "no_activity") return "两期均零篇";
+    return "无可比基期";
+  }
+
   const PALETTE = {
     accent: "#bf462b",
     ink: "#1c1917",
@@ -604,8 +611,8 @@
       renderMosaicChart("frontier-topic-quadrant-chart", "scatter", "前沿议题动量四象限散点图");
       return;
     }
-    if (!activeTopics.length) {
-      emptyChart("frontier-topic-quadrant-chart");
+    if (!activeTopics.some((t) => t.growth_rate != null)) {
+      emptyChart("frontier-topic-quadrant-chart", "当前筛选下没有可计算增速的议题，试试更长的时间范围。");
       return;
     }
     await ensureEcharts();
@@ -912,12 +919,55 @@
     );
   }
 
+  function renderTopicComparison(comparison, expanded) {
+    const { filtered, strict, base_years: base, recent_years: recent } = comparison;
+    const formatYears = ([start, end]) => start === end ? String(start) : `${start}–${end}`;
+    const snapshotDate = state.meta?.snapshot?.created_at?.slice(0, 10);
+    const periodNote = base
+      ? `比较基期 ${formatYears(base)} 与近期 ${formatYears(recent)} 的年均发文量。`
+      : `近期为 ${formatYears(recent)}，当前年份范围内没有比较基期。`;
+    $("frontier-compare-period").textContent = `累计篇数取 ${formatYears(comparison.years)} 年。` + periodNote + (snapshotDate ? ` 数据快照 ${snapshotDate}。` : "")
+      + (state.vipLocked ? " 每种语料展示议题榜前三项。" : "");
+
+    const filteredByCode = new Map(filtered.items.map((row) => [row.topic_code, row]));
+    const strictByCode = new Map(strict.items.map((row) => [row.topic_code, row]));
+    const codes = [...new Set([...filteredByCode.keys(), ...strictByCode.keys()])].filter(
+      (code) => filteredByCode.get(code)?.works || strictByCode.get(code)?.works
+    );
+    const cell = (row) => {
+      if (!row) return '<td class="px-2 py-2 text-stone-500">该口径前三之外</td>';
+      const counts = base ? `基期 ${fmt(row.base_works)} · 近期 ${fmt(row.recent_works)}` : `近期 ${fmt(row.recent_works)}`;
+      return `<td class="px-2 py-2"><b>${fmt(row.works)} 篇</b> <span class="block sm:inline">${growthText(row)}</span>
+        <div class="mt-1 text-stone-500">${counts}</div></td>`;
+    };
+    const visible = expanded ? codes : codes.slice(0, 3);
+    const rows = visible.map((code) => {
+      const wide = filteredByCode.get(code);
+      const core = strictByCode.get(code);
+      return `<tr class="border-t border-stone-100"><th scope="row" class="px-2 py-2 font-medium">${esc((wide || core).topic_name)}</th>${cell(wide)}${cell(core)}</tr>`;
+    });
+    $("frontier-compare-table").innerHTML = `<thead class="bg-stone-50 text-stone-600"><tr>
+      <th scope="col" class="px-2 py-2">议题</th>
+      <th scope="col" class="px-2 py-2">五层筛选 · ${fmt(filtered.total_works)} 篇</th>
+      <th scope="col" class="px-2 py-2">严格核心刊 · ${fmt(strict.total_works)} 篇</th>
+      </tr></thead><tbody>${rows.join("") || '<tr><td colspan="3" class="p-3 text-stone-500">当前筛选下没有命中议题的论文。</td></tr>'}</tbody>`;
+    const more = $("frontier-compare-more");
+    more.classList.toggle("hidden", codes.length <= 3);
+    more.setAttribute("aria-expanded", String(expanded));
+    if (codes.length > 3) more.textContent = expanded ? "收起" : `展开其余 ${codes.length - 3} 个议题`;
+    more.onclick = () => renderTopicComparison(comparison, !expanded);
+  }
+
+  let journalRequest = 0;
   async function loadJournals() {
+    const request = ++journalRequest;
     const [jRes, tRes] = await Promise.all([
       api(`/api/frontier/journals?${params()}`),
-      api(`/api/frontier/topics?${params()}`),
+      api(`/api/frontier/topics?${params({ compare_scopes: true })}`),
     ]);
+    if (request !== journalRequest) return;
     state.vipLocked = !!(jRes.vip_locked || tRes.vip_locked);
+    renderTopicComparison(tRes.comparison, false);
     state.lastTopicsRes = tRes;
     syncVipBanner();
     const jItems = jRes.items || [];
@@ -954,7 +1004,7 @@
           <td class="px-3 py-2.5 font-mono">${pct(j.inclusion_rate)}</td>
           <td class="px-3 py-2.5 font-mono">${pct(j.oa_share)}</td>
           <td class="px-3 py-2.5 font-mono">${Number(j.mean_citations || 0).toFixed(1)}</td>
-          <td class="px-3 py-2.5 font-mono ${j.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${signedPct(j.growth_rate)}</td>
+          <td class="px-3 py-2.5 font-mono ${j.growth_rate != null && j.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${growthText(j)}</td>
         </tr>`
       ),
       jRes.total_count ?? jItems.length
@@ -967,6 +1017,7 @@
       renderJournalCitationMatrix(jRes.citation_matrix),
     ]);
 
+    if (request !== journalRequest) return;
     $("frontier-topics-table").innerHTML = tableShell(
       ["代码", "出版学二级主题", "象限", "文献量", "占比", "篇均被引", "近 2 年量", "年均增速"],
       tItems.map(
@@ -984,7 +1035,7 @@
           <td class="px-3 py-2 font-mono">${pct(t.share)}</td>
           <td class="px-3 py-2 font-mono">${Number(t.mean_citations || 0).toFixed(1)}</td>
           <td class="px-3 py-2 font-mono">${fmt(t.recent_works)}</td>
-          <td class="px-3 py-2 font-mono ${t.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${signedPct(t.growth_rate)}</td>
+          <td class="px-3 py-2 font-mono ${t.growth_rate != null && t.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${growthText(t)}</td>
         </tr>`
       ),
       tRes.total_count ?? tItems.length
@@ -1481,7 +1532,7 @@
     if (!state.vipLocked) await ensureEcharts();
 
     $("frontier-flow-meta").textContent =
-      `流入学科 ${fmt((data.inflow_fields || []).length)} 类 · 外溢采样源文献 ${fmt(data.outflow_sampled_works)} 篇`;
+      `当前切片流入学科 ${fmt((data.inflow_fields || []).length)} 类 · 全库高被引外溢样本 ${fmt(data.outflow_sampled_works)} 篇`;
 
     const sankey = data.sankey || { nodes: [], links: [] };
     if (state.vipLocked) {
@@ -1640,7 +1691,7 @@
           <td class="px-3 py-2.5 font-mono">${th.first_year || "—"}</td>
           <td class="px-3 py-2.5 font-mono">${th.latest_year || "—"}</td>
           <td class="px-3 py-2.5 font-mono">${fmt(th.citations)}</td>
-          <td class="px-3 py-2.5 font-mono ${th.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${signedPct(th.growth_rate)}</td>
+          <td class="px-3 py-2.5 font-mono ${th.growth_rate != null && th.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${growthText(th)}</td>
         </tr>`
       ),
       data.theories_total ?? (data.theories || []).length
@@ -1738,7 +1789,7 @@
       ["纯南方团队", b.south_only || 0, "text-emerald-700"],
       ["南北合著（南一作）", b.collab_south_lead || 0, "text-[#2d6a6a]"],
       ["南北合著（北一作）", b.collab_north_lead || 0, "text-[#b87a24]"],
-      ["纯北方代写", b.north_only || 0, "text-[#bf462b]"],
+      ["仅识别到北方作者机构", b.north_only || 0, "text-[#bf462b]"],
     ];
     $("frontier-ns-parachute-kpis").innerHTML = prCards
       .map(
@@ -1765,7 +1816,7 @@
           { name: "纯南方团队", type: "bar", stack: "p", data: pr.annual.map((r) => r.south_only), itemStyle: { color: PALETTE.teal } },
           { name: "合著（南一作）", type: "bar", stack: "p", data: pr.annual.map((r) => r.collab_south_lead), itemStyle: { color: "#6aa89b" } },
           { name: "合著（北一作）", type: "bar", stack: "p", data: pr.annual.map((r) => r.collab_north_lead), itemStyle: { color: PALETTE.ochre } },
-          { name: "纯北方代写", type: "bar", stack: "p", data: pr.annual.map((r) => r.north_only), itemStyle: { color: PALETTE.accent } },
+          { name: "仅识别到北方作者机构", type: "bar", stack: "p", data: pr.annual.map((r) => r.north_only), itemStyle: { color: PALETTE.accent } },
         ],
       });
     }
@@ -1979,7 +2030,7 @@
 
     const covEl = $("frontier-m-coverage-note");
     if (covEl) {
-      covEl.textContent = t.works ? `显式命中 ${fmt(t.tagged_works)}/${fmt(t.works)} (${pct(t.coverage_rate)})` : "";
+      covEl.textContent = t.works ? `方法已标注 ${fmt(t.tagged_works)}/${fmt(t.works)} (${pct(t.coverage_rate)})` : "";
     }
 
     // 8 Methods Distribution bars (Top 3 preview in non-Plus)
@@ -2044,7 +2095,7 @@
           <td class="px-2.5 py-2 font-mono">${pct(m.tagged_share)}</td>
           <td class="px-2.5 py-2 font-mono">${Number(m.mean_citations || 0).toFixed(1)}</td>
           <td class="px-2.5 py-2 font-mono">${pct(m.oa_share)}</td>
-          <td class="px-2.5 py-2 font-mono ${m.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${signedPct(m.growth_rate)}</td>
+          <td class="px-2.5 py-2 font-mono ${m.growth_rate != null && m.growth_rate >= 0 ? "text-emerald-700" : "text-stone-500"}">${growthText(m)}</td>
         </tr>`
       ),
       data.items_total ?? items.length
