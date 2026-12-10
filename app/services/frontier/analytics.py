@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .config import (
     ANALYTICAL_GROUPS,
+    BOUNDARY_RULES_VERSION,
     DOCUMENT_TYPES,
     GEOGRAPHY_SCHEMES,
     PUBLISHER_GROUP_LABELS,
@@ -179,8 +180,9 @@ def get_meta() -> Dict[str, Any]:
             """
         ).fetchone()
         snapshot = conn.execute("SELECT * FROM frontier_snapshots ORDER BY id DESC LIMIT 1").fetchone()
-        journals = conn.execute("SELECT * FROM frontier_journals ORDER BY layer, name").fetchall()
+        journals = conn.execute("SELECT * FROM frontier_journals WHERE enabled = 1 ORDER BY layer, name").fetchall()
     return {
+        "boundary_rules_version": BOUNDARY_RULES_VERSION,
         "counts": dict(counts),
         "snapshot": dict(snapshot) if snapshot else None,
         "journals": [dict(j) for j in journals],

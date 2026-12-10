@@ -292,7 +292,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261210_02";
+      script.src = "/static/frontier.js?v=20261210_03";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();

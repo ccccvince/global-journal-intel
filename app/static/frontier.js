@@ -230,6 +230,38 @@
     $("frontier-snapshot-label").textContent = s
       ? `快照 #${s.id} · 入库 ${fmt(c.total_works)} 篇（核心 ${fmt(c.core_candidates)} / 外部文献 ${fmt(c.external_works_enriched)}）· ${s.created_at}`
       : "尚未同步文献（请登录 /admin → 出版学前沿 启动同步）";
+    renderL1L2Standards();
+  }
+
+  function renderL1L2Standards() {
+    const journals = (state.meta?.journals || []).filter((j) => Number(j.enabled ?? 1) === 1);
+    const l1 = journals.filter((j) => j.layer === "core_seed");
+    const l2 = journals.filter((j) => j.layer !== "core_seed");
+
+    const rulesBadge = $("frontier-rules-badge");
+    if (rulesBadge && state.meta?.boundary_rules_version) {
+      rulesBadge.textContent = `边界规则 v${state.meta.boundary_rules_version} · 共 ${journals.length} 种来源刊`;
+    }
+    if ($("frontier-l1-count")) $("frontier-l1-count").textContent = `${l1.length} 种`;
+    if ($("frontier-l2-count")) $("frontier-l2-count").textContent = `${l2.length} 种`;
+
+    const cardHtml = (j, accentCls) => `
+      <button type="button" class="w-full text-left rounded bg-white border border-stone-200 hover:border-[#bf462b] px-3 py-2 transition group" data-drill-source="${esc(j.openalex_source_id)}" data-drill-title="期刊：${esc(j.name)}">
+        <div class="flex items-baseline justify-between gap-2">
+          <span class="font-semibold text-[#1c1917] group-hover:text-[#bf462b] leading-snug">${esc(j.name)}</span>
+          <span class="text-[10px] font-mono ${accentCls} shrink-0">${esc(j.issn || "")}</span>
+        </div>
+        <div class="text-[11px] text-stone-500 mt-0.5 leading-snug">${esc(j.name_zh || "")}${j.note ? ` · ${esc(j.note)}` : ""}</div>
+      </button>`;
+
+    const l1Box = $("frontier-l1-journal-list");
+    if (l1Box) {
+      l1Box.innerHTML = l1.map((j) => cardHtml(j, "text-[#bf462b]")).join("") || `<div class="text-stone-400">暂无启用的 L1 核心刊</div>`;
+    }
+    const l2Box = $("frontier-l2-journal-list");
+    if (l2Box) {
+      l2Box.innerHTML = l2.map((j) => cardHtml(j, "text-stone-400")).join("") || `<div class="text-stone-400">暂无启用的 L2 交叉刊</div>`;
+    }
   }
 
   // ==================== View 1: Overview & PRISMA ====================

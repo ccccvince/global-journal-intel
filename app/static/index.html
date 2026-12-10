@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_02" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_03" />
   <style>
     :root {
       --ink: #1c1917;
@@ -980,7 +980,7 @@
             <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">可审计 PRISMA 筛库漏斗</h3>
-                <span class="text-[11px] text-stone-400 shrink-0">L1/L2 实时守恒</span>
+                <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1/L2 期刊与评选标准 ↓</a>
               </div>
               <div id="frontier-prisma" class="mt-3 sm:mt-4 space-y-3"></div>
               <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
@@ -990,6 +990,96 @@
               <div id="frontier-annual-chart" class="h-64 sm:h-72 mt-3 w-full"></div>
             </div>
           </div>
+          <!-- Methodological Transparency: L1 Journal Catalog, L2 Selection Criteria & Concept Boundary -->
+          <div id="frontier-l1-l2-standards" class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#e5e2dc] pb-3">
+              <div>
+                <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CORPUS METHODOLOGY · L1 / L2 BOUNDARY</div>
+                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">语料界定：L1 核心刊名录、L2 交叉刊遴选标准与概念辨析</h3>
+                <p class="text-xs text-stone-500 mt-1">本工作区坚持“先界定学科、再做计量”：以 6 种国际出版学母体刊为 L1 核心锚点，对 10 种学术交流/计量/编辑交叉刊（L2）实施逐篇可审计过滤，所有访客均可透明核查。</p>
+              </div>
+              <span id="frontier-rules-badge" class="px-2 py-0.5 rounded bg-stone-100 text-stone-600 text-[11px] font-mono shrink-0">规则 v0.4.0</span>
+            </div>
+
+            <!-- Concept Boundary: 学术出版 vs 学术交流 -->
+            <div class="grid md:grid-cols-2 gap-3 text-xs">
+              <div class="rounded bg-[#faf9f6] border border-[#e5e2dc] p-3.5">
+                <div class="flex items-center gap-2">
+                  <span class="px-1.5 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[10px] font-semibold">核心对象</span>
+                  <h4 class="font-editorial text-sm font-bold text-[#1c1917]">什么是「学术出版」（Scholarly Publishing）？</h4>
+                </div>
+                <p class="text-stone-600 mt-2 leading-relaxed">聚焦<strong>经过正式编辑加工、同行评审、制作复制、版权运营与持续发行传播的学术出版物</strong>（学术期刊、专著、大学出版社图书与数字出版平台）及其产业治理实践——包括选题策划、编委与审稿机制、撤稿与出版伦理、OA/APC 商业模式、转换协议与出版商经营。它是本库 <strong>L1 核心刊</strong>与 <strong>9 大出版学领域</strong>的直接研究对象。</p>
+              </div>
+              <div class="rounded bg-[#f4f7fb] border border-slate-200 p-3.5">
+                <div class="flex items-center gap-2">
+                  <span class="px-1.5 py-0.5 rounded bg-white border border-slate-300 text-[#1b2a4a] text-[10px] font-semibold">上位生态</span>
+                  <h4 class="font-editorial text-sm font-bold text-[#1c1917]">什么是「学术交流 / 学术传播」（Scholarly Communication）？</h4>
+                </div>
+                <p class="text-stone-600 mt-2 leading-relaxed">是学界与图书情报领域更宽泛的上位概念，覆盖<strong>学术知识从生产、评审、发表、传播、获取到评价与保存的全生命周期</strong>。除「学术出版」外，还包含预印本、机构知识库、开放数据、图书馆馆藏与订阅谈判、文献计量评价等环节。简言之：<strong>学术出版是学术交流的核心内容生产与把关引擎</strong>；设置 <strong>L2 交叉刊严筛</strong>正是为了从「学术交流」大盘里精准提取落脚于出版实践的文献。</p>
+              </div>
+            </div>
+
+            <!-- L1 vs L2 Two-Column Breakdown -->
+            <div class="grid lg:grid-cols-12 gap-4">
+              <!-- L1 Core Seed Journals -->
+              <div class="lg:col-span-5 rounded border border-[#e6c8ba] bg-[#fdfaf8] p-3.5 sm:p-4 flex flex-col">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <span class="px-1.5 py-0.5 rounded bg-[#bf462b] text-white text-[10px] font-semibold tracking-wide">L1 核心刊</span>
+                    <h4 class="font-editorial text-sm font-bold text-[#1c1917] inline ml-1.5">出版学母体核心期刊</h4>
+                  </div>
+                  <span id="frontier-l1-count" class="text-[11px] font-mono text-[#bf462b] font-semibold">6 种</span>
+                </div>
+                <p class="text-[11px] text-stone-600 mt-2 leading-relaxed">
+                  <strong>入选标准：</strong>以出版物、出版社、编辑实务、图书与期刊运营或出版史为主责主业的国际专业期刊。仅自动剔除无实质内容的编务占位条（如 <code class="px-1 bg-white rounded border border-stone-200">Title Pending</code>、<code class="px-1 bg-white rounded border border-stone-200">Front Matter</code>、<code class="px-1 bg-white rounded border border-stone-200">Erratum</code>）及极少数纯图书馆馆藏编目文；前台支持一键「排除书籍史」切换纯当代出版前沿。
+                </p>
+                <div id="frontier-l1-journal-list" class="mt-3 space-y-2 text-xs flex-1"></div>
+              </div>
+
+              <!-- L2 Adjacent Filtered Journals & Selection Criteria -->
+              <div class="lg:col-span-7 rounded border border-[#e5e2dc] bg-[#faf9f6] p-3.5 sm:p-4 flex flex-col">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <span class="px-1.5 py-0.5 rounded bg-[#1b2a4a] text-white text-[10px] font-semibold tracking-wide">L2 交叉刊</span>
+                    <h4 class="font-editorial text-sm font-bold text-[#1c1917] inline ml-1.5">邻近交叉期刊与逐篇评选标准（A × B − C）</h4>
+                  </div>
+                  <span id="frontier-l2-count" class="text-[11px] font-mono text-[#1b2a4a] font-semibold">10 种</span>
+                </div>
+
+                <!-- A x B - C Formula Cards -->
+                <div class="mt-2.5 grid sm:grid-cols-3 gap-2 text-[11px]">
+                  <div class="rounded bg-white border border-stone-200 p-2.5">
+                    <div class="font-semibold text-[#bf462b]">① 正向命中 A（出版主体）</div>
+                    <p class="text-stone-600 mt-1 leading-relaxed">标题或摘要须明确指向出版商、出版社、大学出版社、学术期刊运营、编委/编辑部、专著/电子书/预印本平台等出版实体。</p>
+                  </div>
+                  <div class="rounded bg-white border border-stone-200 p-2.5">
+                    <div class="font-semibold text-[#1b2a4a]">② 正向命中 B（出版实践）</div>
+                    <p class="text-stone-600 mt-1 leading-relaxed">须落脚在具体出版流程与治理（同行评审、编辑排版、OA/APC、转换协议、撤稿伦理、版权贸易、市场发行等）；缺失摘要的 L2 论文启用强出版实践标题直通规则防误杀。</p>
+                  </div>
+                  <div class="rounded bg-white border border-stone-200 p-2.5">
+                    <div class="font-semibold text-[#9c351e]">③ 负向剔除 C（4 条边界门）</div>
+                    <ul class="text-stone-600 mt-1 space-y-0.5 leading-snug">
+                      <li>· ≠ 纯图书馆学（编目/馆藏/信息素养）</li>
+                      <li>· ≠ 基金评审 / 高校排名 / 他学科计量</li>
+                      <li>· ≠ 纯临床试验与生物实验方法学</li>
+                      <li>· ≠ 非出版新闻采写与通用算法</li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div class="text-[11px] text-stone-500 mt-3 mb-2">当前纳入严筛池的 L2 邻近交叉刊名录（后台支持逐篇人工裁定覆写，人工结果永久优先于规则）：</div>
+                <div id="frontier-l2-journal-list" class="grid sm:grid-cols-2 gap-2 text-xs"></div>
+              </div>
+            </div>
+
+            <!-- 3 Scope Modes Comparison -->
+            <div class="grid sm:grid-cols-3 gap-2 pt-1 text-[11px] text-stone-600">
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#bf462b]">L1 + L2 过滤（推荐）：</strong>6 种 L1 核心刊 + 10 种 L2 经 A×B−C 过滤后的高纯度核心语料。</div>
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#1c1917]">严格 L1 核心刊：</strong>仅统计 6 种国际出版学母体核心期刊，用于高纯度稳健性对照。</div>
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><strong class="text-[#1b2a4a]">全量 L1 + L2 参照：</strong>包含 16 种期刊全量文献，用于审计对比筛库前后的体量变化。</div>
+            </div>
+          </div>
+
           <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1753,6 +1843,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261210_02"></script>
+  <script src="/static/app.js?v=20261210_03"></script>
 </body>
 </html>
