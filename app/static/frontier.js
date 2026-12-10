@@ -14,6 +14,13 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  const isMobile = () => window.innerWidth < 640;
+  const compactAxis = (v) => {
+    const n = Number(v || 0);
+    if (Math.abs(n) >= 10000) return `${(n / 1000).toFixed(0)}k`;
+    if (Math.abs(n) >= 1000) return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}k`;
+    return String(n);
+  };
   const fmt = (n) => Number(n || 0).toLocaleString("zh-CN");
   const pct = (n) => `${(Number(n || 0) * 100).toFixed(1)}%`;
   const signedPct = (n) => {
@@ -72,8 +79,12 @@
       try { state.charts[domId].dispose(); } catch (_) {}
       delete state.charts[domId];
     }
+    const finalOpt = option && typeof option === "object" ? { ...option } : option;
+    if (finalOpt && finalOpt.tooltip && typeof finalOpt.tooltip === "object") {
+      finalOpt.tooltip = { confine: true, ...finalOpt.tooltip };
+    }
     const inst = window.echarts.init(el);
-    inst.setOption(option);
+    inst.setOption(finalOpt);
     if (typeof onClick === "function") {
       inst.on("click", onClick);
     }
@@ -121,10 +132,10 @@
     ];
     $("frontier-kpis").innerHTML = cards
       .map(
-        ([label, val, note]) => `
-        <div class="bg-white border border-[#e5e2dc] rounded p-4">
+        ([label, val, note], idx) => `
+        <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4 ${idx === 0 ? "col-span-2 lg:col-span-1" : ""}">
           <div class="text-[11px] text-stone-500">${esc(label)}</div>
-          <div class="font-editorial text-2xl font-bold text-[#1c1917] mt-1">${esc(val)}</div>
+          <div class="font-editorial text-xl sm:text-2xl font-bold text-[#1c1917] mt-1">${esc(val)}</div>
           <div class="text-[11px] text-stone-400 mt-1">${esc(note)}</div>
         </div>`
       )
@@ -224,17 +235,18 @@
       return;
     }
     await ensureEcharts();
+    const mob = isMobile();
     mountChart("frontier-annual-chart", {
       tooltip: { trigger: "axis" },
-      legend: { top: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 48, right: 56, top: 32, bottom: 28 },
-      xAxis: { type: "category", data: annual.map((r) => r.year), axisLabel: { fontSize: 11 } },
+      legend: { top: 0, textStyle: { fontSize: mob ? 10 : 11 } },
+      grid: { left: mob ? 38 : 48, right: mob ? 40 : 56, top: 34, bottom: 26 },
+      xAxis: { type: "category", data: annual.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
       yAxis: [
-        { type: "value", name: "发文量", nameTextStyle: { fontSize: 11 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
-        { type: "value", name: "总被引", nameTextStyle: { fontSize: 11 }, splitLine: { show: false } },
+        { type: "value", name: mob ? "篇" : "发文量", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+        { type: "value", name: mob ? "被引" : "总被引", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { show: false } },
       ],
       series: [
-        { name: "发文量", type: "bar", data: annual.map((r) => r.works), itemStyle: { color: PALETTE.accent, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 28 },
+        { name: "发文量", type: "bar", data: annual.map((r) => r.works), itemStyle: { color: PALETTE.accent, borderRadius: [3, 3, 0, 0] }, barMaxWidth: mob ? 18 : 28 },
         { name: "全局被引", type: "line", yAxisIndex: 1, smooth: 0.25, data: annual.map((r) => r.citations), itemStyle: { color: PALETTE.navy }, lineStyle: { width: 2 } },
       ],
     });
@@ -276,16 +288,26 @@
       emptyChart("frontier-topic-quadrant-chart");
     } else {
       await ensureEcharts();
+      const mob = isMobile();
+      const topLabeled = new Set(
+        [...activeTopics]
+          .sort((a, b) => (b.works || 0) - (a.works || 0))
+          .slice(0, mob ? 7 : 18)
+          .map((t) => t.topic_code)
+      );
       const seriesGroups = ["新兴前沿", "主流热点", "成熟基石", "缓行/小众"].map((q) => ({
         name: q,
         type: "scatter",
-        symbolSize: (val) => Math.max(12, Math.min(40, Math.sqrt(val[2] || 1) * 3.2)),
+        symbolSize: (val) =>
+          mob
+            ? Math.max(9, Math.min(26, Math.sqrt(val[2] || 1) * 2.2))
+            : Math.max(12, Math.min(40, Math.sqrt(val[2] || 1) * 3.2)),
         itemStyle: { color: quadColors[q], opacity: 0.85 },
         label: {
           show: true,
           position: "top",
-          formatter: (p) => (p.data.works >= 3 || activeTopics.length <= 14 ? p.data.shortName : ""),
-          fontSize: 10,
+          formatter: (p) => (topLabeled.has(p.data.topicCode) ? p.data.shortName : ""),
+          fontSize: mob ? 9 : 10,
           color: "#44403c",
         },
         data: activeTopics
@@ -294,7 +316,7 @@
             value: [Number((t.share * 100).toFixed(2)), Number((Math.max(-1, Math.min(3, t.growth_rate)) * 100).toFixed(1)), t.works],
             topicCode: t.topic_code,
             topicName: t.topic_name,
-            shortName: t.topic_name.slice(0, 8),
+            shortName: t.topic_name.slice(0, mob ? 5 : 8),
             works: t.works,
             rawGrowth: t.growth_rate,
           })),
@@ -308,10 +330,10 @@
               return `<b>${esc(d.topicName)}</b> (${esc(d.topicCode)})<br/>文献量：${fmt(d.works)} 篇<br/>占比：${d.value[0]}%<br/>年均增速：${signedPct(d.rawGrowth)}`;
             },
           },
-          legend: { top: 0, textStyle: { fontSize: 11 } },
-          grid: { left: 52, right: 24, top: 36, bottom: 36 },
-          xAxis: { type: "value", name: "文献占比 (%)", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: "#f1efe9" } } },
-          yAxis: { type: "value", name: "年均增速 (%)", splitLine: { lineStyle: { color: "#f1efe9" } } },
+          legend: { top: 0, type: "scroll", textStyle: { fontSize: mob ? 10 : 11 } },
+          grid: { left: mob ? 42 : 52, right: mob ? 14 : 24, top: 38, bottom: 36 },
+          xAxis: { type: "value", name: "占比 (%)", nameLocation: "middle", nameGap: 22, axisLabel: { fontSize: mob ? 10 : 11 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+          yAxis: { type: "value", name: mob ? "增速%" : "年均增速 (%)", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
           series: seriesGroups,
         },
         (p) => {
@@ -512,6 +534,7 @@
       emptyChart("frontier-cited-scatter");
     } else {
       await ensureEcharts();
+      const mob = isMobile();
       mountChart(
         "frontier-cited-scatter",
         {
@@ -521,13 +544,13 @@
               return `<b>${esc(d.title)}</b><br/>${esc(d.journal)} (${d.year || ""})<br/>GCS 全局被引：${fmt(d.gcs)}<br/>LCS 本地被引：${fmt(d.lcs)}`;
             },
           },
-          grid: { left: 56, right: 24, top: 20, bottom: 38 },
-          xAxis: { type: "value", name: "GCS 全局被引", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: "#f1efe9" } } },
-          yAxis: { type: "value", name: "LCS 本地被引", splitLine: { lineStyle: { color: "#f1efe9" } } },
+          grid: { left: mob ? 42 : 56, right: mob ? 14 : 24, top: 20, bottom: 36 },
+          xAxis: { type: "value", name: "GCS 全局被引", nameLocation: "middle", nameGap: 22, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+          yAxis: { type: "value", name: mob ? "LCS" : "LCS 本地被引", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
           series: [
             {
               type: "scatter",
-              symbolSize: 10,
+              symbolSize: mob ? 8 : 10,
               itemStyle: { color: PALETTE.accent, opacity: 0.78 },
               data: scatter.map((s) => ({
                 value: [s.gcs, s.lcs],
@@ -572,12 +595,13 @@
       return;
     }
     const years = item.l1_series.map((p) => p.year);
+    const mob = isMobile();
     mountChart("frontier-diffusion-chart", {
       tooltip: { trigger: "axis" },
-      legend: { top: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 46, right: 20, top: 30, bottom: 26 },
-      xAxis: { type: "category", data: years, axisLabel: { fontSize: 11 } },
-      yAxis: { type: "value", name: "占比 (%)", axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+      legend: { top: 0, type: "scroll", textStyle: { fontSize: mob ? 10 : 11 } },
+      grid: { left: mob ? 38 : 46, right: mob ? 12 : 20, top: 32, bottom: 26 },
+      xAxis: { type: "category", data: years, axisLabel: { fontSize: mob ? 10 : 11 } },
+      yAxis: { type: "value", name: "占比%", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
       series: [
         { name: "L2 邻近交叉刊", type: "line", smooth: 0.25, data: item.l2_series.map((p) => Number((p.share * 100).toFixed(2))), itemStyle: { color: PALETTE.navy } },
         { name: "L1 出版核心刊", type: "line", smooth: 0.25, data: item.l1_series.map((p) => Number((p.share * 100).toFixed(2))), itemStyle: { color: PALETTE.accent }, lineStyle: { width: 2.5 } },
@@ -611,13 +635,17 @@
         series: [
           {
             type: "sankey",
+            left: 8,
+            right: 112,
+            top: 12,
+            bottom: 12,
             layoutIterations: 32,
             emphasis: { focus: "adjacency" },
             nodeAlign: "justify",
             data: sankey.nodes,
             links: sankey.links,
             lineStyle: { color: "gradient", curveness: 0.45, opacity: 0.45 },
-            label: { fontSize: 11, color: "#1c1917" },
+            label: { fontSize: 10, color: "#1c1917" },
           },
         ],
       });
@@ -628,12 +656,13 @@
       emptyChart("frontier-inflow-trend-chart", "等待外部参考文献学科补全后呈现年度输入趋势。");
     } else {
       const colors = [PALETTE.accent, PALETTE.navy, PALETTE.teal, PALETTE.ochre, "#7c3aed", "#64748b"];
+      const mob = isMobile();
       mountChart("frontier-inflow-trend-chart", {
         tooltip: { trigger: "axis" },
         legend: { top: 0, textStyle: { fontSize: 10 }, type: "scroll" },
-        grid: { left: 44, right: 16, top: 34, bottom: 24 },
-        xAxis: { type: "category", data: ann.rows.map((r) => r.year) },
-        yAxis: { type: "value", splitLine: { lineStyle: { color: "#f1efe9" } } },
+        grid: { left: mob ? 38 : 44, right: 14, top: 34, bottom: 24 },
+        xAxis: { type: "category", data: ann.rows.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: { type: "value", axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
         series: ann.fields.map((f, idx) => ({
           name: f,
           type: "line",
@@ -706,6 +735,7 @@
       .join("");
 
     // Topic Divergence Mirror Bar
+    const mob = isMobile();
     const divRows = (data.topic_divergence || []).slice(0, 14).reverse();
     if (!divRows.length) {
       emptyChart("frontier-ns-divergence-chart");
@@ -719,9 +749,9 @@
               return `<b>${esc(d.topicName)}</b><br/>南方占比：${pct(d.southShare)} (${fmt(d.southWorks)} 篇)<br/>北方占比：${pct(d.northShare)} (${fmt(d.northWorks)} 篇)<br/>差值（南−北）：<b>${signedPct(d.diff)}</b>`;
             },
           },
-          grid: { left: 126, right: 24, top: 14, bottom: 26 },
+          grid: { left: mob ? 86 : 126, right: mob ? 14 : 24, top: 14, bottom: 26 },
           xAxis: { type: "value", axisLabel: { formatter: "{value}%", fontSize: 10 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
-          yAxis: { type: "category", data: divRows.map((r) => r.topic_name.slice(0, 9)), axisLabel: { fontSize: 11 } },
+          yAxis: { type: "category", data: divRows.map((r) => r.topic_name.slice(0, mob ? 6 : 9)), axisLabel: { fontSize: mob ? 10 : 11 } },
           series: [
             {
               type: "bar",
@@ -772,10 +802,10 @@
     } else {
       mountChart("frontier-ns-parachute-chart", {
         tooltip: { trigger: "axis" },
-        legend: { top: 0, textStyle: { fontSize: 10 } },
-        grid: { left: 38, right: 14, top: 30, bottom: 24 },
-        xAxis: { type: "category", data: pr.annual.map((r) => r.year) },
-        yAxis: { type: "value", splitLine: { lineStyle: { color: "#f1efe9" } } },
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+        grid: { left: mob ? 32 : 38, right: 12, top: 32, bottom: 24 },
+        xAxis: { type: "category", data: pr.annual.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: { type: "value", axisLabel: { fontSize: mob ? 10 : 11 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
         series: [
           { name: "纯南方团队", type: "bar", stack: "p", data: pr.annual.map((r) => r.south_only), itemStyle: { color: PALETTE.teal } },
           { name: "合著（南一作）", type: "bar", stack: "p", data: pr.annual.map((r) => r.collab_south_lead), itemStyle: { color: "#6aa89b" } },
@@ -801,9 +831,9 @@
       mountChart("frontier-ns-oa-chart", {
         tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
         legend: { top: 0, textStyle: { fontSize: 10 }, type: "scroll" },
-        grid: { left: 96, right: 16, top: 34, bottom: 24 },
-        xAxis: { type: "value", max: 100, axisLabel: { formatter: "{value}%" } },
-        yAxis: { type: "category", data: oaRows.map((r) => r.label) },
+        grid: { left: mob ? 72 : 96, right: 14, top: 34, bottom: 24 },
+        xAxis: { type: "value", max: 100, axisLabel: { formatter: "{value}%", fontSize: mob ? 10 : 11 } },
+        yAxis: { type: "category", data: oaRows.map((r) => (mob ? r.label.slice(0, 6) : r.label)), axisLabel: { fontSize: mob ? 10 : 11 } },
         series: oaBuckets.map(([k, lbl, color]) => ({
           name: lbl,
           type: "bar",
@@ -875,6 +905,9 @@
       btn.classList.toggle("border-stone-300", !active);
       btn.classList.toggle("bg-white", !active);
       btn.classList.toggle("text-stone-700", !active);
+      if (active && isMobile()) {
+        try { btn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); } catch (_) {}
+      }
     });
     if (view === "overview") loadOverview();
     if (view === "journals") loadJournals();
@@ -895,13 +928,13 @@
 
     const drawer = document.createElement("aside");
     drawer.id = "frontier-drawer";
-    drawer.className = "hidden fixed top-0 right-0 h-full w-full sm:w-[540px] bg-white border-l border-[#e5e2dc] z-50 shadow-2xl overflow-y-auto";
+    drawer.className = "hidden fixed top-0 right-0 h-full w-full sm:w-[540px] bg-white border-l border-[#e5e2dc] z-50 shadow-2xl overflow-y-auto overflow-x-hidden";
     drawer.innerHTML = `
-      <div class="sticky top-0 bg-white/95 backdrop-blur border-b border-[#e5e2dc] px-5 py-4 flex items-center justify-between z-10">
-        <div class="font-editorial text-base font-bold text-[#1c1917]" id="frontier-drawer-heading">证据论文</div>
-        <button id="frontier-drawer-close" class="px-2.5 py-1 rounded border border-stone-300 text-xs text-stone-600 hover:border-[#bf462b]">关闭</button>
+      <div class="sticky top-0 bg-white/95 backdrop-blur border-b border-[#e5e2dc] px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 z-10">
+        <div class="font-editorial text-sm sm:text-base font-bold text-[#1c1917] truncate" id="frontier-drawer-heading">证据论文</div>
+        <button id="frontier-drawer-close" class="px-3 py-1.5 rounded border border-stone-300 text-xs text-stone-600 hover:border-[#bf462b] shrink-0">关闭</button>
       </div>
-      <div id="frontier-drawer-body" class="p-5"></div>`;
+      <div id="frontier-drawer-body" class="p-4 sm:p-5 pb-24 sm:pb-8 break-words"></div>`;
     document.body.appendChild(drawer);
 
     const close = () => {
@@ -910,6 +943,9 @@
     };
     $("frontier-drawer-close").addEventListener("click", close);
     backdrop.addEventListener("click", close);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !drawer.classList.contains("hidden")) close();
+    });
   }
 
   function openDrawerContainer(heading) {
@@ -1151,17 +1187,33 @@
     setSnapshot();
     if (!state.mounted) {
       bindDelegatedClicks();
-      $("frontier-apply")?.addEventListener("click", () => switchView(state.view));
+      const mobFilterBtn = $("frontier-mobile-filter-toggle");
+      const mobFilterDrawer = $("frontier-filter-drawer");
+      const setMobileFiltersOpen = (open) => {
+        if (!mobFilterDrawer || !mobFilterBtn) return;
+        mobFilterDrawer.classList.toggle("hidden", !open);
+        mobFilterBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        mobFilterBtn.textContent = open ? "收起筛选 ▴" : "筛选与导出 ▾";
+      };
+      mobFilterBtn?.addEventListener("click", () => {
+        const isOpen = !mobFilterDrawer?.classList.contains("hidden");
+        setMobileFiltersOpen(!isOpen);
+      });
+      $("frontier-apply")?.addEventListener("click", () => {
+        if (isMobile()) setMobileFiltersOpen(false);
+        switchView(state.view);
+      });
       $("frontier-exclude-pub")?.addEventListener("change", () => switchView(state.view));
       $("frontier-exclude-bh")?.addEventListener("change", () => switchView(state.view));
       $("frontier-domain")?.addEventListener("change", () => switchView(state.view));
       document.querySelectorAll(".frontier-year-preset").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const [fy, ty] = (btn.dataset.yearPreset || "2016-2026").split("-");
+          const preset = btn.dataset.yearPreset || "2016-2026";
+          const [fy, ty] = preset.split("-");
           if ($("frontier-from")) $("frontier-from").value = fy;
           if ($("frontier-to")) $("frontier-to").value = ty;
           document.querySelectorAll(".frontier-year-preset").forEach((b) => {
-            const on = b === btn;
+            const on = b.dataset.yearPreset === preset;
             b.classList.toggle("border-[#bf462b]", on);
             b.classList.toggle("bg-[#faf0ec]", on);
             b.classList.toggle("text-[#bf462b]", on);
@@ -1203,7 +1255,14 @@
           if (state.nsData) renderNorthSouth(state.nsData, $("frontier-ns-scheme")?.value || "china_separate");
         });
       });
+      let lastWasMobile = isMobile();
       window.addEventListener("resize", () => {
+        const nowMobile = isMobile();
+        if (nowMobile !== lastWasMobile) {
+          lastWasMobile = nowMobile;
+          switchView(state.view);
+          return;
+        }
         Object.values(state.charts).forEach((ch) => {
           try { ch.resize(); } catch (_) {}
         });

@@ -288,7 +288,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261209_08";
+      script.src = "/static/frontier.js?v=20261210_01";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -3747,15 +3747,20 @@ function applyAuthData(res) {
   state.currentUser = res.user;
   state.isAdmin = !!res.is_admin;
   state.canAccessFrontier = !!res.can_access_frontier;
+  const adminLink = document.getElementById("nav-admin-link");
+  if (adminLink) {
+    adminLink.classList.toggle("hidden", !state.isAdmin);
+    adminLink.classList.add("sm:inline");
+  }
   const slot = document.getElementById("user-auth-slot");
   if (res.user) {
     const display = esc(res.user.nickname || res.user.email);
     slot.innerHTML = `
-      <span class="px-2.5 py-1 rounded bg-stone-800 border border-stone-600 text-stone-100 text-xs max-w-[110px] truncate">${display}</span>
-      <button onclick="logoutUser()" class="text-stone-400 hover:text-white text-xs">退出</button>
+      <span class="px-2 sm:px-2.5 py-1 rounded bg-stone-800 border border-stone-600 text-stone-100 text-xs max-w-[84px] sm:max-w-[110px] truncate">${display}</span>
+      <button onclick="logoutUser()" class="text-stone-400 hover:text-white text-xs whitespace-nowrap">退出</button>
     `;
   } else {
-    slot.innerHTML = `<button onclick="openAuthModal()" class="px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-100 font-medium transition whitespace-nowrap">登录 / 注册</button>`;
+    slot.innerHTML = `<button onclick="openAuthModal()" class="px-2.5 sm:px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-100 font-medium transition whitespace-nowrap">登录 / 注册</button>`;
   }
   const tip = document.getElementById("auth-email-tip");
   if (tip) {
@@ -3765,6 +3770,10 @@ function applyAuthData(res) {
   }
   syncSavedLoginUI();
   syncFrontierNavUI();
+  if (state.pendingFrontierHash && state.canAccessFrontier) {
+    state.pendingFrontierHash = false;
+    switchMainTab("frontier");
+  }
 }
 
 async function refreshUserScopedViews() {
@@ -4571,5 +4580,17 @@ function bindEvents() {
     setJournalMode("pub");
   } finally {
     if (window.dismissEditorialSplash) window.dismissEditorialSplash(false);
+    const wantsFrontier =
+      window.location.hash === "#frontier" ||
+      new URLSearchParams(window.location.search).get("tab") === "frontier";
+    if (wantsFrontier) {
+      if (state.canAccessFrontier) {
+        switchMainTab("frontier");
+      } else {
+        state.pendingFrontierHash = true;
+        window.openAuthModal?.();
+        showToast("请登录授权账号后进入「出版学前沿」");
+      }
+    }
   }
 })();
