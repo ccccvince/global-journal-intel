@@ -32,7 +32,7 @@ from .analytics import (
     get_methods_analytics,
     get_overview,
     get_topic_evolution_and_bursts,
-    get_topic_stats,
+    get_topic_summary,
     get_work_detail,
     list_works,
 )
@@ -359,12 +359,12 @@ def frontier_overview(
     return {**data, "vip_locked": False}
 
 
-@router.get("/journals")
-def frontier_journals(
+def _frontier_slice(
     scope_mode: str = Query("filtered"),
     from_year: int = Query(2016, ge=1980, le=2100),
     to_year: int = Query(2026, ge=1980, le=2100),
     types: str = Query("article,review"),
+    orientation: str = Query(""),
     domain_code: str = Query(""),
     method_code: str = Query(""),
     exclude_publications: bool = Query(False),
@@ -372,11 +372,23 @@ def frontier_journals(
     exclude_l3_comm: bool = Query(False),
     exclude_latam: bool = Query(False),
     exclude_africa: bool = Query(False),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year, orientation)
+    return {
+        "scope_mode": scope_mode, "from_year": from_year, "to_year": to_year,
+        "document_types": _parse_types(types), "orientation": orientation,
+        "domain_code": domain_code, "method_code": method_code,
+        "exclude_publications": exclude_publications, "exclude_book_history": exclude_book_history,
+        "exclude_l3_comm": exclude_l3_comm, "exclude_latam": exclude_latam, "exclude_africa": exclude_africa,
+    }
+
+
+@router.get("/journals")
+def frontier_journals(
+    filters: Dict[str, Any] = Depends(_frontier_slice),
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
-    _validate_slice(scope_mode, from_year, to_year)
-    doc_types = _parse_types(types)
-    items = get_journal_stats(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
+    items = get_journal_stats(**filters)
     if not access["is_vip"]:
         sliced, total = _preview_slice(items)
         return {
@@ -386,46 +398,43 @@ def frontier_journals(
             "vip_locked": True,
             "preview_limit": PREVIEW_TOP_LIMIT,
         }
-    cmat = get_journal_citation_matrix(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
+    cmat = get_journal_citation_matrix(**filters)
     return {"items": items, "citation_matrix": cmat, "total_count": len(items), "vip_locked": False}
 
 
 @router.get("/topics")
 def frontier_topics(
-    scope_mode: str = Query("filtered"),
-    from_year: int = Query(2016, ge=1980, le=2100),
-    to_year: int = Query(2026, ge=1980, le=2100),
-    types: str = Query("article,review"),
-    domain_code: str = Query(""),
-    method_code: str = Query(""),
-    exclude_publications: bool = Query(False),
-    exclude_book_history: bool = Query(False),
-    exclude_l3_comm: bool = Query(False),
-    exclude_latam: bool = Query(False),
-    exclude_africa: bool = Query(False),
+    filters: Dict[str, Any] = Depends(_frontier_slice),
+    compare_scopes: bool = Query(False),
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
-    _validate_slice(scope_mode, from_year, to_year)
-    doc_types = _parse_types(types)
-    items = get_topic_stats(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
-    if not access["is_vip"]:
-        sliced, total = _preview_slice(items)
-        return {
-            "items": sliced,
-            "evolution": {"years": [], "topics": [], "rows": []},
-            "bursts": [],
-            "total_count": total,
-            "vip_locked": True,
-            "preview_limit": PREVIEW_TOP_LIMIT,
-        }
-    evo = get_topic_evolution_and_bursts(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code)
-    return {
-        "items": items,
-        "evolution": evo["evolution"],
-        "bursts": evo["bursts"],
+    summary = get_topic_summary(**filters)
+    items = summary["items"]
+    vip = access["is_vip"]
+    result = {
+        "items": items if vip else items[:PREVIEW_TOP_LIMIT],
         "total_count": len(items),
-        "vip_locked": False,
+        "vip_locked": not vip,
     }
+    if compare_scopes:
+        comparison = {}
+        for mode in ("filtered", "strict"):
+            corpus = summary if mode == filters["scope_mode"] else get_topic_summary(**{**filters, "scope_mode": mode})
+            comparison[mode] = {
+                "total_works": corpus["total_works"],
+                "items": corpus["items"] if vip else corpus["items"][:PREVIEW_TOP_LIMIT],
+            }
+        result["comparison"] = {
+            **comparison,
+            "years": [filters["from_year"], filters["to_year"]],
+            "recent_years": summary["recent_years"],
+            "base_years": summary["base_years"],
+        }
+    if vip:
+        result.update(get_topic_evolution_and_bursts(**filters))
+    else:
+        result.update(evolution={"years": [], "topics": [], "rows": []}, bursts=[], preview_limit=PREVIEW_TOP_LIMIT)
+    return result
 
 
 @router.get("/countries")
@@ -472,26 +481,12 @@ def frontier_countries(
 
 @router.get("/authors")
 def frontier_authors(
-    scope_mode: str = Query("filtered"),
-    from_year: int = Query(2016, ge=1980, le=2100),
-    to_year: int = Query(2026, ge=1980, le=2100),
-    types: str = Query("article,review"),
-    domain_code: str = Query(""),
-    method_code: str = Query(""),
+    filters: Dict[str, Any] = Depends(_frontier_slice),
     sort_by: str = Query("prolific", pattern="^(prolific|local_impact|bridging)$"),
-    exclude_publications: bool = Query(False),
-    exclude_book_history: bool = Query(False),
-    exclude_l3_comm: bool = Query(False),
-    exclude_latam: bool = Query(False),
-    exclude_africa: bool = Query(False),
     limit: int = Query(50, ge=1, le=200),
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
-    _validate_slice(scope_mode, from_year, to_year)
-    doc_types = _parse_types(types)
-    items = get_author_stats(
-        scope_mode, from_year, to_year, doc_types, sort_by, exclude_publications, exclude_book_history, domain_code, limit, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code
-    )
+    items = get_author_stats(**filters, sort_by=sort_by, limit=limit)
     if not access["is_vip"]:
         sliced, total = _preview_slice(items)
         return {
@@ -501,22 +496,16 @@ def frontier_authors(
             "vip_locked": True,
             "preview_limit": PREVIEW_TOP_LIMIT,
         }
-    graph = get_author_coauthorship_graph(
-        scope_mode, from_year, to_year, doc_types, sort_by, exclude_publications, exclude_book_history, domain_code, top_authors=items, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code
-    )
+    graph = get_author_coauthorship_graph(**filters, sort_by=sort_by, top_authors=items)
     return {"items": items, "coauthorship_graph": graph, "total_count": len(items), "vip_locked": False}
 
 
 @router.get("/authors/{author_id}", dependencies=[Depends(require_frontier_access)])
 def frontier_author_detail(
     author_id: int,
-    scope_mode: str = Query("filtered"),
-    from_year: int = Query(2016, ge=1980, le=2100),
-    to_year: int = Query(2026, ge=1980, le=2100),
-    types: str = Query("article,review"),
+    filters: Dict[str, Any] = Depends(_frontier_slice),
 ) -> Dict[str, Any]:
-    _validate_slice(scope_mode, from_year, to_year)
-    res = get_author_detail(author_id, scope_mode, from_year, to_year, _parse_types(types))
+    res = get_author_detail(author_id, **filters)
     if not res:
         raise HTTPException(status_code=404, detail="未找到该作者")
     return res
@@ -525,22 +514,11 @@ def frontier_author_detail(
 @router.get("/highly-cited")
 def frontier_highly_cited(
     metric: str = Query("lcs", pattern="^(lcs|gcs|recent|external_seminal|external_reach)$"),
-    scope_mode: str = Query("filtered"),
-    from_year: int = Query(2016, ge=1980, le=2100),
-    to_year: int = Query(2026, ge=1980, le=2100),
-    types: str = Query("article,review"),
-    domain_code: str = Query(""),
-    method_code: str = Query(""),
-    exclude_publications: bool = Query(False),
-    exclude_book_history: bool = Query(False),
-    exclude_l3_comm: bool = Query(False),
-    exclude_latam: bool = Query(False),
-    exclude_africa: bool = Query(False),
+    filters: Dict[str, Any] = Depends(_frontier_slice),
     limit: int = Query(50, ge=1, le=200),
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
-    _validate_slice(scope_mode, from_year, to_year)
-    data = get_highly_cited(metric, scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code, limit, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code)
+    data = get_highly_cited(**filters, metric=metric, limit=limit)
     if not access["is_vip"]:
         return _sanitize_cited_preview(data)
     return {**data, "vip_locked": False}

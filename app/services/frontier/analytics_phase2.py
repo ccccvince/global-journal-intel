@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from statistics import median
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from .analytics import _annualized_growth, _base_joins, _cache_get, _cache_set, _filters, _window_splits
+from .analytics import _growth_metrics, _base_joins, _cache_get, _cache_set, _filters, _window_splits
 from .config import (
     ANALYTICAL_GROUPS,
     DIFFUSION_CONCEPTS,
@@ -503,13 +503,12 @@ def get_knowledge_flow(
                     "theory_name_en": name_en,
                     "source_discipline": source_disc,
                     "works": int(row["works"]),
-                    "recent_works": rec,
                     "first_year": row["first_year"],
                     "peak_year": pk_yr,
                     "peak_works": pk_cnt,
                     "latest_year": row["latest_year"],
                     "citations": int(row["citations"]),
-                    "growth_rate": _annualized_growth(rec, recent_years, bas, base_years),
+                    **_growth_metrics(rec, recent_years, bas, base_years),
                 }
             )
     theories_out.sort(key=lambda x: (x["works"], x["citations"]), reverse=True)

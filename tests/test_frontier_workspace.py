@@ -40,6 +40,10 @@ def run_all_tests() -> None:
         assert _annualized_growth(4, 2, 6, 3) == 0.0
         assert _annualized_growth(8, 2, 6, 3) == 1.0
 
+        assert _annualized_growth(5, 1, 0, 0) is None
+        assert _annualized_growth(5, 2, 0, 3) is None
+        assert _annualized_growth(0, 2, 6, 3) == -1
+
         # 3. Verify v0.4.0 disciplinary boundary gates & no-abstract L2 recovery
         sci_false_pos = classify_work(
             {
@@ -288,6 +292,10 @@ def run_all_tests() -> None:
             assert guest_j["vip_locked"] is True and guest_j["citation_matrix"]["cells"] == []
             guest_t = client.get("/api/frontier/topics").json()
             assert guest_t["vip_locked"] is True and guest_t["evolution"]["rows"] == [] and guest_t["bursts"] == []
+            guest_compare = client.get("/api/frontier/topics", params={"compare_scopes": True}).json()["comparison"]
+            for mode in ("filtered", "strict"):
+                preview = client.get("/api/frontier/topics", params={"scope_mode": mode}).json()["items"]
+                assert guest_compare[mode]["items"] == preview and len(preview) <= 3
             guest_a = client.get("/api/frontier/authors").json()
             assert guest_a["vip_locked"] is True and guest_a["coauthorship_graph"]["nodes"] == []
             guest_ctry = client.get("/api/frontier/countries").json()
@@ -374,6 +382,39 @@ def run_all_tests() -> None:
             assert "citation_matrix" in j_vip and "journals" in j_vip["citation_matrix"]
             t_vip = client.get("/api/frontier/topics?scope_mode=filtered").json()
             assert "evolution" in t_vip and "bursts" in t_vip
+            # A short window has no baseline. New occurrences with an actual zero-count
+            # baseline must also stay out of the numeric growth quadrants.
+            short = client.get("/api/frontier/topics", params={"from_year": 2025, "to_year": 2025, "compare_scopes": True}).json()
+            assert short["comparison"]["base_years"] is None
+            short_hits = [t for t in short["items"] if t["works"]]
+            assert short_hits and all(t["growth_rate"] is None and t["growth_status"] == "no_baseline"
+                                      and t["quadrant"] == "暂不判定" for t in short_hits)
+            new_hits = [t for t in t_vip["items"] if t["recent_works"] and not t["base_works"]]
+            assert new_hits and all(t["growth_rate"] is None and t["growth_status"] == "new_in_window"
+                                    and t["quadrant"] == "暂不判定" for t in new_hits)
+
+            orientation = next(row["orientation"] for row in ov["orientations"] if 0 < row["works"] < ov["totals"]["works"])
+            slice_params = {"orientation": orientation}
+            listed = client.get("/api/frontier/works", params=slice_params).json()
+            ids = {w["id"] for w in listed["items"]}
+            assert 0 < len(ids) < ov["totals"]["works"]
+            journals = client.get("/api/frontier/journals", params=slice_params).json()
+            assert sum(j["core_works"] for j in journals["items"]) == len(ids)
+            assert {w["id"] for w in client.get("/api/frontier/highly-cited", params=slice_params).json()["items"]} == ids
+            for author in client.get("/api/frontier/authors", params=slice_params).json()["items"]:
+                detail = client.get(f"/api/frontier/authors/{author['id']}", params=slice_params).json()
+                assert {w["id"] for w in detail["works"]} <= ids
+                assert author["works"] == len(detail["works"])
+            comp = client.get("/api/frontier/topics", params={**slice_params, "scope_mode": "reference", "compare_scopes": True}).json()["comparison"]
+            assert comp["filtered"]["total_works"] == len(ids)
+            for mode in ("filtered", "strict"):
+                params = {**slice_params, "scope_mode": mode}
+                assert comp[mode]["items"] == client.get("/api/frontier/topics", params=params).json()["items"]
+                assert comp[mode]["total_works"] == client.get("/api/frontier/works", params=params).json()["total"]
+                for topic in comp[mode]["items"]:
+                    if topic["works"]:
+                        matching = client.get("/api/frontier/works", params={**params, "topic_code": topic["topic_code"]}).json()
+                        assert topic["works"] == matching["total"]
             a_vip = client.get("/api/frontier/authors?scope_mode=filtered").json()
             assert "coauthorship_graph" in a_vip and len(a_vip["coauthorship_graph"]["nodes"]) >= 1
             c_vip = client.get("/api/frontier/countries?scope_mode=filtered").json()

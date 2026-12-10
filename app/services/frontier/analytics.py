@@ -37,7 +37,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-CACHE_NAMESPACE = "v10:"
+CACHE_NAMESPACE = "v11:"
 
 
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
@@ -62,12 +62,25 @@ def clear_analysis_cache() -> None:
         conn.execute("DELETE FROM frontier_analysis_cache")
 
 
-def _annualized_growth(recent_count: int, recent_years: int, base_count: int, base_years: int) -> float:
-    recent_rate = recent_count / max(recent_years, 1)
-    base_rate = base_count / max(base_years, 1)
-    if base_rate <= 0:
-        return 1.0 if recent_rate > 0 else 0.0
+def _annualized_growth(recent_count: int, recent_years: int, base_count: int, base_years: int) -> Optional[float]:
+    if recent_years <= 0 or base_years <= 0 or base_count == 0:
+        return None
+    recent_rate = recent_count / recent_years
+    base_rate = base_count / base_years
     return round((recent_rate - base_rate) / base_rate, 4)
+
+
+def _growth_metrics(recent: int, recent_years: int, base: int, base_years: int) -> Dict[str, Any]:
+    rate = _annualized_growth(recent, recent_years, base, base_years)
+    if rate is not None:
+        status = "comparable"
+    elif not base_years:
+        status = "no_baseline"
+    elif recent:
+        status = "new_in_window"
+    else:
+        status = "no_activity"
+    return {"recent_works": recent, "base_works": base, "growth_rate": rate, "growth_status": status}
 
 
 def _window_splits(from_year: int, to_year: int) -> Tuple[int, int, int, int]:
@@ -557,9 +570,10 @@ def get_journal_stats(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     method_code: str = "",
+    orientation: str = "",
 ) -> List[Dict[str, Any]]:
     where, params = _filters(
-        scope_mode, from_year, to_year, document_types,
+        scope_mode, from_year, to_year, document_types, orientation,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
         exclude_l3_comm=exclude_l3_comm,
@@ -588,7 +602,8 @@ def get_journal_stats(
         ).fetchall()
         # Denominator matched to same time window & document types
         raw_where, raw_params = _filters(
-            "reference", from_year, to_year, document_types,
+            "reference", from_year, to_year, document_types, orientation,
+            domain_code=domain_code, method_code=method_code,
             exclude_publications=exclude_publications,
             exclude_book_history=exclude_book_history,
             exclude_l3_comm=exclude_l3_comm,
@@ -614,7 +629,7 @@ def get_journal_stats(
         item["oa_share"] = round(item["oa_works"] / item["core_works"], 4) if item["core_works"] else 0.0
         recent = int(item.pop("recent_works", 0) or 0)
         base = int(item.pop("base_works", 0) or 0)
-        item["growth_rate"] = _annualized_growth(recent, recent_years, base, base_years)
+        item.update(_growth_metrics(recent, recent_years, base, base_years))
         out.append(item)
     return out
 
@@ -631,18 +646,19 @@ def get_journal_citation_matrix(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     method_code: str = "",
+    orientation: str = "",
 ) -> Dict[str, Any]:
     """L1–L5 internal journal-to-journal citation matrix from local citation edges."""
     key = (
         f"jcite:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}"
+        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}:{orientation}"
     )
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
-        scope_mode, from_year, to_year, document_types,
+        scope_mode, from_year, to_year, document_types, orientation,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
         exclude_l3_comm=exclude_l3_comm,
@@ -704,7 +720,7 @@ def get_journal_citation_matrix(
     return payload
 
 
-def get_topic_stats(
+def get_topic_summary(
     scope_mode: str = "filtered",
     from_year: int = 2016,
     to_year: int = 2026,
@@ -716,9 +732,10 @@ def get_topic_stats(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     method_code: str = "",
-) -> List[Dict[str, Any]]:
+    orientation: str = "",
+) -> Dict[str, Any]:
     where, params = _filters(
-        scope_mode, from_year, to_year, document_types,
+        scope_mode, from_year, to_year, document_types, orientation,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
         exclude_l3_comm=exclude_l3_comm,
@@ -764,12 +781,14 @@ def get_topic_stats(
         )
         recent = int(item.get("recent_works") or 0)
         base = int(item.get("base_works") or 0)
-        growth = _annualized_growth(recent, recent_years, base, base_years)
+        item.update(_growth_metrics(recent, recent_years, base, base_years))
+        growth = item["growth_rate"]
         share = round(item["works"] / total_works, 4) if total_works else 0.0
         item["share"] = share
-        item["growth_rate"] = growth
         if item["works"] == 0:
             quad = "未命中"
+        elif growth is None:
+            quad = "暂不判定"
         elif share >= median_share and growth >= 0.15:
             quad = "主流热点"
         elif share < median_share and growth >= 0.15:
@@ -780,8 +799,13 @@ def get_topic_stats(
             quad = "缓行/小众"
         item["quadrant"] = quad
         out.append(item)
-    out.sort(key=lambda x: (x["works"], x["growth_rate"], x["citations"]), reverse=True)
-    return out
+    out.sort(key=lambda x: (x["works"], x["growth_rate"] if x["growth_rate"] is not None else float("-inf"), x["citations"]), reverse=True)
+    return {
+        "items": out,
+        "total_works": total_works,
+        "recent_years": [recent_start, to_year],
+        "base_years": [base_start, recent_start - 1] if base_years else None,
+    }
 
 
 def get_topic_evolution_and_bursts(
@@ -796,18 +820,19 @@ def get_topic_evolution_and_bursts(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     method_code: str = "",
+    orientation: str = "",
 ) -> Dict[str, Any]:
     """Annual evolution stream (Top 8 topics) + CiteSpace-style topic burst detection."""
     key = (
         f"tevo:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}"
+        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}:{orientation}"
     )
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
-        scope_mode, from_year, to_year, document_types,
+        scope_mode, from_year, to_year, document_types, orientation,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
         exclude_l3_comm=exclude_l3_comm,
@@ -925,9 +950,10 @@ def get_author_stats(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     method_code: str = "",
+    orientation: str = "",
 ) -> List[Dict[str, Any]]:
     where, params = _filters(
-        scope_mode, from_year, to_year, document_types,
+        scope_mode, from_year, to_year, document_types, orientation,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
         exclude_l3_comm=exclude_l3_comm,
@@ -945,6 +971,7 @@ def get_author_stats(
     with get_frontier_db() as conn:
         rows = conn.execute(
             f"""
+            WITH selected AS (SELECT w.id {_base_joins()} WHERE {where})
             SELECT a.id, a.display_name, a.orcid, a.works_count AS global_works_count,
                    COUNT(DISTINCT w.id) AS works,
                    COUNT(DISTINCT CASE WHEN j.layer = 'core_seed' THEN w.id END) AS core_works,
@@ -957,17 +984,17 @@ def get_author_stats(
                    (SELECT COUNT(DISTINCT t.topic_code)
                     FROM frontier_work_topics t
                     JOIN frontier_work_authors wa2 ON wa2.work_id = t.work_id
-                    WHERE wa2.author_id = a.id) AS topic_count,
+                    WHERE wa2.author_id = a.id AND t.work_id IN (SELECT id FROM selected)) AS topic_count,
                    MAX(wa.institution_name) AS primary_institution
             {_base_joins()}
             JOIN frontier_work_authors wa ON wa.work_id = w.id
             JOIN frontier_authors a ON a.id = wa.author_id
-            WHERE {where}
+            WHERE w.id IN (SELECT id FROM selected)
             GROUP BY a.id
             ORDER BY {order_sql}
             LIMIT ?
             """,
-            [to_year - 2] + params + [limit],
+            [*params, to_year - 2, limit],
         ).fetchall()
     out: List[Dict[str, Any]] = []
     for r in rows:
@@ -991,25 +1018,26 @@ def get_author_coauthorship_graph(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     method_code: str = "",
+    orientation: str = "",
 ) -> Dict[str, Any]:
     """Co-authorship network among leading publishing-studies scholars."""
     key = (
         f"agraph:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
-        f"{sort_by}:{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}"
+        f"{sort_by}:{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}:{int(exclude_l3_comm)}:{int(exclude_latam)}:{int(exclude_africa)}:{method_code}:{orientation}"
     )
     cached = _cache_get(key)
     if cached:
         return cached
 
     authors = (top_authors or get_author_stats(
-        scope_mode, from_year, to_year, document_types, sort_by, exclude_publications, exclude_book_history, domain_code, 45, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code
+        scope_mode, from_year, to_year, document_types, sort_by, exclude_publications, exclude_book_history, domain_code, 45, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code, orientation=orientation
     ))[:45]
     if not authors:
         return {"nodes": [], "links": []}
 
     a_ids = [int(a["id"]) for a in authors]
     where, params = _filters(
-        scope_mode, from_year, to_year, document_types,
+        scope_mode, from_year, to_year, document_types, orientation,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
         exclude_l3_comm=exclude_l3_comm,
@@ -1072,8 +1100,21 @@ def get_author_detail(
     from_year: int = 2016,
     to_year: int = 2026,
     document_types: Optional[Sequence[str]] = None,
+    orientation: str = "",
+    domain_code: str = "",
+    method_code: str = "",
+    exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    exclude_l3_comm: bool = False,
+    exclude_latam: bool = False,
+    exclude_africa: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    where, params = _filters(scope_mode, from_year, to_year, document_types)
+    where, params = _filters(
+        scope_mode, from_year, to_year, document_types, orientation,
+        domain_code=domain_code, method_code=method_code,
+        exclude_publications=exclude_publications, exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa,
+    )
     with get_frontier_db() as conn:
         author = conn.execute("SELECT * FROM frontier_authors WHERE id = ?", (author_id,)).fetchone()
         if not author:
@@ -1159,9 +1200,10 @@ def get_highly_cited(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     method_code: str = "",
+    orientation: str = "",
 ) -> Dict[str, Any]:
     where, params = _filters(
-        scope_mode, from_year, to_year, document_types,
+        scope_mode, from_year, to_year, document_types, orientation,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
         exclude_l3_comm=exclude_l3_comm,
@@ -1597,8 +1639,7 @@ def get_methods_analytics(
                 "citations": cites,
                 "mean_citations": round(cites / w, 2) if w else 0.0,
                 "oa_share": round(oa / w, 4) if w else 0.0,
-                "recent_works": recent_w,
-                "growth_rate": _annualized_growth(recent_w, recent_years, base_w, base_years) if w else 0.0,
+                **_growth_metrics(recent_w, recent_years, base_w, base_years),
             }
         )
     items.sort(key=lambda x: x["works"], reverse=True)
