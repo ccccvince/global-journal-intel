@@ -1,0 +1,153 @@
+"""Offline regressions for reference refresh, outflow publication and OpenAlex paging."""
+
+import asyncio
+import os
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+async def check_citations():
+    from app import main
+    from app.database import get_db
+
+    with get_db() as conn:
+        conn.executemany(
+            "INSERT INTO saved_papers(user_id, id, title, referenced_works, refs_synced, saved_at) "
+            "VALUES (1, ?, 'Sample', ?, 1, '2026-12-01')",
+            [("W1", '["W2"]'), ("W2", "[]")],
+        )
+    replies = [
+        httpx.ReadTimeout("offline"),
+        httpx.Response(200, json={"results": [{"id": "W1"}, {"id": "W2", "referenced_works": []}]}),
+        httpx.Response(200, json={"results": [{"id": "W1", "referenced_works": []}]}),
+    ]
+    with patch.object(main, "get_current_user", return_value={"id": 1}), patch.object(
+        httpx.AsyncClient, "get", AsyncMock(side_effect=replies)
+    ) as upstream:
+        for force, edges, synced in [(True, 1, 0), (False, 1, 1), (False, 0, 2), (False, 0, 2)]:
+            graph = await main.api_papers_citation_network(None, include_cocited=False, max_cocited=0, force_sync=force)
+            assert (graph["stats"]["direct_edges"], graph["stats"]["synced_count"]) == (edges, synced)
+        assert upstream.await_count == 3
+        assert upstream.await_args.kwargs["params"]["filter"] == "openalex:W1"
+
+
+async def check_paging():
+    from app.services.frontier import sync
+    from app.services.frontier.db import get_frontier_db
+
+    with get_frontier_db() as conn:
+        source = conn.execute("SELECT openalex_source_id FROM frontier_journals WHERE layer='comm_ssci_targeted'").fetchone()[0]
+        core = conn.execute("SELECT openalex_source_id FROM frontier_journals WHERE layer='core_seed'").fetchone()[0]
+
+    calls = []
+    fail_on = None
+
+    async def fetch(client, url, params):
+        label = params["filter"].split("title_and_abstract.search:")[-1]
+        start_id, total = {"first": (1000, 150), "second": (2000, 240)}.get(label, (3000, 600))
+        size = params["per-page"]
+        if "page" in params:
+            start = (params["page"] - 1) * size
+        else:
+            start = 0 if params["cursor"] == "*" else int(params["cursor"].split("-")[-1])
+        calls.append((label, start))
+        if calls[-1] == fail_on:
+            raise httpx.ReadTimeout("offline")
+        stop = min(start + size, total)
+        return httpx.Response(200, json={
+            "meta": {"count": total, "next_cursor": f"offset-{stop}" if stop < total else None},
+            "results": [
+                {"id": f"W{start_id + i}", "title": "Peer review in scholarly publishing", "publication_year": 2024}
+                for i in range(start, stop)
+            ],
+        })
+
+    with patch.object(sync, "_get_with_retry", fetch), patch.object(sync, "L3_COMM_TARGETED_QUERIES", ["first", "second"]):
+        for key in ["", "test-cursor"]:
+            with patch.object(sync, "_get_openalex_api_key", return_value=key):
+                fail_on = ("second", 200)
+                try:
+                    await sync._fetch_source(None, source, 5000, 1, resume=False)
+                except httpx.ReadTimeout:
+                    pass
+                else:
+                    raise AssertionError("Did not request the second page of the second query")
+                fail_on = None
+                calls.clear()
+                result = await sync._fetch_source(None, source, 5000, 2)
+                assert calls == [("second", 200)]
+                assert result["fetched"] == 390
+                with get_frontier_db() as conn:
+                    ids = {r[0] for r in conn.execute("SELECT openalex_id FROM frontier_works WHERE source_id=?", (source,))}
+                assert ids == {f"W{i}" for i in [*range(1000, 1150), *range(2000, 2240)]}
+
+        with patch.object(sync, "_get_openalex_api_key", return_value=""):
+            with get_frontier_db() as conn:
+                conn.execute(
+                    "UPDATE frontier_sync_checkpoints SET cursor='page:2', fetched=350, status='error' WHERE source_id=?",
+                    (source,),
+                )
+            calls.clear()
+            replay = await sync._fetch_source(None, source, 5000, 3)
+            assert calls == [("first", 0), ("second", 0), ("second", 200)] and replay["fetched"] == 390
+            result = await sync._fetch_source(None, core, 250, 4)
+            assert result["fetched"] == 250
+            with get_frontier_db() as conn:
+                ids = {r[0] for r in conn.execute("SELECT openalex_id FROM frontier_works WHERE source_id=?", (core,))}
+            assert ids == {f"W{i}" for i in range(3000, 3250)}
+
+
+async def check_outflow():
+    from app.services.frontier import sync
+    from app.services.frontier.db import get_frontier_db
+
+    with get_frontier_db() as conn:
+        journal = dict(conn.execute("SELECT * FROM frontier_journals WHERE layer='core_seed' AND enabled=1").fetchone())
+        for i in range(21):
+            work = {"id": f"W{4000+i}", "title": "Journal peer review", "publication_year": 2024, "cited_by_count": 10}
+            work_id = sync._upsert_work(conn, work, journal, "sample")
+            conn.execute("UPDATE frontier_scope_classifications SET human_final_scope='core_publishing' WHERE work_id=?", (work_id,))
+        conn.execute(
+            "INSERT INTO frontier_outflow_stats(target_field,citing_works_count,sampled_source_works,created_at) "
+            "VALUES ('Medicine',8,1,'2026-12-01')"
+        )
+
+    def published():
+        with get_frontier_db() as conn:
+            return [tuple(r) for r in conn.execute("SELECT target_field, citing_works_count, sampled_source_works FROM frontier_outflow_stats")]
+
+    groups = httpx.Response(200, json={"group_by": [{"key_display_name": "Education", "count": 4}]})
+    for replies in [[httpx.ReadTimeout("offline")], [groups, httpx.ReadTimeout("offline")], [httpx.Response(200, json={})]]:
+        with patch.object(sync, "_get_with_retry", AsyncMock(side_effect=replies)):
+            result = await sync.sample_knowledge_outflow()
+        assert result["error"] and result["sampled_works"] == 0
+        assert published() == [("Medicine", 8, 1)]
+    with patch.object(sync, "_get_with_retry", AsyncMock(return_value=groups)):
+        result = await sync.sample_knowledge_outflow()
+    assert result == {"sampled_works": 21, "fields": 1}
+    assert published() == [("Education", 8, 21)]
+
+
+def run_all_tests():
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+        "GPI_DATA_DIR": tmp, "AUTO_FETCH_HOURS": "0", "FRONTIER_AUTO_SYNC_HOURS": "0",
+    }):
+        from app.database import init_db
+        from app.services.frontier.db import init_frontier_db
+
+        init_db()
+        init_frontier_db()
+        asyncio.run(check_citations())
+        asyncio.run(check_paging())
+        asyncio.run(check_outflow())
+        print("[PASS] Citation retries, targeted pagination/resume, source limit and atomic outflow refresh")
+
+
+if __name__ == "__main__":
+    run_all_tests()

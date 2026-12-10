@@ -399,8 +399,9 @@ async def _fetch_source(
     """
     query_key = f"works:{source_id}:{from_year}-{to_year}"
     use_cursor = bool(_get_openalex_api_key())
-    cursor = "*"
-    page_num = 1
+    start_batch = 0
+    first_position = "*" if use_cursor else 1
+    position = first_position
     fetched = 0
 
     with get_frontier_db() as conn:
@@ -409,29 +410,20 @@ async def _fetch_source(
             "SELECT cursor, fetched, status FROM frontier_sync_checkpoints WHERE source_id = ? AND query_key = ?",
             (source_id, query_key),
         ).fetchone()
+        # Legacy checkpoints don't identify the query. Replay those via idempotent upserts.
         if (
             resume
             and existing_cp
             and existing_cp["status"] in ("running", "error")
-            and existing_cp["cursor"]
-            and existing_cp["cursor"] not in ("running", "done")
+            and (existing_cp["cursor"] or "").startswith("{")
         ):
-            saved = str(existing_cp["cursor"])
-            fetched = int(existing_cp["fetched"] or 0)
-            if saved.startswith("page:"):
-                use_cursor = False
-                page_num = max(1, int(saved.split(":", 1)[1] or "1"))
-            elif use_cursor:
-                cursor = saved
-                page_num = (fetched // 200) + 1
-            else:
-                page_num = (fetched // 200) + 1
-        else:
-            cursor = "*"
-            page_num = 1
-            fetched = 0
+            saved = json.loads(existing_cp["cursor"])
+            if saved["limit"] == max_records and (isinstance(saved["position"], int) or use_cursor):
+                start_batch = saved["batch"]
+                position = saved["position"]
+                fetched = existing_cp["fetched"]
 
-        initial_token = cursor if use_cursor else f"page:{page_num}"
+        initial_token = json.dumps({"batch": start_batch, "position": position, "limit": max_records})
         conn.execute(
             """
             INSERT INTO frontier_sync_checkpoints (source_id, query_key, cursor, fetched, status, last_run_at, error)
@@ -457,11 +449,12 @@ async def _fetch_source(
     else:
         query_batches = [None]
 
-    for batch_idx, targeted_q in enumerate(query_batches):
-        batch_cursor = cursor if (batch_idx == 0 and use_cursor) else "*"
-        batch_page = page_num if (batch_idx == 0 and not use_cursor) else 1
+    per_page = min(200, max_records)
+    for batch_idx in range(start_batch, len(query_batches)):
+        targeted_q = query_batches[batch_idx]
+        if batch_idx != start_batch:
+            position = first_position
         while fetched < max_records:
-            per_page = min(200, max_records - fetched)
             filt = f"primary_location.source.id:{source_id},from_publication_date:{from_year}-01-01,to_publication_date:{to_year}-12-31"
             if targeted_q:
                 filt += f",type:article|review,title_and_abstract.search:{targeted_q}"
@@ -471,45 +464,47 @@ async def _fetch_source(
                 "per-page": per_page,
                 "sort": "publication_date:desc",
             }
-            if use_cursor:
-                params["cursor"] = batch_cursor
+            if isinstance(position, int):
+                params["page"] = position
             else:
-                if batch_page > 50:  # OpenAlex numeric paging cap (50 * 200 = 10,000 works)
-                    break
-                params["page"] = batch_page
+                params["cursor"] = position
 
             resp = await _get_with_retry(client, f"{OPENALEX_BASE}/works", params=params)
             payload = resp.json()
             results = payload.get("results") or []
             if not results:
                 break
+            selected = results[:max_records - fetched]
+            meta = payload.get("meta") or {}
+            if isinstance(position, int):
+                total = int(meta.get("count") or 0)
+                has_next_page = (
+                    len(results) == per_page and position < 50
+                    and (not total or position * per_page < total)
+                )
+                next_position = position + 1 if has_next_page else None
+            else:
+                next_position = meta.get("next_cursor")
+
+            next_token = json.dumps({
+                "batch": batch_idx if next_position else batch_idx + 1,
+                "position": next_position or first_position,
+                "limit": max_records,
+            })
             raw_path = _write_raw_page(snapshot_id, source_id, pages_done + 1, payload)
             with get_frontier_db() as conn:
-                for item in results:
+                for item in selected:
                     _upsert_work(conn, item, journal, raw_path)
-            fetched += len(results)
-            pages_done += 1
-            RUNTIME_SYNC_STATE["fetched_total"] = int(RUNTIME_SYNC_STATE.get("fetched_total", 0)) + len(results)
-
-            if use_cursor:
-                next_cursor = (payload.get("meta") or {}).get("next_cursor")
-                next_token = next_cursor or ""
-            else:
-                total_avail = int((payload.get("meta") or {}).get("count") or 0)
-                batch_page += 1
-                has_more = len(results) >= per_page and (total_avail == 0 or fetched < total_avail)
-                next_cursor = "more" if has_more else ""
-                next_token = f"page:{batch_page}" if has_more else ""
-
-            with get_frontier_db() as conn:
+                fetched += len(selected)
                 conn.execute(
                     "UPDATE frontier_sync_checkpoints SET cursor = ?, fetched = ?, last_run_at = ? WHERE source_id = ? AND query_key = ?",
                     (next_token, fetched, _now(), source_id, query_key),
                 )
-            if not next_cursor:
+            pages_done += 1
+            RUNTIME_SYNC_STATE["fetched_total"] += len(selected)
+            if not next_position or fetched >= max_records:
                 break
-            if use_cursor:
-                batch_cursor = next_cursor
+            position = next_position
             await asyncio.sleep(0.15)
 
     with get_frontier_db() as conn:
@@ -906,14 +901,18 @@ async def sample_knowledge_outflow(sample_size: int = 60) -> Dict[str, Any]:
                         "group_by": "primary_topic.field.id",
                     },
                 )
-                groups = resp.json().get("group_by") or []
+                groups = resp.json()["group_by"]
+                if not isinstance(groups, list):
+                    raise ValueError("Expected OpenAlex group_by list")
                 for g in groups:
                     name = (g.get("key_display_name") or "").strip()
                     cnt = int(g.get("count") or 0)
                     if name and name.lower() != "unknown" and cnt > 0:
                         field_totals[name] = field_totals.get(name, 0) + cnt
-            except Exception:
-                continue
+            except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+                error = f"知识外溢抽样未完成，已保留上次统计（第 {i // 20 + 1} 批，{type(exc).__name__}）"
+                RUNTIME_SYNC_STATE["last_error"] = error
+                return {"sampled_works": 0, "fields": 0, "error": error}
             await asyncio.sleep(0.15)
 
     now = _now()

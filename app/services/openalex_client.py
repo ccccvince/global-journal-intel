@@ -650,9 +650,11 @@ async def fetch_works_references_batch(work_ids: List[str]) -> Dict[str, List[st
                     continue
                 for w in resp.json().get("results") or []:
                     wid = (w.get("id") or "").split("/")[-1]
+                    if not isinstance(w.get("referenced_works"), list):
+                        continue
                     refs = [
                         rw.split("/")[-1]
-                        for rw in (w.get("referenced_works") or [])[:150]
+                        for rw in w["referenced_works"][:150]
                         if isinstance(rw, str) and rw.strip()
                     ]
                     if wid:

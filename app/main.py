@@ -3280,18 +3280,20 @@ async def api_papers_citation_network(
         if (force_sync or not r.get("refs_synced")) and re.match(r"^W\d+$", str(r["id"]))
     ]
     if need_sync:
+        if force_sync:
+            # Keep cached edges visible while the refresh is pending, including on timeout.
+            with get_db() as conn:
+                conn.executemany(
+                    "UPDATE saved_papers SET refs_synced = 0 WHERE user_id = ? AND id = ?",
+                    [(uid, wid) for wid in need_sync],
+                )
         fetched = await fetch_works_references_batch(need_sync)
         with get_db() as conn:
-            for wid in need_sync:
-                refs = fetched.get(wid, [])
-                conn.execute(
-                    "UPDATE saved_papers SET referenced_works = ?, refs_synced = 1 WHERE user_id = ? AND id = ?",
-                    (json.dumps(refs), uid, wid),
-                )
-        for r in rows:
-            if r["id"] in need_sync:
-                r["referenced_works"] = json.dumps(fetched.get(r["id"], []))
-                r["refs_synced"] = 1
+            conn.executemany(
+                "UPDATE saved_papers SET referenced_works = ?, refs_synced = 1 WHERE user_id = ? AND id = ?",
+                [(json.dumps(fetched[wid]), uid, wid) for wid in need_sync if wid in fetched],
+            )
+        rows = _query_saved_papers(user_id=uid, folder_id=folder_id, tag=tag)
 
     saved_ids = {r["id"] for r in rows}
     refs_by_id: Dict[str, List[str]] = {}
