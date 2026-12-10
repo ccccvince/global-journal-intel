@@ -278,15 +278,24 @@ def run_all_tests() -> None:
             guest_ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
             assert guest_ov["vip_locked"] is True
             assert guest_ov["annual"] == [], "Annual chart series must be stripped for non-VIP"
+            assert guest_ov["orientation_annual"] == [] and guest_ov["domain_orientation_matrix"]["cells"] == []
             assert len(guest_ov["domains"]) <= 3 and guest_ov["domains_total"] == 9
+            guest_j = client.get("/api/frontier/journals").json()
+            assert guest_j["vip_locked"] is True and guest_j["citation_matrix"]["cells"] == []
+            guest_t = client.get("/api/frontier/topics").json()
+            assert guest_t["vip_locked"] is True and guest_t["evolution"]["rows"] == [] and guest_t["bursts"] == []
+            guest_a = client.get("/api/frontier/authors").json()
+            assert guest_a["vip_locked"] is True and guest_a["coauthorship_graph"]["nodes"] == []
             guest_ctry = client.get("/api/frontier/countries").json()
             assert guest_ctry["vip_locked"] is True and guest_ctry["rca_heatmap"]["cells"] == []
+            assert guest_ctry["map_countries"] == [] and guest_ctry["coauthorship_graph"]["nodes"] == []
             assert len(guest_ctry["top_countries"]) <= 3
             guest_flow = client.get("/api/frontier/knowledge-flow").json()
-            assert guest_flow["vip_locked"] is True and guest_flow["sankey"]["links"] == []
+            assert guest_flow["vip_locked"] is True and guest_flow["sankey"]["links"] == [] and guest_flow["theory_timeline"] == []
             assert len(guest_flow["theories"]) <= 3
             guest_ns = client.get("/api/frontier/north-south").json()
             assert guest_ns["vip_locked"] is True and guest_ns["topic_divergence"] == [] and guest_ns["oa_breakdown"] == []
+            assert guest_ns["oa_apc_annual"] == [] and guest_ns["publisher_annual"] == []
             guest_cited = client.get("/api/frontier/highly-cited").json()
             assert guest_cited["vip_locked"] is True and guest_cited["scatter"] == [] and len(guest_cited["items"]) <= 3
 
@@ -330,6 +339,8 @@ def run_all_tests() -> None:
             fjs = client.get("/static/frontier.js")
             assert fjs.status_code == 200 and "paper-zh-" in fjs.text and "paper-struct-" in fjs.text and "renderMosaicChart" in fjs.text
             assert client.get("/static/echarts.min.js").status_code == 200
+            wmap = client.get("/static/world.geojson")
+            assert wmap.status_code == 200 and wmap.json()["type"] == "FeatureCollection"
             tw = client.get("/static/tailwind.min.css")
             assert tw.status_code == 200 and "grid-cols-5" in tw.text
             admin_home = client.get("/admin")
@@ -342,6 +353,18 @@ def run_all_tests() -> None:
             ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
             assert ov["totals"]["works"] == 5, ov["totals"]
             assert len(ov["domains"]) == 9, ov["domains"]
+            assert len(ov["domain_orientation_matrix"]["cells"]) == 36
+            assert len(ov["orientation_annual"]) >= 1
+            j_vip = client.get("/api/frontier/journals?scope_mode=filtered").json()
+            assert "citation_matrix" in j_vip and "journals" in j_vip["citation_matrix"]
+            t_vip = client.get("/api/frontier/topics?scope_mode=filtered").json()
+            assert "evolution" in t_vip and "bursts" in t_vip
+            a_vip = client.get("/api/frontier/authors?scope_mode=filtered").json()
+            assert "coauthorship_graph" in a_vip and len(a_vip["coauthorship_graph"]["nodes"]) >= 1
+            c_vip = client.get("/api/frontier/countries?scope_mode=filtered").json()
+            assert len(c_vip["map_countries"]) >= 1 and "coauthorship_graph" in c_vip
+            ns_vip = client.get("/api/frontier/north-south?scope_mode=filtered").json()
+            assert len(ns_vip["oa_apc_annual"]) >= 1 and len(ns_vip["publisher_annual"]) >= 1
             ov_nobh = client.get("/api/frontier/overview?scope_mode=filtered&exclude_book_history=true").json()
             assert ov_nobh["totals"]["works"] == 4, ov_nobh["totals"]
             ov_d06 = client.get("/api/frontier/overview?scope_mode=filtered&domain_code=D06").json()

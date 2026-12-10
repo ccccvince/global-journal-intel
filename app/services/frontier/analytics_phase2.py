@@ -165,11 +165,11 @@ def get_country_analytics(
                 topic_totals[tc] += weight
 
     sorted_countries = sorted(country_works.items(), key=lambda x: x[1], reverse=True)
-    top_countries = []
-    for code, val in sorted_countries[:25]:
+    all_countries_out = []
+    for code, val in sorted_countries:
         info = get_country_info(code)
         grp = classify_analytical_group(code, geography_scheme)
-        top_countries.append(
+        all_countries_out.append(
             {
                 "code": code,
                 "name_zh": info["name_zh"],
@@ -185,6 +185,8 @@ def get_country_analytics(
                 "oa_share": round(country_oa[code] / val, 4) if val > 0 else 0.0,
             }
         )
+    top_countries = all_countries_out[:25]
+    map_countries = [c for c in all_countries_out if not str(c["code"]).startswith("REG_")]
 
     # RCA (Revealed Comparative Advantage) Heatmap: Top 12 countries × Top 12 topics
     hm_countries = [c["code"] for c in top_countries[:12]]
@@ -269,6 +271,30 @@ def get_country_analytics(
         for (a, b), cnt in pair_counts.most_common(20)
     ]
 
+    # International co-authorship force graph (top 45 edges, connected countries)
+    graph_pairs = pair_counts.most_common(45)
+    graph_country_codes: Set[str] = set()
+    for (a, b), _ in graph_pairs:
+        graph_country_codes.add(a)
+        graph_country_codes.add(b)
+    country_works_lookup = {c["code"]: c["works"] for c in all_countries_out}
+    coauth_graph_nodes = [
+        {
+            "id": code,
+            "code": code,
+            "name": get_country_info(code)["name_zh"],
+            "works": country_works_lookup.get(code, 1),
+            "group": classify_analytical_group(code, geography_scheme),
+        }
+        for code in sorted(graph_country_codes, key=lambda x: country_works_lookup.get(x, 0), reverse=True)[:30]
+    ]
+    keep_c_ids = {n["id"] for n in coauth_graph_nodes}
+    coauth_graph_links = [
+        {"source": a, "target": b, "works": cnt}
+        for (a, b), cnt in graph_pairs
+        if a in keep_c_ids and b in keep_c_ids
+    ]
+
     payload = {
         "perspective": perspective,
         "counting": counting,
@@ -277,6 +303,7 @@ def get_country_analytics(
         "coverage_works": coverage_works,
         "coverage_rate": round(coverage_works / max(total_works, 1), 4),
         "top_countries": top_countries,
+        "map_countries": map_countries,
         "rca_heatmap": {
             "countries": [{"code": c, "name_zh": get_country_info(c)["name_zh"]} for c in hm_countries],
             "topics": [{"code": tc, "name": topic_name_map.get(tc, tc)} for tc in hm_topics],
@@ -284,6 +311,7 @@ def get_country_analytics(
         },
         "self_vs_external": self_ext_rows,
         "coauthorship_pairs": coauthorship_pairs,
+        "coauthorship_graph": {"nodes": coauth_graph_nodes, "links": coauth_graph_links},
     }
     _cache_set(key, payload)
     return payload
@@ -392,6 +420,18 @@ def get_knowledge_flow(
             [recent_start, base_start, recent_start - 1] + params,
         ).fetchall()
 
+        # 3b. Per-year counts per theory for lifecycle peak year
+        theory_yr_rows = conn.execute(
+            f"""
+            SELECT th.theory_code, w.publication_year AS year, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_work_theories th ON th.work_id = w.id
+            WHERE {where} AND w.publication_year IS NOT NULL
+            GROUP BY th.theory_code, w.publication_year
+            """,
+            params,
+        ).fetchall()
+
         # 4. Concept Diffusion Lag: L2 adjacent vs L1 core across years
         diff_works = conn.execute(
             f"""
@@ -422,7 +462,16 @@ def get_knowledge_flow(
             seen_nodes.add(tgt_name)
         sankey_links.append({"source": center_node, "target": tgt_name, "value": int(r["citing_works_count"])})
 
-    # Format theories ledger
+    # Format theories ledger + lifecycle timeline (first -> peak -> latest)
+    theory_peak: Dict[str, Tuple[int, int]] = {}
+    for r in theory_yr_rows:
+        tc = r["theory_code"]
+        yr = int(r["year"])
+        cnt = int(r["works"])
+        prev = theory_peak.get(tc)
+        if prev is None or cnt > prev[1] or (cnt == prev[1] and yr > prev[0]):
+            theory_peak[tc] = (yr, cnt)
+
     theory_map = {r["theory_code"]: dict(r) for r in theory_rows}
     theories_out = []
     for code, name_zh, name_en, source_disc, _ in THEORIES:
@@ -430,6 +479,7 @@ def get_knowledge_flow(
         if row:
             rec = int(row.get("recent_works") or 0)
             bas = int(row.get("base_works") or 0)
+            pk_yr, pk_cnt = theory_peak.get(code, (row["latest_year"], 0))
             theories_out.append(
                 {
                     "theory_code": code,
@@ -437,13 +487,20 @@ def get_knowledge_flow(
                     "theory_name_en": name_en,
                     "source_discipline": source_disc,
                     "works": int(row["works"]),
+                    "recent_works": rec,
                     "first_year": row["first_year"],
+                    "peak_year": pk_yr,
+                    "peak_works": pk_cnt,
                     "latest_year": row["latest_year"],
                     "citations": int(row["citations"]),
                     "growth_rate": _annualized_growth(rec, recent_years, bas, base_years),
                 }
             )
     theories_out.sort(key=lambda x: (x["works"], x["citations"]), reverse=True)
+    theory_timeline = sorted(
+        [t for t in theories_out if t.get("first_year") and t.get("latest_year")][:18],
+        key=lambda x: (x["first_year"], -x["works"]),
+    )
 
     # Diffusion Lag Computation
     layer_year_totals: Dict[Tuple[str, int], int] = Counter()
@@ -515,6 +572,7 @@ def get_knowledge_flow(
         "outflow_fields": [dict(r) for r in outflow_rows],
         "outflow_sampled_works": int(outflow_rows[0]["sampled_source_works"]) if outflow_rows else 0,
         "theories": theories_out,
+        "theory_timeline": theory_timeline,
         "diffusion_lag": diffusion_out,
     }
     _cache_set(key, payload)
@@ -581,6 +639,8 @@ def get_north_south_comparison(
                 "topic_divergence": [],
                 "parachute_research": {"total_south_studies": 0, "breakdown": {}, "annual": []},
                 "oa_breakdown": [],
+                "oa_apc_annual": [],
+                "publisher_annual": [],
                 "citation_matrix": [],
                 "publisher_gatekeeping": [],
                 "regional_slices": [],
@@ -681,6 +741,14 @@ def get_north_south_comparison(
     parachute_counts = Counter()
     parachute_annual: Dict[int, Counter] = defaultdict(Counter)
 
+    # Annual OA / APC trajectory & Publisher concentration trajectory
+    yr_total_cnt: Counter = Counter()
+    yr_oa_buckets: Dict[int, Counter] = defaultdict(Counter)
+    yr_apcs: Dict[int, List[float]] = defaultdict(list)
+    yr_pub_buckets: Dict[int, Counter] = defaultdict(Counter)
+    yr_camp_total: Dict[int, Counter] = defaultdict(Counter)
+    yr_camp_diamond: Dict[int, Counter] = defaultdict(Counter)
+
     for w in works_rows:
         wid = int(w["id"])
         yr = int(w["publication_year"] or 0)
@@ -688,6 +756,18 @@ def get_north_south_comparison(
         is_oa = int(w["is_oa"] or 0)
         oa_bucket = _effective_oa_bucket(is_oa, w["oa_status"] or "", w["apc_usd"])
         pub_grp = w["publisher_group"] or "other"
+        if yr:
+            yr_total_cnt[yr] += 1
+            yr_oa_buckets[yr][oa_bucket] += 1
+            yr_pub_buckets[yr][pub_grp] += 1
+            if w["apc_usd"] is not None and float(w["apc_usd"]) > 0:
+                yr_apcs[yr].append(float(w["apc_usd"]))
+            lead_g = work_lead_group.get(wid)
+            if lead_g:
+                camp = "north" if lead_g in {"global_north", "high_income"} else "south"
+                yr_camp_total[yr][camp] += 1
+                if oa_bucket == "diamond":
+                    yr_camp_diamond[yr][camp] += 1
         grps = work_groups.get(wid, set())
         lead = work_lead_group.get(wid, "other_or_unspecified")
         corrs = work_corr_groups.get(wid, set())
@@ -870,6 +950,41 @@ def get_north_south_comparison(
             }
         )
 
+    oa_apc_annual = []
+    publisher_annual = []
+    for yr in sorted(yr_total_cnt):
+        tot = max(yr_total_cnt[yr], 1)
+        apcs_y = yr_apcs.get(yr, [])
+        s_tot = yr_camp_total[yr]["south"]
+        n_tot = yr_camp_total[yr]["north"]
+        oa_apc_annual.append(
+            {
+                "year": yr,
+                "total": yr_total_cnt[yr],
+                "diamond_share": round(yr_oa_buckets[yr]["diamond"] / tot, 4),
+                "gold_share": round(yr_oa_buckets[yr]["gold"] / tot, 4),
+                "hybrid_share": round(yr_oa_buckets[yr]["hybrid"] / tot, 4),
+                "green_share": round(yr_oa_buckets[yr]["green"] / tot, 4),
+                "closed_share": round(yr_oa_buckets[yr]["closed"] / tot, 4),
+                "median_apc_usd": round(median(apcs_y), 0) if apcs_y else None,
+                "mean_apc_usd": round(sum(apcs_y) / len(apcs_y), 0) if apcs_y else None,
+                "apc_n": len(apcs_y),
+                "south_diamond_share": round(yr_camp_diamond[yr]["south"] / s_tot, 4) if s_tot else None,
+                "north_diamond_share": round(yr_camp_diamond[yr]["north"] / n_tot, 4) if n_tot else None,
+            }
+        )
+        pb = yr_pub_buckets[yr]
+        publisher_annual.append(
+            {
+                "year": yr,
+                "total": yr_total_cnt[yr],
+                "big5_share": round(pb["big5_commercial"] / tot, 4),
+                "university_press_share": round(pb["university_press"] / tot, 4),
+                "society_share": round(pb["society_nonprofit"] / tot, 4),
+                "other_share": round((pb["other_commercial"] + pb["oa_pure"] + pb["other"]) / tot, 4),
+            }
+        )
+
     payload = {
         "geography_scheme": geography_scheme,
         "total_works": len(work_ids),
@@ -897,6 +1012,8 @@ def get_north_south_comparison(
             ],
         },
         "oa_breakdown": oa_breakdown,
+        "oa_apc_annual": oa_apc_annual,
+        "publisher_annual": publisher_annual,
         "citation_matrix": citation_matrix,
         "publisher_gatekeeping": publisher_gatekeeping,
         "regional_slices": regional_slices,

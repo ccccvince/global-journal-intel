@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_03" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261210_04" />
   <style>
     :root {
       --ink: #1c1917;
@@ -1092,6 +1092,23 @@
           </div>
           <div class="grid lg:grid-cols-2 gap-4">
             <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">9 大领域 × 4 类研究取向交叉矩阵</h3>
+                <span class="sm:hidden text-[10px] text-stone-400">左右滑动 →</span>
+              </div>
+              <p class="text-[11px] text-stone-400 mt-0.5">观察各出版学领域偏向实践案例、政策治理、实证检验还是理论建构；点击单元格下钻论文</p>
+              <div class="overflow-x-auto -mx-1 px-1">
+                <div id="frontier-dom-ori-chart" class="h-72 sm:h-80 mt-3 w-full min-w-[460px]"></div>
+              </div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究取向年度演进（方法论迁移）</h3>
+              <p class="text-[11px] text-stone-400 mt-0.5">追踪出版学研究从个案实践向实证系统与理论批判的年度占比变化</p>
+              <div id="frontier-ori-annual-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+            </div>
+          </div>
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究取向分布</h3>
               <p class="text-[11px] text-stone-400 mt-0.5">与研究方法解耦；点击可查看该取向证据论文</p>
               <div id="frontier-orientations" class="mt-3 space-y-2.5"></div>
@@ -1110,10 +1127,49 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">前沿议题动量四象限（占比 × 年均增速）</h3>
-                <p class="text-xs text-stone-500 mt-0.5">横轴为当前窗口文献占比，纵轴为近 2 年年均发文相对前 3 年年均增速；点击气泡下钻主题论文。</p>
+                <p class="text-xs text-stone-500 mt-0.5">默认采用对数横轴防低占比区拥挤，并开启智能防重叠标注与滚轮缩放；点击气泡下钻主题论文。</p>
+              </div>
+              <div class="inline-flex rounded border border-stone-300 overflow-hidden bg-white text-[11px] shrink-0">
+                <button type="button" data-quad-scale="log" class="frontier-quad-scale px-2.5 py-1 bg-[#1c1917] text-white">对数横轴（防挤）</button>
+                <button type="button" data-quad-scale="linear" class="frontier-quad-scale px-2.5 py-1 text-stone-600">线性横轴</button>
               </div>
             </div>
-            <div id="frontier-topic-quadrant-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+            <div id="frontier-topic-quadrant-chart" class="h-80 sm:h-[420px] mt-3 w-full"></div>
+          </div>
+
+          <div class="grid lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">议题代际演进趋势图（Top 8 出版议题）</h3>
+                  <p class="text-[11px] text-stone-400 mt-0.5">追踪开放获取、同行评审、数字出版、AI 工作流等主题的长期范式更替</p>
+                </div>
+                <div class="inline-flex rounded border border-stone-300 overflow-hidden bg-white text-[11px] shrink-0">
+                  <button type="button" data-evo-mode="share" class="frontier-evo-mode px-2.5 py-1 bg-[#1c1917] text-white">占比 %</button>
+                  <button type="button" data-evo-mode="count" class="frontier-evo-mode px-2.5 py-1 text-stone-600">发文篇数</button>
+                </div>
+              </div>
+              <div id="frontier-topic-evolution-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+            </div>
+            <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">前沿议题突现时间轴（Burst Detection）</h3>
+              <p class="text-[11px] text-stone-400 mt-0.5">朱红色为仍在爆发的当下前沿，藏蓝色为历史阶段性热点；点击条形下钻论文</p>
+              <div id="frontier-topic-burst-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">L1 × L2 期刊内部互引矩阵（知识对话结构）</h3>
+                <p class="text-xs text-stone-500 mt-0.5">纵轴为施引期刊 → 横轴为被引期刊，观测 L1 核心刊是否形成对话闭环及跨层引文流向。</p>
+              </div>
+              <span id="frontier-jcite-meta" class="text-[11px] text-stone-400 font-mono"></span>
+            </div>
+            <div class="sm:hidden text-[10px] text-stone-400 mt-1">左右滑动查看完整矩阵 →</div>
+            <div class="overflow-x-auto -mx-1 px-1">
+              <div id="frontier-journal-cite-matrix-chart" class="h-96 mt-3 w-full min-w-[580px]"></div>
+            </div>
           </div>
           <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
             <div class="flex items-center justify-between gap-2">
@@ -1150,6 +1206,20 @@
                 <option value="fractional">分数计数（Fractional）</option>
               </select>
               <span id="frontier-country-coverage" class="text-[11px] text-stone-400 w-full sm:w-auto"></span>
+            </div>
+          </div>
+          <div class="grid lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex items-center justify-between gap-2">
+                <h4 class="font-editorial text-sm font-bold text-[#1c1917]">全球出版研究地理分布地图（同步切换「谁在写 / 在写谁」）</h4>
+                <span id="frontier-world-map-badge" class="text-[11px] text-stone-400 shrink-0">点击国家下钻</span>
+              </div>
+              <div id="frontier-world-map-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+            </div>
+            <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">国际合著国家网络图（合作枢纽识别）</h4>
+              <p class="text-[11px] text-stone-400 mt-0.5">节点按南北阵营着色、大小对应产出，连线粗细表示跨国合著篇数；点击国家下钻</p>
+              <div id="frontier-country-graph-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
             </div>
           </div>
           <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
@@ -1196,6 +1266,16 @@
               <option value="local_impact">按本地被引 LCS（学科领袖）</option>
               <option value="bridging">按跨界桥梁度（跨国 × 跨议题 × 跨层）</option>
             </select>
+          </div>
+          <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 class="font-editorial text-sm font-bold text-[#1c1917]">核心学者合著网络图谱（学术共同体与桥梁节点）</h4>
+                <p class="text-[11px] text-stone-400 mt-0.5">展示当前排序头部学者间的合作连线，节点按阵营着色、支持缩放拖拽；点击学者节点直接展开合作档案与论文抽屉。</p>
+              </div>
+              <span id="frontier-author-graph-meta" class="text-[11px] text-stone-400 font-mono"></span>
+            </div>
+            <div id="frontier-author-graph-chart" class="h-80 sm:h-96 mt-3 w-full"></div>
           </div>
           <div class="overflow-x-auto bg-white border border-[#e5e2dc] rounded">
             <table class="w-full min-w-[640px] text-xs" id="frontier-authors-table"></table>
@@ -1262,6 +1342,15 @@
 
           <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
             <div class="flex items-center justify-between gap-2">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">理论框架引入与生命周期时间线（首现年 → 峰值年 → 最新活跃）</h4>
+              <span class="sm:hidden text-[10px] text-stone-400">点击气泡下钻</span>
+            </div>
+            <p class="text-[11px] text-stone-400 mt-0.5">横向跨度展示理论在出版学中的延续周期，朱红圆点为峰值年份（大小对应文献量）；点击下钻证据论文。</p>
+            <div id="frontier-theory-timeline-chart" class="h-80 sm:h-96 mt-3 w-full"></div>
+          </div>
+
+          <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+            <div class="flex items-center justify-between gap-2">
               <h4 class="font-editorial text-sm font-bold text-[#1c1917]">核心理论与分析框架追踪榜（24 类）</h4>
               <span class="sm:hidden text-[10px] text-stone-400">左右滑动 →</span>
             </div>
@@ -1318,6 +1407,19 @@
               <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[420px] text-xs" id="frontier-ns-cite-matrix"></table></div>
               <h4 class="font-editorial text-sm font-bold text-[#1c1917] mt-5 mb-2">出版商阵营守门结构</h4>
               <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[420px] text-xs" id="frontier-ns-pub-table"></table></div>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">OA 模式占比与中位 APC 价格逐年演进</h4>
+              <p class="text-[11px] text-stone-400 mt-0.5">左轴为 Diamond OA / Gold OA / 闭源订阅占比，右轴为当年中位 APC（美元）变化曲线</p>
+              <div id="frontier-ns-apc-annual-chart" class="h-64 sm:h-72 mt-3 w-full"></div>
+            </div>
+            <div class="lg:col-span-6 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">出版商阵营集中度逐年趋势（寡头 vs 大学社 / 学会）</h4>
+              <p class="text-[11px] text-stone-400 mt-0.5">观测五大商业出版集团、大学出版社、学会/非营利与其他出版商的年度份额迁移</p>
+              <div id="frontier-ns-pub-annual-chart" class="h-64 sm:h-72 mt-3 w-full"></div>
             </div>
           </div>
 
@@ -1843,6 +1945,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261210_03"></script>
+  <script src="/static/app.js?v=20261210_04"></script>
 </body>
 </html>

@@ -21,12 +21,15 @@ from .analytics import (
     _base_joins,
     _filters,
     clear_analysis_cache,
+    get_author_coauthorship_graph,
     get_author_detail,
     get_author_stats,
     get_highly_cited,
+    get_journal_citation_matrix,
     get_journal_stats,
     get_meta,
     get_overview,
+    get_topic_evolution_and_bursts,
     get_topic_stats,
     get_work_detail,
     list_works,
@@ -157,6 +160,8 @@ def _sanitize_overview_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     out["vip_locked"] = True
     out["preview_limit"] = PREVIEW_TOP_LIMIT
     out["annual"] = []
+    out["orientation_annual"] = []
+    out["domain_orientation_matrix"] = {"domains": [], "orientations": [], "cells": []}
     out["domains"], out["domains_total"] = _preview_slice(data.get("domains", []))
     out["orientations"], out["orientations_total"] = _preview_slice(data.get("orientations", []))
     out["countries"], out["countries_total"] = _preview_slice(data.get("countries", []))
@@ -167,7 +172,9 @@ def _sanitize_countries_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(data)
     out["vip_locked"] = True
     out["preview_limit"] = PREVIEW_TOP_LIMIT
+    out["map_countries"] = []
     out["rca_heatmap"] = {"countries": [], "topics": [], "cells": []}
+    out["coauthorship_graph"] = {"nodes": [], "links": []}
     out["top_countries"], out["top_countries_total"] = _preview_slice(data.get("top_countries", []))
     out["self_vs_external"], out["self_vs_external_total"] = _preview_slice(data.get("self_vs_external", []))
     out["coauthorship_pairs"], out["coauthorship_pairs_total"] = _preview_slice(data.get("coauthorship_pairs", []))
@@ -190,6 +197,7 @@ def _sanitize_flow_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     out["sankey"] = {"nodes": [], "links": []}
     out["inflow_annual"] = {"fields": [], "rows": []}
     out["diffusion_lag"] = []
+    out["theory_timeline"] = []
     out["theories"], out["theories_total"] = _preview_slice(data.get("theories", []))
     return out
 
@@ -203,6 +211,8 @@ def _sanitize_north_south_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     pr["annual"] = []
     out["parachute_research"] = pr
     out["oa_breakdown"] = []
+    out["oa_apc_annual"] = []
+    out["publisher_annual"] = []
     out["publisher_gatekeeping"], out["publisher_gatekeeping_total"] = _preview_slice(data.get("publisher_gatekeeping", []))
     out["regional_slices"], out["regional_slices_total"] = _preview_slice(data.get("regional_slices", []))
     return out
@@ -313,11 +323,19 @@ def frontier_journals(
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    items = get_journal_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code)
+    doc_types = _parse_types(types)
+    items = get_journal_stats(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code)
     if not access["is_vip"]:
         sliced, total = _preview_slice(items)
-        return {"items": sliced, "total_count": total, "vip_locked": True, "preview_limit": PREVIEW_TOP_LIMIT}
-    return {"items": items, "total_count": len(items), "vip_locked": False}
+        return {
+            "items": sliced,
+            "citation_matrix": {"journals": [], "cells": [], "total_edges": 0},
+            "total_count": total,
+            "vip_locked": True,
+            "preview_limit": PREVIEW_TOP_LIMIT,
+        }
+    cmat = get_journal_citation_matrix(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code)
+    return {"items": items, "citation_matrix": cmat, "total_count": len(items), "vip_locked": False}
 
 
 @router.get("/topics")
@@ -332,11 +350,26 @@ def frontier_topics(
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
-    items = get_topic_stats(scope_mode, from_year, to_year, _parse_types(types), exclude_publications, exclude_book_history, domain_code)
+    doc_types = _parse_types(types)
+    items = get_topic_stats(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code)
     if not access["is_vip"]:
         sliced, total = _preview_slice(items)
-        return {"items": sliced, "total_count": total, "vip_locked": True, "preview_limit": PREVIEW_TOP_LIMIT}
-    return {"items": items, "total_count": len(items), "vip_locked": False}
+        return {
+            "items": sliced,
+            "evolution": {"years": [], "topics": [], "rows": []},
+            "bursts": [],
+            "total_count": total,
+            "vip_locked": True,
+            "preview_limit": PREVIEW_TOP_LIMIT,
+        }
+    evo = get_topic_evolution_and_bursts(scope_mode, from_year, to_year, doc_types, exclude_publications, exclude_book_history, domain_code)
+    return {
+        "items": items,
+        "evolution": evo["evolution"],
+        "bursts": evo["bursts"],
+        "total_count": len(items),
+        "vip_locked": False,
+    }
 
 
 @router.get("/countries")
@@ -387,13 +420,23 @@ def frontier_authors(
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year)
+    doc_types = _parse_types(types)
     items = get_author_stats(
-        scope_mode, from_year, to_year, _parse_types(types), sort_by, exclude_publications, exclude_book_history, domain_code, limit
+        scope_mode, from_year, to_year, doc_types, sort_by, exclude_publications, exclude_book_history, domain_code, limit
     )
     if not access["is_vip"]:
         sliced, total = _preview_slice(items)
-        return {"items": sliced, "total_count": total, "vip_locked": True, "preview_limit": PREVIEW_TOP_LIMIT}
-    return {"items": items, "total_count": len(items), "vip_locked": False}
+        return {
+            "items": sliced,
+            "coauthorship_graph": {"nodes": [], "links": []},
+            "total_count": total,
+            "vip_locked": True,
+            "preview_limit": PREVIEW_TOP_LIMIT,
+        }
+    graph = get_author_coauthorship_graph(
+        scope_mode, from_year, to_year, doc_types, sort_by, exclude_publications, exclude_book_history, domain_code, top_authors=items
+    )
+    return {"items": items, "coauthorship_graph": graph, "total_count": len(items), "vip_locked": False}
 
 
 @router.get("/authors/{author_id}", dependencies=[Depends(require_frontier_access)])

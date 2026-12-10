@@ -9,6 +9,10 @@
     vipLocked: true,
     charts: {},
     echartsLoading: null,
+    worldMapLoading: null,
+    quadScale: "log", // log | linear
+    evoMode: "share", // share | count
+    lastTopicsRes: null,
     flowData: null,
     nsFocus: "mirror", // mirror | south | north
     nsData: null,
@@ -71,6 +75,22 @@
       });
     }
     await state.echartsLoading;
+  }
+
+  async function ensureWorldMap() {
+    await ensureEcharts();
+    if (window.echarts?.getMap?.("world")) return;
+    if (!state.worldMapLoading) {
+      state.worldMapLoading = fetch("/static/world.geojson?v=1")
+        .then((r) => {
+          if (!r.ok) throw new Error("world.geojson load failed");
+          return r.json();
+        })
+        .then((geo) => {
+          window.echarts.registerMap("world", geo);
+        });
+    }
+    await state.worldMapLoading;
   }
 
   function mountChart(domId, option, onClick) {
@@ -382,41 +402,447 @@
         .join("") || `<div class="text-xs text-stone-400">暂无数据</div>`) +
       vipListTail(cRows.length, data.countries_total || cRows.length, "个国家");
 
-    // Annual Chart (ECharts or VIP Mosaic)
+    // Annual Chart + Domain x Orientation Matrix + Orientation Annual Shift
     if (state.vipLocked) {
       renderMosaicChart("frontier-annual-chart", "bar", "年度发文量与全局被引演进图");
+      renderMosaicChart("frontier-dom-ori-chart", "heatmap", "9 大领域 × 4 类研究取向交叉矩阵");
+      renderMosaicChart("frontier-ori-annual-chart", "bar", "研究取向年度演进（方法论迁移）");
       return;
     }
     const annual = data.annual || [];
     if (!annual.length) {
       emptyChart("frontier-annual-chart");
+    } else {
+      await ensureEcharts();
+      const mob = isMobile();
+      mountChart("frontier-annual-chart", {
+        tooltip: { trigger: "axis" },
+        legend: { top: 0, textStyle: { fontSize: mob ? 10 : 11 } },
+        grid: { left: mob ? 38 : 48, right: mob ? 40 : 56, top: 34, bottom: 26 },
+        xAxis: { type: "category", data: annual.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: [
+          { type: "value", name: mob ? "篇" : "发文量", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+          { type: "value", name: mob ? "被引" : "总被引", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { show: false } },
+        ],
+        series: [
+          { name: "发文量", type: "bar", data: annual.map((r) => r.works), itemStyle: { color: PALETTE.accent, borderRadius: [3, 3, 0, 0] }, barMaxWidth: mob ? 18 : 28 },
+          { name: "全局被引", type: "line", yAxisIndex: 1, smooth: 0.25, data: annual.map((r) => r.citations), itemStyle: { color: PALETTE.navy }, lineStyle: { width: 2 } },
+        ],
+      });
+    }
+
+    // Chart #7a: 9 Domains x 4 Research Orientations Heatmap
+    const domMat = data.domain_orientation_matrix || { domains: [], orientations: [], cells: [] };
+    if (!domMat.cells || !domMat.cells.length) {
+      emptyChart("frontier-dom-ori-chart", "当前切片暂无足够领域 × 取向交叉样本。");
+    } else {
+      await ensureEcharts();
+      const mob = isMobile();
+      const xOri = domMat.orientations.map((o) => (mob ? o.label.slice(0, 4) : o.label));
+      const yDom = domMat.domains.map((d) => `${d.code} ${d.name.slice(0, mob ? 5 : 8)}`);
+      mountChart(
+        "frontier-dom-ori-chart",
+        {
+          tooltip: {
+            formatter: (p) => {
+              const d = p.data;
+              return `<b>${esc(d.domainCode)} ${esc(d.domainName)} × ${esc(d.oriLabel)}</b><br/>文献数：${fmt(d.works)} 篇<br/>占该领域比例：<b>${pct(d.share)}</b>`;
+            },
+          },
+          grid: { left: mob ? 98 : 132, right: 18, top: 14, bottom: 52 },
+          xAxis: { type: "category", data: xOri, axisLabel: { fontSize: 10, rotate: mob ? 16 : 0 }, splitArea: { show: true } },
+          yAxis: { type: "category", data: yDom, axisLabel: { fontSize: 10 }, splitArea: { show: true } },
+          visualMap: {
+            min: 0,
+            max: 70,
+            orient: "horizontal",
+            left: "center",
+            bottom: 0,
+            itemHeight: 110,
+            itemWidth: 10,
+            textStyle: { fontSize: 10 },
+            inRange: { color: ["#faf9f6", "#e8dfd5", "#d88a6c", "#bf462b", "#7c2312"] },
+          },
+          series: [
+            {
+              type: "heatmap",
+              data: domMat.cells.map((c) => ({
+                value: [c.ori_idx, c.domain_idx, Number((c.share * 100).toFixed(1))],
+                works: c.works,
+                share: c.share,
+                domainCode: c.domain_code,
+                domainName: c.domain_name,
+                orientation: c.orientation,
+                oriLabel: c.orientation_label,
+              })),
+              label: {
+                show: true,
+                formatter: (p) => (p.data.works > 0 ? `${Math.round(p.data.value[2])}%` : ""),
+                fontSize: 10,
+                color: "#1c1917",
+              },
+            },
+          ],
+        },
+        (p) => {
+          const d = p.data;
+          if (d?.works) {
+            openWorksList(`${d.domainName} × ${d.oriLabel}`, params({ domain_code: d.domainCode, orientation: d.orientation, per_page: 100 }).toString());
+          }
+        }
+      );
+    }
+
+    // Chart #7b: Research Orientation Annual Evolution
+    const oriAnn = data.orientation_annual || [];
+    if (!oriAnn.length) {
+      emptyChart("frontier-ori-annual-chart", "暂无年度研究取向数据。");
+    } else {
+      await ensureEcharts();
+      const mob = isMobile();
+      const oriDefs = [
+        ["practice_workflow", "实践案例与工作流", PALETTE.accent],
+        ["policy_industry_governance", "政策与行业治理", PALETTE.navy],
+        ["empirical_publishing_system", "出版系统实证", PALETTE.teal],
+        ["theory_critique", "理论建构与批判", PALETTE.ochre],
+      ];
+      mountChart("frontier-ori-annual-chart", {
+        tooltip: { trigger: "axis" },
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+        grid: { left: mob ? 38 : 44, right: 14, top: 34, bottom: 26 },
+        xAxis: { type: "category", data: oriAnn.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: { type: "value", name: "篇", nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+        series: oriDefs.map(([k, lbl, col]) => ({
+          name: lbl,
+          type: "line",
+          stack: "ori",
+          smooth: 0.25,
+          areaStyle: { opacity: 0.35 },
+          symbol: "none",
+          itemStyle: { color: col },
+          data: oriAnn.map((r) => r[k] || 0),
+        })),
+      });
+    }
+  }
+
+  // ==================== View 2: Journals & Topic Momentum ====================
+  async function renderTopicQuadrant(tItems) {
+    const quadColors = {
+      "新兴前沿": PALETTE.accent,
+      "主流热点": PALETTE.navy,
+      "成熟基石": PALETTE.teal,
+      "缓行/小众": PALETTE.muted,
+    };
+    const activeTopics = (tItems || []).filter((t) => t.works > 0);
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-topic-quadrant-chart", "scatter", "前沿议题动量四象限散点图");
+      return;
+    }
+    if (!activeTopics.length) {
+      emptyChart("frontier-topic-quadrant-chart");
       return;
     }
     await ensureEcharts();
     const mob = isMobile();
-    mountChart("frontier-annual-chart", {
-      tooltip: { trigger: "axis" },
-      legend: { top: 0, textStyle: { fontSize: mob ? 10 : 11 } },
-      grid: { left: mob ? 38 : 48, right: mob ? 40 : 56, top: 34, bottom: 26 },
-      xAxis: { type: "category", data: annual.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
-      yAxis: [
-        { type: "value", name: mob ? "篇" : "发文量", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
-        { type: "value", name: mob ? "被引" : "总被引", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11, formatter: compactAxis }, splitLine: { show: false } },
-      ],
-      series: [
-        { name: "发文量", type: "bar", data: annual.map((r) => r.works), itemStyle: { color: PALETTE.accent, borderRadius: [3, 3, 0, 0] }, barMaxWidth: mob ? 18 : 28 },
-        { name: "全局被引", type: "line", yAxisIndex: 1, smooth: 0.25, data: annual.map((r) => r.citations), itemStyle: { color: PALETTE.navy }, lineStyle: { width: 2 } },
-      ],
+    const useLog = state.quadScale === "log";
+    const shares = activeTopics.map((t) => Number((t.share * 100).toFixed(2))).sort((a, b) => a - b);
+    const medianShare = shares[Math.floor(shares.length / 2)] || 2.5;
+    const maxShare = Math.max(25, Math.ceil((shares[shares.length - 1] || 20) * 1.18));
+
+    const seriesGroups = ["新兴前沿", "主流热点", "成熟基石", "缓行/小众"].map((q, qIdx) => ({
+      name: q,
+      type: "scatter",
+      symbolSize: (val) =>
+        mob
+          ? Math.max(8, Math.min(24, Math.sqrt(val[2] || 1) * 1.8))
+          : Math.max(10, Math.min(34, Math.sqrt(val[2] || 1) * 2.5)),
+      itemStyle: { color: quadColors[q], opacity: 0.86, borderColor: "#ffffff", borderWidth: 1 },
+      label: {
+        show: true,
+        position: "top",
+        distance: 4,
+        formatter: (p) => p.data.shortName,
+        fontSize: mob ? 9 : 10,
+        color: "#292524",
+      },
+      labelLayout: { hideOverlap: true, moveOverlap: "shiftY" },
+      markLine:
+        qIdx === 0
+          ? {
+              silent: true,
+              symbol: "none",
+              lineStyle: { type: "dashed", color: "#d6d3cd", width: 1 },
+              label: { fontSize: 10, color: "#78716c" },
+              data: [
+                { yAxis: 15, name: "增速 +15%" },
+                { xAxis: Math.max(useLog ? 0.25 : 0.1, Number(medianShare.toFixed(1))), name: "占比中位" },
+              ],
+            }
+          : undefined,
+      data: activeTopics
+        .filter((t) => t.quadrant === q)
+        .map((t) => {
+          const sharePct = Number((t.share * 100).toFixed(2));
+          return {
+            value: [
+              useLog ? Math.max(0.2, sharePct) : sharePct,
+              Number((Math.max(-1, Math.min(3, t.growth_rate)) * 100).toFixed(1)),
+              t.works,
+            ],
+            rawSharePct: sharePct,
+            topicCode: t.topic_code,
+            topicName: t.topic_name,
+            shortName: t.topic_name.slice(0, mob ? 6 : 9),
+            works: t.works,
+            rawGrowth: t.growth_rate,
+          };
+        }),
+    }));
+
+    mountChart(
+      "frontier-topic-quadrant-chart",
+      {
+        tooltip: {
+          formatter: (p) => {
+            const d = p.data;
+            return `<b>${esc(d.topicName)}</b> (${esc(d.topicCode)})<br/>文献量：${fmt(d.works)} 篇<br/>占比：${d.rawSharePct}%<br/>年均增速：${signedPct(d.rawGrowth)}`;
+          },
+        },
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: mob ? 10 : 11 } },
+        dataZoom: [
+          { type: "inside", xAxisIndex: 0 },
+          { type: "inside", yAxisIndex: 0 },
+        ],
+        grid: { left: mob ? 44 : 56, right: mob ? 18 : 28, top: 42, bottom: 42 },
+        xAxis: useLog
+          ? {
+              type: "log",
+              min: 0.18,
+              max: Math.max(30, maxShare),
+              name: "占比 (% · 对数刻度)",
+              nameLocation: "middle",
+              nameGap: 24,
+              axisLabel: { fontSize: mob ? 10 : 11, formatter: (v) => `${v}%` },
+              splitLine: { lineStyle: { color: "#f1efe9" } },
+            }
+          : {
+              type: "value",
+              min: 0,
+              max: maxShare,
+              name: "占比 (%)",
+              nameLocation: "middle",
+              nameGap: 24,
+              axisLabel: { fontSize: mob ? 10 : 11, formatter: "{value}%" },
+              splitLine: { lineStyle: { color: "#f1efe9" } },
+            },
+        yAxis: {
+          type: "value",
+          name: mob ? "增速%" : "年均增速 (%)",
+          nameTextStyle: { fontSize: mob ? 10 : 11 },
+          axisLabel: { fontSize: mob ? 10 : 11, formatter: "{value}%" },
+          splitLine: { lineStyle: { color: "#f1efe9" } },
+        },
+        series: seriesGroups,
+      },
+      (p) => {
+        if (p.data?.topicCode) {
+          openWorksList(`主题：${p.data.topicName}`, params({ topic_code: p.data.topicCode, per_page: 100 }).toString());
+        }
+      }
+    );
+  }
+
+  async function renderTopicEvolution(evo) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-topic-evolution-chart", "bar", "议题代际演进趋势图（Top 8 主题）");
+      return;
+    }
+    const years = evo?.years || [];
+    const topics = evo?.topics || [];
+    const rows = evo?.rows || [];
+    if (!years.length || !topics.length) {
+      emptyChart("frontier-topic-evolution-chart", "当前时间窗暂无议题年度演进数据。");
+      return;
+    }
+    await ensureEcharts();
+    const mob = isMobile();
+    const isShare = state.evoMode === "share";
+    const colors = [PALETTE.accent, PALETTE.navy, PALETTE.teal, PALETTE.ochre, "#7c3aed", "#0284c7", "#be123c", "#64748b"];
+    mountChart("frontier-topic-evolution-chart", {
+      tooltip: {
+        trigger: "axis",
+        valueFormatter: (v) => (isShare ? `${Number(v).toFixed(1)}%` : `${fmt(v)} 篇`),
+      },
+      legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+      grid: { left: mob ? 38 : 46, right: 14, top: 34, bottom: 26 },
+      xAxis: { type: "category", data: years, axisLabel: { fontSize: mob ? 10 : 11 } },
+      yAxis: {
+        type: "value",
+        name: isShare ? "占比%" : "篇",
+        nameTextStyle: { fontSize: 10 },
+        axisLabel: { fontSize: mob ? 10 : 11, formatter: isShare ? "{value}%" : compactAxis },
+        splitLine: { lineStyle: { color: "#f1efe9" } },
+      },
+      series: topics.map((tp, idx) => ({
+        name: tp.name.slice(0, 8),
+        type: "line",
+        stack: "topics",
+        smooth: 0.25,
+        symbol: "none",
+        areaStyle: { opacity: 0.34 },
+        itemStyle: { color: colors[idx % colors.length] },
+        data: rows.map((r) => (isShare ? Number(((r.shares?.[tp.code] || 0) * 100).toFixed(1)) : r.counts?.[tp.code] || 0)),
+      })),
     });
   }
 
-  // ==================== View 2: Journals & Topic Momentum ====================
+  async function renderTopicBursts(bursts, evoYears) {
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-topic-burst-chart", "divergence", "前沿议题突现时间轴（Burst Detection）");
+      return;
+    }
+    if (!bursts || !bursts.length) {
+      emptyChart("frontier-topic-burst-chart", "当前时间窗跨度较短（建议切到 2000–2026 或 2016–2026）暂无显著突现。");
+      return;
+    }
+    await ensureEcharts();
+    const mob = isMobile();
+    const items = [...bursts].slice(0, 12).reverse();
+    const minY = Math.min(...(evoYears || items.map((b) => b.start_year)));
+    const maxY = Math.max(...(evoYears || items.map((b) => b.end_year)));
+    mountChart(
+      "frontier-topic-burst-chart",
+      {
+        tooltip: {
+          formatter: (p) => {
+            const d = p.data;
+            return `<b>${esc(d.topicName)}</b><br/>突现窗口：<b>${d.startYear}–${d.endYear}</b>（峰值 ${d.peakYear}）<br/>突现强度：<b>${d.strength}</b> · 窗口发文 ${fmt(d.burstWorks)} 篇<br/>状态：${d.activeNow ? "仍在爆发的当下前沿" : "历史阶段性热点"}`;
+          },
+        },
+        grid: { left: mob ? 88 : 116, right: mob ? 14 : 20, top: 14, bottom: 26 },
+        xAxis: { type: "value", min: minY, max: maxY + 0.6, axisLabel: { fontSize: 10, formatter: (v) => String(Math.round(v)) }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+        yAxis: { type: "category", data: items.map((b) => b.topic_name.slice(0, mob ? 6 : 8)), axisLabel: { fontSize: 10 } },
+        series: [
+          {
+            type: "custom",
+            renderItem: (params, api) => {
+              const yIdx = api.value(0);
+              const startPt = api.coord([api.value(1), yIdx]);
+              const endPt = api.coord([api.value(2) + 0.45, yIdx]);
+              const peakPt = api.coord([api.value(3) + 0.22, yIdx]);
+              const active = api.value(4) === 1;
+              const barH = mob ? 9 : 11;
+              const fill = active ? PALETTE.accent : PALETTE.navy;
+              return {
+                type: "group",
+                children: [
+                  {
+                    type: "rect",
+                    shape: { x: startPt[0], y: startPt[1] - barH / 2, width: Math.max(8, endPt[0] - startPt[0]), height: barH, r: 3 },
+                    style: { fill, opacity: active ? 0.88 : 0.68 },
+                  },
+                  {
+                    type: "circle",
+                    shape: { cx: peakPt[0], cy: peakPt[1], r: 3.5 },
+                    style: { fill: "#ffffff", stroke: fill, lineWidth: 1.8 },
+                  },
+                ],
+              };
+            },
+            data: items.map((b, idx) => ({
+              value: [idx, b.start_year, b.end_year, b.peak_year, b.active_now ? 1 : 0],
+              topicCode: b.topic_code,
+              topicName: b.topic_name,
+              startYear: b.start_year,
+              endYear: b.end_year,
+              peakYear: b.peak_year,
+              strength: b.strength,
+              burstWorks: b.burst_works,
+              activeNow: b.active_now,
+            })),
+          },
+        ],
+      },
+      (p) => {
+        if (p.data?.topicCode) {
+          openWorksList(`突现议题：${p.data.topicName}`, params({ topic_code: p.data.topicCode, per_page: 100 }).toString());
+        }
+      }
+    );
+  }
+
+  async function renderJournalCitationMatrix(cmat) {
+    const metaEl = $("frontier-jcite-meta");
+    if (state.vipLocked) {
+      if (metaEl) metaEl.textContent = "VIP 专属矩阵";
+      renderMosaicChart("frontier-journal-cite-matrix-chart", "heatmap", "L1 × L2 期刊内部互引矩阵");
+      return;
+    }
+    const journals = cmat?.journals || [];
+    const cells = cmat?.cells || [];
+    if (metaEl) metaEl.textContent = `语料内部互引边：${fmt(cmat?.total_edges || 0)} 条`;
+    if (!journals.length || !cells.length) {
+      emptyChart("frontier-journal-cite-matrix-chart", "当前切片暂无足够期刊内部互引边。");
+      return;
+    }
+    await ensureEcharts();
+    const shortJ = (j) => `${j.layer === "core_seed" ? "[L1] " : ""}${(j.name_zh || j.name).slice(0, 9)}`;
+    const labels = journals.map(shortJ);
+    const nonSelf = cells.filter((c) => c.citing_idx !== c.cited_idx).map((c) => c.edges).sort((a, b) => a - b);
+    const vmax = Math.max(10, nonSelf[Math.floor(nonSelf.length * 0.92)] || 50);
+    mountChart(
+      "frontier-journal-cite-matrix-chart",
+      {
+        tooltip: {
+          formatter: (p) => {
+            const d = p.data;
+            return `<b>施引：</b>${esc(d.citingName)}<br/><b>被引：</b>${esc(d.citedName)}<br/>互引次数：<b>${fmt(d.edges)}</b> 条`;
+          },
+        },
+        grid: { left: 132, right: 20, top: 14, bottom: 92 },
+        xAxis: { type: "category", data: labels, axisLabel: { rotate: 34, fontSize: 10 }, splitArea: { show: true } },
+        yAxis: { type: "category", data: labels, axisLabel: { fontSize: 10 }, splitArea: { show: true } },
+        visualMap: {
+          min: 0,
+          max: vmax,
+          orient: "horizontal",
+          left: "center",
+          bottom: 0,
+          itemHeight: 130,
+          itemWidth: 10,
+          textStyle: { fontSize: 10 },
+          inRange: { color: ["#faf9f6", "#e6d8cc", "#d88a6c", "#bf462b", "#7c2312"] },
+        },
+        series: [
+          {
+            type: "heatmap",
+            data: cells.map((c) => ({
+              value: [c.cited_idx, c.citing_idx, c.edges],
+              edges: c.edges,
+              citingName: c.citing_name,
+              citedName: c.cited_name,
+              citingSourceId: c.citing_source_id,
+            })),
+            label: { show: true, formatter: (p) => (p.data.edges >= 5 ? fmt(p.data.edges) : ""), fontSize: 9, color: "#1c1917" },
+          },
+        ],
+      },
+      (p) => {
+        if (p.data?.citingSourceId) {
+          openWorksList(`施引期刊：${p.data.citingName}`, params({ source_id: p.data.citingSourceId, per_page: 100 }).toString());
+        }
+      }
+    );
+  }
+
   async function loadJournals() {
     const [jRes, tRes] = await Promise.all([
       api(`/api/frontier/journals?${params()}`),
       api(`/api/frontier/topics?${params()}`),
     ]);
     state.vipLocked = !!(jRes.vip_locked || tRes.vip_locked);
+    state.lastTopicsRes = tRes;
     syncVipBanner();
     const jItems = jRes.items || [];
     const tItems = tRes.items || [];
@@ -438,74 +864,12 @@
       jRes.total_count ?? jItems.length
     );
 
-    const quadColors = {
-      "新兴前沿": PALETTE.accent,
-      "主流热点": PALETTE.navy,
-      "成熟基石": PALETTE.teal,
-      "缓行/小众": PALETTE.muted,
-    };
-    const activeTopics = tItems.filter((t) => t.works > 0);
-    if (state.vipLocked) {
-      renderMosaicChart("frontier-topic-quadrant-chart", "scatter", "前沿议题动量四象限散点图");
-    } else if (!activeTopics.length) {
-      emptyChart("frontier-topic-quadrant-chart");
-    } else {
-      await ensureEcharts();
-      const mob = isMobile();
-      const topLabeled = new Set(
-        [...activeTopics]
-          .sort((a, b) => (b.works || 0) - (a.works || 0))
-          .slice(0, mob ? 7 : 18)
-          .map((t) => t.topic_code)
-      );
-      const seriesGroups = ["新兴前沿", "主流热点", "成熟基石", "缓行/小众"].map((q) => ({
-        name: q,
-        type: "scatter",
-        symbolSize: (val) =>
-          mob
-            ? Math.max(9, Math.min(26, Math.sqrt(val[2] || 1) * 2.2))
-            : Math.max(12, Math.min(40, Math.sqrt(val[2] || 1) * 3.2)),
-        itemStyle: { color: quadColors[q], opacity: 0.85 },
-        label: {
-          show: true,
-          position: "top",
-          formatter: (p) => (topLabeled.has(p.data.topicCode) ? p.data.shortName : ""),
-          fontSize: mob ? 9 : 10,
-          color: "#44403c",
-        },
-        data: activeTopics
-          .filter((t) => t.quadrant === q)
-          .map((t) => ({
-            value: [Number((t.share * 100).toFixed(2)), Number((Math.max(-1, Math.min(3, t.growth_rate)) * 100).toFixed(1)), t.works],
-            topicCode: t.topic_code,
-            topicName: t.topic_name,
-            shortName: t.topic_name.slice(0, mob ? 5 : 8),
-            works: t.works,
-            rawGrowth: t.growth_rate,
-          })),
-      }));
-      mountChart(
-        "frontier-topic-quadrant-chart",
-        {
-          tooltip: {
-            formatter: (p) => {
-              const d = p.data;
-              return `<b>${esc(d.topicName)}</b> (${esc(d.topicCode)})<br/>文献量：${fmt(d.works)} 篇<br/>占比：${d.value[0]}%<br/>年均增速：${signedPct(d.rawGrowth)}`;
-            },
-          },
-          legend: { top: 0, type: "scroll", textStyle: { fontSize: mob ? 10 : 11 } },
-          grid: { left: mob ? 42 : 52, right: mob ? 14 : 24, top: 38, bottom: 36 },
-          xAxis: { type: "value", name: "占比 (%)", nameLocation: "middle", nameGap: 22, axisLabel: { fontSize: mob ? 10 : 11 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
-          yAxis: { type: "value", name: mob ? "增速%" : "年均增速 (%)", nameTextStyle: { fontSize: mob ? 10 : 11 }, axisLabel: { fontSize: mob ? 10 : 11 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
-          series: seriesGroups,
-        },
-        (p) => {
-          if (p.data?.topicCode) {
-            openWorksList(`主题：${p.data.topicName}`, params({ topic_code: p.data.topicCode, per_page: 100 }).toString());
-          }
-        }
-      );
-    }
+    await Promise.all([
+      renderTopicQuadrant(tItems),
+      renderTopicEvolution(tRes.evolution),
+      renderTopicBursts(tRes.bursts, tRes.evolution?.years),
+      renderJournalCitationMatrix(jRes.citation_matrix),
+    ]);
 
     $("frontier-topics-table").innerHTML = tableShell(
       ["代码", "出版学二级主题", "象限", "文献量", "占比", "篇均被引", "近 2 年量", "年均增速"],
@@ -540,6 +904,144 @@
     syncVipBanner();
 
     $("frontier-country-coverage").textContent = `覆盖 ${fmt(data.coverage_works)} / ${fmt(data.total_works)} 篇（${pct(data.coverage_rate)}）`;
+
+    // Chart #6: Dual-Perspective World Choropleth Map
+    const mapRows = data.map_countries || [];
+    const mapBadge = $("frontier-world-map-badge");
+    if (mapBadge) {
+      mapBadge.textContent = perspective === "producer" ? "当前视角：作者所在国（谁在写）" : "当前视角：研究对象国（在写谁）";
+    }
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-world-map-chart", "heatmap", "全球出版研究地理分布世界地图");
+    } else if (!mapRows.length) {
+      emptyChart("frontier-world-map-chart", "当前视角暂无国家分布数据。");
+    } else {
+      try {
+        await ensureWorldMap();
+        const vals = mapRows.map((c) => Number(c.works || 0)).sort((a, b) => a - b);
+        const capMax = Math.max(10, vals[Math.max(0, vals.length - 2)] || vals[vals.length - 1] || 50);
+        mountChart(
+          "frontier-world-map-chart",
+          {
+            tooltip: {
+              trigger: "item",
+              formatter: (p) => {
+                const d = p.data;
+                if (!d || !d.works) return `${esc(p.name)}：当前切片暂无文献`;
+                return `<b>${esc(d.nameZh)} (${esc(d.code)})</b><br/>${perspective === "producer" ? "作者发文" : "被研究篇数"}：<b>${fmt(d.works)}</b> 篇（${pct(d.share)}）<br/>篇均被引：${Number(d.meanCitations || 0).toFixed(1)} · OA 占比：${pct(d.oaShare)}`;
+              },
+            },
+            visualMap: {
+              min: 0,
+              max: capMax,
+              left: 10,
+              bottom: 10,
+              itemWidth: 10,
+              itemHeight: 84,
+              text: ["高", "低"],
+              textStyle: { fontSize: 10 },
+              inRange: { color: ["#f3efe9", "#e8c4b0", "#d97757", "#bf462b", "#7c2312"] },
+            },
+            series: [
+              {
+                type: "map",
+                map: "world",
+                roam: true,
+                zoom: 1.15,
+                emphasis: { label: { show: false }, itemStyle: { areaColor: "#1b2a4a" } },
+                itemStyle: { areaColor: "#f5f4f0", borderColor: "#d6d3cd", borderWidth: 0.6 },
+                data: mapRows.map((c) => ({
+                  name: c.code,
+                  value: c.works,
+                  code: c.code,
+                  nameZh: c.name_zh,
+                  works: c.works,
+                  share: c.share,
+                  meanCitations: c.mean_citations,
+                  oaShare: c.oa_share,
+                })),
+              },
+            ],
+          },
+          (p) => {
+            const d = p.data;
+            if (!d?.code || !d.works) return;
+            const extra = perspective === "producer" ? { country: d.code, per_page: 100 } : { study_country: d.code, per_page: 100 };
+            openWorksList(`${perspective === "producer" ? "作者国" : "研究对象国"}：${d.nameZh}`, params(extra).toString());
+          }
+        );
+      } catch (_) {
+        emptyChart("frontier-world-map-chart", "世界地图底图加载失败，请刷新重试。");
+      }
+    }
+
+    // Chart #3b: International Country Co-authorship Network Graph
+    const cGraph = data.coauthorship_graph || { nodes: [], links: [] };
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-country-graph-chart", "scatter", "国际合著国家网络图谱");
+    } else if (!cGraph.nodes.length || !cGraph.links.length) {
+      emptyChart("frontier-country-graph-chart", "当前切片暂无足够国际合著连线。");
+    } else {
+      await ensureEcharts();
+      const campCats = [
+        { name: "全球北方", itemStyle: { color: PALETTE.navy } },
+        { name: "中国", itemStyle: { color: PALETTE.accent } },
+        { name: "全球南方", itemStyle: { color: PALETTE.teal } },
+        { name: "其他", itemStyle: { color: PALETTE.muted } },
+      ];
+      const catIdx = (g) => (g === "global_north" || g === "high_income" ? 0 : g === "china" ? 1 : g === "global_south" || g === "global_south_excluding_china" || g === "middle_low_income" ? 2 : 3);
+      mountChart(
+        "frontier-country-graph-chart",
+        {
+          tooltip: {
+            formatter: (p) => {
+              if (p.dataType === "edge") return `<b>${esc(p.data.sourceName)} ↔ ${esc(p.data.targetName)}</b><br/>跨国合著：<b>${fmt(p.data.works)}</b> 篇`;
+              return `<b>${esc(p.data.name)} (${esc(p.data.code)})</b><br/>核心产出：${fmt(p.data.works)} 篇`;
+            },
+          },
+          legend: { top: 0, textStyle: { fontSize: 10 } },
+          series: [
+            {
+              type: "graph",
+              layout: "force",
+              roam: true,
+              draggable: true,
+              categories: campCats,
+              force: { repulsion: 160, edgeLength: [42, 110], gravity: 0.14 },
+              label: { show: true, position: "right", fontSize: 10, color: "#1c1917" },
+              labelLayout: { hideOverlap: true },
+              emphasis: { focus: "adjacency" },
+              lineStyle: { color: "source", curveness: 0.16, opacity: 0.45 },
+              data: cGraph.nodes.map((n) => ({
+                id: n.id,
+                code: n.code,
+                name: n.name,
+                works: n.works,
+                category: catIdx(n.group),
+                symbolSize: Math.max(10, Math.min(34, Math.sqrt(n.works || 1) * 1.9)),
+              })),
+              links: cGraph.links.map((l) => {
+                const sn = cGraph.nodes.find((x) => x.id === l.source)?.name || l.source;
+                const tn = cGraph.nodes.find((x) => x.id === l.target)?.name || l.target;
+                return {
+                  source: l.source,
+                  target: l.target,
+                  works: l.works,
+                  sourceName: sn,
+                  targetName: tn,
+                  lineStyle: { width: Math.max(1, Math.min(6, Math.sqrt(l.works) * 0.9)) },
+                };
+              }),
+            },
+          ],
+        },
+        (p) => {
+          if (p.dataType === "node" && p.data?.code) {
+            openWorksList(`国家论文：${p.data.name}`, params({ country: p.data.code, per_page: 100 }).toString());
+          }
+        }
+      );
+    }
 
     const hm = data.rca_heatmap || { countries: [], topics: [], cells: [] };
     if (state.vipLocked) {
@@ -653,6 +1155,78 @@
     const data = await api(`/api/frontier/authors?${params({ sort_by: sortBy, limit: 100 })}`);
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
+
+    // Chart #3a: Core Scholar Co-authorship Force Graph
+    const aGraph = data.coauthorship_graph || { nodes: [], links: [] };
+    const agMeta = $("frontier-author-graph-meta");
+    if (state.vipLocked) {
+      if (agMeta) agMeta.textContent = "VIP 专属图谱";
+      renderMosaicChart("frontier-author-graph-chart", "scatter", "核心学者合著网络图谱");
+    } else if (!aGraph.nodes.length) {
+      if (agMeta) agMeta.textContent = "";
+      emptyChart("frontier-author-graph-chart", "当前切片暂无足够核心学者样本。");
+    } else {
+      if (agMeta) agMeta.textContent = `节点 ${aGraph.nodes.length} 位学者 · 合著连线 ${aGraph.links.length} 条`;
+      await ensureEcharts();
+      const campCats = [
+        { name: "全球北方", itemStyle: { color: PALETTE.navy } },
+        { name: "中国", itemStyle: { color: PALETTE.accent } },
+        { name: "全球南方", itemStyle: { color: PALETTE.teal } },
+        { name: "其他/未知", itemStyle: { color: PALETTE.muted } },
+      ];
+      const catIdx = (g) => (g === "global_north" ? 0 : g === "china" ? 1 : g === "global_south_excluding_china" || g === "global_south" ? 2 : 3);
+      const nameById = Object.fromEntries(aGraph.nodes.map((n) => [n.id, n.name]));
+      mountChart(
+        "frontier-author-graph-chart",
+        {
+          tooltip: {
+            formatter: (p) => {
+              if (p.dataType === "edge") return `<b>${esc(nameById[p.data.source] || "")} ↔ ${esc(nameById[p.data.target] || "")}</b><br/>共同发文：<b>${fmt(p.data.works)}</b> 篇`;
+              const d = p.data;
+              return `<b>${esc(d.name)}</b>${d.country ? ` [${esc(d.country)}]` : ""}<br/>${d.institution ? `${esc(d.institution)}<br/>` : ""}核心发文：<b>${fmt(d.works)}</b> 篇 · 本地被引 LCS：<b>${fmt(d.lcs)}</b>`;
+            },
+          },
+          legend: { top: 0, textStyle: { fontSize: 10 } },
+          series: [
+            {
+              type: "graph",
+              layout: "force",
+              roam: true,
+              draggable: true,
+              categories: campCats,
+              force: { repulsion: 180, edgeLength: [48, 125], gravity: 0.12 },
+              label: { show: true, position: "right", fontSize: 10, color: "#1c1917" },
+              labelLayout: { hideOverlap: true },
+              emphasis: { focus: "adjacency" },
+              lineStyle: { color: "#a8a29e", curveness: 0.14, opacity: 0.55 },
+              data: aGraph.nodes.map((n) => ({
+                id: n.id,
+                authorId: n.author_id,
+                name: n.name,
+                works: n.works,
+                lcs: n.local_citations,
+                country: n.country,
+                institution: n.institution,
+                category: catIdx(n.group),
+                symbolSize: Math.max(11, Math.min(34, Math.sqrt(n.works || 1) * 4.2)),
+              })),
+              links: aGraph.links.map((l) => ({
+                source: l.source,
+                target: l.target,
+                works: l.works,
+                lineStyle: { width: Math.max(1.2, Math.min(6, l.works * 1.1)) },
+              })),
+            },
+          ],
+        },
+        (p) => {
+          if (p.dataType === "node" && p.data?.authorId) {
+            openAuthor(p.data.authorId);
+          }
+        }
+      );
+    }
+
     $("frontier-authors-table").innerHTML = tableShell(
       ["作者与主机构", "核心发文", "L1 专精度", "本地被引 LCS", "全局被引 GCS", "近三年", "涉主题数", "跨国数 / 国家"],
       (data.items || []).map(
@@ -878,6 +1452,88 @@
       }
     }
 
+    // Chart #8: 24 Theories Adoption & Lifecycle Dumbbell Timeline
+    const tl = data.theory_timeline || [];
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-theory-timeline-chart", "divergence", "理论框架引入与生命周期时间线");
+    } else if (!tl.length) {
+      emptyChart("frontier-theory-timeline-chart", "当前切片暂无足够理论框架命中样本。");
+    } else {
+      const mob = isMobile();
+      const rows = [...tl].slice(0, 16).reverse();
+      const minYr = Math.min(...rows.map((t) => t.first_year));
+      const maxYr = Math.max(...rows.map((t) => t.latest_year));
+      mountChart(
+        "frontier-theory-timeline-chart",
+        {
+          tooltip: {
+            formatter: (p) => {
+              const d = p.data;
+              return `<b>${esc(d.theoryName)}</b>（${esc(d.sourceDisc)}）<br/>首现年份：${d.firstYear} · 峰值年份：<b>${d.peakYear}</b> · 最新年份：${d.latestYear}<br/>累计命中：<b>${fmt(d.works)}</b> 篇 · 近两年：${fmt(d.recentWorks)} 篇 · 被引 ${fmt(d.citations)}`;
+            },
+          },
+          grid: { left: mob ? 92 : 126, right: 20, top: 14, bottom: 26 },
+          xAxis: { type: "value", min: Math.max(1998, minYr - 1), max: maxYr + 1, axisLabel: { fontSize: 10, formatter: (v) => String(Math.round(v)) }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+          yAxis: { type: "category", data: rows.map((t) => t.theory_name.slice(0, mob ? 6 : 9)), axisLabel: { fontSize: 10 } },
+          series: [
+            {
+              type: "custom",
+              renderItem: (params, api) => {
+                const yIdx = api.value(0);
+                const pFirst = api.coord([api.value(1), yIdx]);
+                const pPeak = api.coord([api.value(2), yIdx]);
+                const pLast = api.coord([api.value(3), yIdx]);
+                const works = api.value(4);
+                const rPeak = Math.max(4.5, Math.min(11, Math.sqrt(works) * 1.1));
+                return {
+                  type: "group",
+                  children: [
+                    {
+                      type: "line",
+                      shape: { x1: pFirst[0], y1: pFirst[1], x2: pLast[0], y2: pLast[1] },
+                      style: { stroke: "#cbd5e1", lineWidth: 2.5 },
+                    },
+                    {
+                      type: "circle",
+                      shape: { cx: pFirst[0], cy: pFirst[1], r: 3.5 },
+                      style: { fill: "#ffffff", stroke: PALETTE.navy, lineWidth: 1.6 },
+                    },
+                    {
+                      type: "circle",
+                      shape: { cx: pLast[0], cy: pLast[1], r: 3.5 },
+                      style: { fill: PALETTE.teal },
+                    },
+                    {
+                      type: "circle",
+                      shape: { cx: pPeak[0], cy: pPeak[1], r: rPeak },
+                      style: { fill: PALETTE.accent, opacity: 0.9, stroke: "#ffffff", lineWidth: 1 },
+                    },
+                  ],
+                };
+              },
+              data: rows.map((t, idx) => ({
+                value: [idx, t.first_year, t.peak_year || t.latest_year, t.latest_year, t.works],
+                theoryCode: t.theory_code,
+                theoryName: t.theory_name,
+                sourceDisc: t.source_discipline,
+                firstYear: t.first_year,
+                peakYear: t.peak_year || t.latest_year,
+                latestYear: t.latest_year,
+                works: t.works,
+                recentWorks: t.recent_works || 0,
+                citations: t.citations,
+              })),
+            },
+          ],
+        },
+        (p) => {
+          if (p.data?.theoryCode) {
+            openWorksList(`理论框架：${p.data.theoryName}`, params({ theory_code: p.data.theoryCode, per_page: 100 }).toString());
+          }
+        }
+      );
+    }
+
     $("frontier-theories-table").innerHTML = tableShell(
       ["理论 / 分析框架", "来源学科", "命中篇数", "首现年份", "最新年份", "累计被引", "年均增速"],
       (data.theories || []).map(
@@ -1082,6 +1738,62 @@
         </tr>`;
       })
     );
+
+    // Chart #5a: Annual OA Mode Share + Median APC Price Trajectory
+    const oaAnn = data.oa_apc_annual || [];
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-ns-apc-annual-chart", "bar", "OA 模式占比与中位 APC 逐年演进图");
+    } else if (!oaAnn.length) {
+      emptyChart("frontier-ns-apc-annual-chart", "当前切片暂无年度 OA/APC 演进样本。");
+    } else {
+      mountChart("frontier-ns-apc-annual-chart", {
+        tooltip: { trigger: "axis" },
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+        grid: { left: mob ? 38 : 44, right: mob ? 44 : 52, top: 34, bottom: 24 },
+        xAxis: { type: "category", data: oaAnn.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: [
+          { type: "value", name: "占比%", max: 100, nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+          { type: "value", name: "APC($)", nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: 10, formatter: (v) => `$${compactAxis(v)}` }, splitLine: { show: false } },
+        ],
+        series: [
+          { name: "Diamond OA（免费）", type: "line", smooth: 0.25, itemStyle: { color: PALETTE.teal }, data: oaAnn.map((r) => Number((r.diamond_share * 100).toFixed(1))) },
+          { name: "Gold OA（付费）", type: "line", smooth: 0.25, itemStyle: { color: "#d97706" }, data: oaAnn.map((r) => Number((r.gold_share * 100).toFixed(1))) },
+          { name: "闭源订阅", type: "line", smooth: 0.25, itemStyle: { color: "#78716c" }, data: oaAnn.map((r) => Number((r.closed_share * 100).toFixed(1))) },
+          {
+            name: "中位 APC (USD)",
+            type: "line",
+            yAxisIndex: 1,
+            smooth: 0.25,
+            connectNulls: true,
+            itemStyle: { color: PALETTE.accent },
+            lineStyle: { width: 2.5, type: "dashed" },
+            data: oaAnn.map((r) => (r.median_apc_usd != null ? Math.round(r.median_apc_usd) : null)),
+          },
+        ],
+      });
+    }
+
+    // Chart #5b: Annual Publisher Concentration Trajectory
+    const pubAnn = data.publisher_annual || [];
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-ns-pub-annual-chart", "bar", "出版商阵营集中度逐年趋势图");
+    } else if (!pubAnn.length) {
+      emptyChart("frontier-ns-pub-annual-chart", "当前切片暂无出版商阵营年度趋势。");
+    } else {
+      mountChart("frontier-ns-pub-annual-chart", {
+        tooltip: { trigger: "axis", valueFormatter: (v) => `${Number(v).toFixed(1)}%` },
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+        grid: { left: mob ? 38 : 44, right: 14, top: 34, bottom: 24 },
+        xAxis: { type: "category", data: pubAnn.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: { type: "value", max: 100, name: "份额%", nameTextStyle: { fontSize: 10 }, axisLabel: { fontSize: 10, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+        series: [
+          { name: "五大商业集团", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.accent }, data: pubAnn.map((r) => Number((r.big5_share * 100).toFixed(1))) },
+          { name: "大学出版社", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.navy }, data: pubAnn.map((r) => Number((r.university_press_share * 100).toFixed(1))) },
+          { name: "学会/非营利", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.teal }, data: pubAnn.map((r) => Number((r.society_share * 100).toFixed(1))) },
+          { name: "其他商业/纯OA", type: "line", stack: "pub", smooth: 0.25, symbol: "none", areaStyle: { opacity: 0.45 }, itemStyle: { color: PALETTE.ochre }, data: pubAnn.map((r) => Number((r.other_share * 100).toFixed(1))) },
+        ],
+      });
+    }
 
     // M49 Regional Sub-slices
     $("frontier-ns-regions-table").innerHTML = tableShell(
@@ -1468,6 +2180,30 @@
       $("frontier-author-sort")?.addEventListener("change", loadAuthors);
       $("frontier-cited-metric")?.addEventListener("change", loadCited);
       $("frontier-diffusion-concept")?.addEventListener("change", (e) => renderDiffusionChart(e.target.value));
+      document.querySelectorAll(".frontier-quad-scale").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.quadScale = btn.dataset.quadScale || "log";
+          document.querySelectorAll(".frontier-quad-scale").forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle("bg-[#1c1917]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-stone-600", !on);
+          });
+          if (state.lastTopicsRes) renderTopicQuadrant(state.lastTopicsRes.items || []);
+        });
+      });
+      document.querySelectorAll(".frontier-evo-mode").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.evoMode = btn.dataset.evoMode || "share";
+          document.querySelectorAll(".frontier-evo-mode").forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle("bg-[#1c1917]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-stone-600", !on);
+          });
+          if (state.lastTopicsRes) renderTopicEvolution(state.lastTopicsRes.evolution);
+        });
+      });
       $("frontier-ns-scheme")?.addEventListener("change", loadNorthSouth);
       document.querySelectorAll(".frontier-ns-focus").forEach((btn) => {
         btn.addEventListener("click", () => {

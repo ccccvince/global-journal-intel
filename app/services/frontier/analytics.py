@@ -35,18 +35,23 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
+CACHE_NAMESPACE = "v5:"
+
+
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
+    namespaced = CACHE_NAMESPACE + key
     with get_frontier_db() as conn:
-        row = conn.execute("SELECT payload_json FROM frontier_analysis_cache WHERE cache_key = ?", (key,)).fetchone()
+        row = conn.execute("SELECT payload_json FROM frontier_analysis_cache WHERE cache_key = ?", (namespaced,)).fetchone()
     return json.loads(row[0]) if row else None
 
 
 def _cache_set(key: str, payload: Dict[str, Any]) -> None:
+    namespaced = CACHE_NAMESPACE + key
     with get_frontier_db() as conn:
         conn.execute(
             "INSERT INTO frontier_analysis_cache (cache_key, payload_json, created_at) VALUES (?, ?, ?) "
             "ON CONFLICT(cache_key) DO UPDATE SET payload_json = excluded.payload_json, created_at = excluded.created_at",
-            (key, json.dumps(payload, ensure_ascii=False), _now()),
+            (namespaced, json.dumps(payload, ensure_ascii=False), _now()),
         )
 
 
@@ -291,6 +296,30 @@ def get_overview(
             """,
             params,
         ).fetchall()
+
+        ori_annual_rows = conn.execute(
+            f"""
+            SELECT w.publication_year AS year, o.orientation, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_research_orientations o ON o.work_id = w.id
+            WHERE {where} AND w.publication_year IS NOT NULL
+            GROUP BY w.publication_year, o.orientation
+            ORDER BY w.publication_year
+            """,
+            params,
+        ).fetchall()
+
+        dom_ori_rows = conn.execute(
+            f"""
+            SELECT d.domain_code, o.orientation, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_work_domains d ON d.work_id = w.id
+            JOIN frontier_research_orientations o ON o.work_id = w.id
+            WHERE {where}
+            GROUP BY d.domain_code, o.orientation
+            """,
+            params,
+        ).fetchall()
         # Distinct works per country (fixes author-headcount inflation bug!)
         countries_raw = conn.execute(
             f"""
@@ -364,10 +393,50 @@ def get_overview(
         for code, name, desc, _ in PUBLISHING_DOMAINS
     ]
 
+    # Orientation annual evolution
+    ori_keys = list(RESEARCH_ORIENTATIONS.keys())
+    ori_yr_map: Dict[int, Dict[str, int]] = {}
+    for r in ori_annual_rows:
+        yr = int(r["year"])
+        ori_yr_map.setdefault(yr, {k: 0 for k in ori_keys})[r["orientation"]] = int(r["works"])
+    orientation_annual = [
+        {"year": yr, **{k: ori_yr_map[yr].get(k, 0) for k in ori_keys}}
+        for yr in sorted(ori_yr_map)
+    ]
+
+    # 9 Domains x 4 Research Orientations cross-matrix
+    dom_order = [code for code, _, _, _ in PUBLISHING_DOMAINS]
+    dom_ori_counts: Dict[Tuple[str, str], int] = {
+        (r["domain_code"], r["orientation"]): int(r["works"]) for r in dom_ori_rows
+    }
+    dom_ori_cells: List[Dict[str, Any]] = []
+    for d_idx, d_code in enumerate(dom_order):
+        d_tot = max(sum(dom_ori_counts.get((d_code, o_key), 0) for o_key in ori_keys), 1)
+        for o_idx, o_key in enumerate(ori_keys):
+            cnt = dom_ori_counts.get((d_code, o_key), 0)
+            dom_ori_cells.append(
+                {
+                    "domain_idx": d_idx,
+                    "ori_idx": o_idx,
+                    "domain_code": d_code,
+                    "domain_name": PUBLISHING_DOMAIN_LABELS.get(d_code, d_code),
+                    "orientation": o_key,
+                    "orientation_label": RESEARCH_ORIENTATIONS.get(o_key, o_key),
+                    "works": cnt,
+                    "share": round(cnt / d_tot, 4) if cnt else 0.0,
+                }
+            )
+
     payload = {
         "totals": totals_dict,
         "annual": [dict(r) for r in annual],
         "orientations": [dict(r) for r in orientations],
+        "orientation_annual": orientation_annual,
+        "domain_orientation_matrix": {
+            "domains": [{"code": c, "name": n} for c, n, _, _ in PUBLISHING_DOMAINS],
+            "orientations": [{"code": k, "label": RESEARCH_ORIENTATIONS[k]} for k in ori_keys],
+            "cells": dom_ori_cells,
+        },
         "domains": domains_out,
         "countries": countries,
         "languages": [dict(r) for r in languages],
@@ -450,6 +519,83 @@ def get_journal_stats(
     return out
 
 
+def get_journal_citation_matrix(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
+) -> Dict[str, Any]:
+    """L1/L2 internal journal-to-journal citation matrix from local citation edges."""
+    key = (
+        f"jcite:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
+        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}"
+    )
+    cached = _cache_get(key)
+    if cached:
+        return cached
+
+    where, params = _filters(
+        scope_mode, from_year, to_year, document_types,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+    )
+    subq = f"SELECT w.id {_base_joins()} WHERE {where}"
+    with get_frontier_db() as conn:
+        j_rows = conn.execute(
+            f"""
+            SELECT j.id, j.openalex_source_id, j.name, j.name_zh, j.layer, COUNT(w.id) AS works
+            {_base_joins()}
+            WHERE {where} AND j.id IS NOT NULL
+            GROUP BY j.id
+            ORDER BY CASE WHEN j.layer = 'core_seed' THEN 0 ELSE 1 END, works DESC
+            LIMIT 16
+            """,
+            params,
+        ).fetchall()
+        edge_rows = conn.execute(
+            f"""
+            SELECT w1.journal_id AS citing_jid, w2.journal_id AS cited_jid, COUNT(*) AS edges
+            FROM frontier_citation_edges e
+            JOIN frontier_works w1 ON w1.id = e.citing_work_id
+            JOIN frontier_works w2 ON w2.id = e.cited_work_id
+            WHERE e.citing_work_id IN ({subq}) AND e.cited_work_id IN ({subq})
+              AND w1.journal_id IS NOT NULL AND w2.journal_id IS NOT NULL
+            GROUP BY w1.journal_id, w2.journal_id
+            """,
+            params + params,
+        ).fetchall()
+
+    journals = [dict(r) for r in j_rows]
+    idx_map = {j["id"]: i for i, j in enumerate(journals)}
+    cells: List[Dict[str, Any]] = []
+    total_edges = 0
+    for r in edge_rows:
+        i_from = idx_map.get(r["citing_jid"])
+        i_to = idx_map.get(r["cited_jid"])
+        if i_from is None or i_to is None:
+            continue
+        cnt = int(r["edges"])
+        total_edges += cnt
+        cells.append(
+            {
+                "citing_idx": i_from,
+                "cited_idx": i_to,
+                "citing_name": journals[i_from]["name"],
+                "cited_name": journals[i_to]["name"],
+                "citing_source_id": journals[i_from]["openalex_source_id"],
+                "cited_source_id": journals[i_to]["openalex_source_id"],
+                "edges": cnt,
+            }
+        )
+    payload = {"journals": journals, "cells": cells, "total_edges": total_edges}
+    _cache_set(key, payload)
+    return payload
+
+
 def get_topic_stats(
     scope_mode: str = "filtered",
     from_year: int = 2016,
@@ -522,6 +668,125 @@ def get_topic_stats(
     return out
 
 
+def get_topic_evolution_and_bursts(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
+) -> Dict[str, Any]:
+    """Annual evolution stream (Top 8 topics) + CiteSpace-style topic burst detection."""
+    key = (
+        f"tevo:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
+        f"{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}"
+    )
+    cached = _cache_get(key)
+    if cached:
+        return cached
+
+    where, params = _filters(
+        scope_mode, from_year, to_year, document_types,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+    )
+    with get_frontier_db() as conn:
+        yr_tot_rows = conn.execute(
+            f"""
+            SELECT w.publication_year AS year, COUNT(DISTINCT w.id) AS total
+            {_base_joins()}
+            WHERE {where} AND w.publication_year IS NOT NULL
+            GROUP BY w.publication_year
+            ORDER BY w.publication_year
+            """,
+            params,
+        ).fetchall()
+        t_yr_rows = conn.execute(
+            f"""
+            SELECT t.topic_code, t.topic_name, w.publication_year AS year, COUNT(DISTINCT w.id) AS works
+            {_base_joins()}
+            JOIN frontier_work_topics t ON t.work_id = w.id
+            WHERE {where} AND w.publication_year IS NOT NULL
+            GROUP BY t.topic_code, t.topic_name, w.publication_year
+            """,
+            params,
+        ).fetchall()
+
+    years = [int(r["year"]) for r in yr_tot_rows]
+    yr_totals = {int(r["year"]): int(r["total"]) for r in yr_tot_rows}
+    topic_names: Dict[str, str] = {code: name for code, name, _ in TOPICS}
+    topic_yr_counts: Dict[str, Dict[int, int]] = {}
+    topic_totals: Dict[str, int] = {}
+    for r in t_yr_rows:
+        tc = r["topic_code"]
+        yr = int(r["year"])
+        cnt = int(r["works"])
+        topic_names[tc] = r["topic_name"]
+        topic_yr_counts.setdefault(tc, {})[yr] = cnt
+        topic_totals[tc] = topic_totals.get(tc, 0) + cnt
+
+    top_codes = [tc for tc, _ in sorted(topic_totals.items(), key=lambda x: x[1], reverse=True)[:8]]
+    evolution_topics = [{"code": tc, "name": topic_names.get(tc, tc), "works": topic_totals.get(tc, 0)} for tc in top_codes]
+    evolution_rows = []
+    for yr in years:
+        tot = max(yr_totals.get(yr, 0), 1)
+        counts_map = {tc: topic_yr_counts.get(tc, {}).get(yr, 0) for tc in top_codes}
+        shares_map = {tc: round(counts_map[tc] / tot, 4) for tc in top_codes}
+        evolution_rows.append({"year": yr, "total": yr_totals.get(yr, 0), "counts": counts_map, "shares": shares_map})
+
+    # Contiguous Z-score Burst Detection (Kleinberg-inspired)
+    bursts: List[Dict[str, Any]] = []
+    if len(years) >= 4:
+        for tc, tot in topic_totals.items():
+            if tot < 5:
+                continue
+            shares = [topic_yr_counts.get(tc, {}).get(yr, 0) / max(yr_totals.get(yr, 0), 1) for yr in years]
+            counts = [topic_yr_counts.get(tc, {}).get(yr, 0) for yr in years]
+            mean_s = sum(shares) / len(shares)
+            var_s = sum((s - mean_s) ** 2 for s in shares) / len(shares)
+            std_s = max(var_s ** 0.5, 0.004)
+            z_scores = [(s - mean_s) / std_s for s in shares]
+
+            best_score = 0.0
+            best_span: Optional[Tuple[int, int]] = None
+            n = len(years)
+            for i in range(n):
+                running = 0.0
+                for j in range(i, min(n, i + 7)):
+                    running += z_scores[j] - 0.55
+                    if running > best_score and max(counts[i : j + 1]) >= 2:
+                        span_mean = sum(shares[i : j + 1]) / (j - i + 1)
+                        if mean_s <= 0 or span_mean >= mean_s * 1.25:
+                            best_score = running
+                            best_span = (i, j)
+            if best_span and best_score >= 0.85:
+                i, j = best_span
+                span_counts = counts[i : j + 1]
+                peak_offset = max(range(len(span_counts)), key=lambda k: span_counts[k])
+                bursts.append(
+                    {
+                        "topic_code": tc,
+                        "topic_name": topic_names.get(tc, tc),
+                        "start_year": years[i],
+                        "end_year": years[j],
+                        "peak_year": years[i + peak_offset],
+                        "strength": round(best_score, 2),
+                        "burst_works": sum(span_counts),
+                        "total_works": tot,
+                        "active_now": years[j] >= (to_year - 1),
+                    }
+                )
+    bursts.sort(key=lambda b: (1 if b["active_now"] else 0, b["strength"], b["burst_works"]), reverse=True)
+    payload = {
+        "evolution": {"years": years, "topics": evolution_topics, "rows": evolution_rows},
+        "bursts": bursts[:14],
+    }
+    _cache_set(key, payload)
+    return payload
+
+
 def get_author_stats(
     scope_mode: str = "filtered",
     from_year: int = 2016,
@@ -578,6 +843,87 @@ def get_author_stats(
         item["core_ratio"] = round(item["core_works"] / item["works"], 3) if item["works"] else 0.0
         out.append(item)
     return out
+
+
+def get_author_coauthorship_graph(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    sort_by: str = "prolific",
+    exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    domain_code: str = "",
+    top_authors: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Co-authorship network among leading publishing-studies scholars."""
+    key = (
+        f"agraph:{scope_mode}:{from_year}:{to_year}:{','.join(document_types or [])}:"
+        f"{sort_by}:{int(exclude_publications)}:{int(exclude_book_history)}:{domain_code}"
+    )
+    cached = _cache_get(key)
+    if cached:
+        return cached
+
+    authors = (top_authors or get_author_stats(
+        scope_mode, from_year, to_year, document_types, sort_by, exclude_publications, exclude_book_history, domain_code, 45
+    ))[:45]
+    if not authors:
+        return {"nodes": [], "links": []}
+
+    a_ids = [int(a["id"]) for a in authors]
+    where, params = _filters(
+        scope_mode, from_year, to_year, document_types,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        domain_code=domain_code,
+    )
+    subq = f"SELECT w.id {_base_joins()} WHERE {where}"
+    id_placeholders = ",".join("?" for _ in a_ids)
+    with get_frontier_db() as conn:
+        edge_rows = conn.execute(
+            f"""
+            SELECT wa1.author_id AS src, wa2.author_id AS tgt, COUNT(DISTINCT wa1.work_id) AS shared_works
+            FROM frontier_work_authors wa1
+            JOIN frontier_work_authors wa2 ON wa1.work_id = wa2.work_id AND wa1.author_id < wa2.author_id
+            WHERE wa1.work_id IN ({subq})
+              AND wa1.author_id IN ({id_placeholders})
+              AND wa2.author_id IN ({id_placeholders})
+            GROUP BY wa1.author_id, wa2.author_id
+            ORDER BY shared_works DESC
+            LIMIT 120
+            """,
+            params + a_ids + a_ids,
+        ).fetchall()
+
+    links = [
+        {"source": str(r["src"]), "target": str(r["tgt"]), "works": int(r["shared_works"])}
+        for r in edge_rows
+    ]
+    connected = {int(l["source"]) for l in links} | {int(l["target"]) for l in links}
+    selected = [a for a in authors if int(a["id"]) in connected or len(connected) < 12][:36]
+    selected_ids = {str(a["id"]) for a in selected}
+    links = [l for l in links if l["source"] in selected_ids and l["target"] in selected_ids]
+
+    nodes = []
+    for a in selected:
+        first_country = (a.get("countries") or "").split(",")[0].strip().upper()
+        grp = classify_analytical_group(first_country, "china_separate") if first_country else "other_or_unspecified"
+        nodes.append(
+            {
+                "id": str(a["id"]),
+                "author_id": int(a["id"]),
+                "name": a["display_name"],
+                "works": int(a["works"]),
+                "local_citations": int(a["local_citations"]),
+                "country": first_country,
+                "group": grp,
+                "institution": a.get("primary_institution") or "",
+            }
+        )
+    payload = {"nodes": nodes, "links": links}
+    _cache_set(key, payload)
+    return payload
 
 
 def get_author_detail(
