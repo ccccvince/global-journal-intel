@@ -1789,7 +1789,7 @@
       ["纯南方团队", b.south_only || 0, "text-emerald-700"],
       ["南北合著（南一作）", b.collab_south_lead || 0, "text-[#2d6a6a]"],
       ["南北合著（北一作）", b.collab_north_lead || 0, "text-[#b87a24]"],
-      ["纯北方代写", b.north_only || 0, "text-[#bf462b]"],
+      ["仅识别到北方作者机构", b.north_only || 0, "text-[#bf462b]"],
     ];
     $("frontier-ns-parachute-kpis").innerHTML = prCards
       .map(
@@ -1816,7 +1816,7 @@
           { name: "纯南方团队", type: "bar", stack: "p", data: pr.annual.map((r) => r.south_only), itemStyle: { color: PALETTE.teal } },
           { name: "合著（南一作）", type: "bar", stack: "p", data: pr.annual.map((r) => r.collab_south_lead), itemStyle: { color: "#6aa89b" } },
           { name: "合著（北一作）", type: "bar", stack: "p", data: pr.annual.map((r) => r.collab_north_lead), itemStyle: { color: PALETTE.ochre } },
-          { name: "纯北方代写", type: "bar", stack: "p", data: pr.annual.map((r) => r.north_only), itemStyle: { color: PALETTE.accent } },
+          { name: "仅识别到北方作者机构", type: "bar", stack: "p", data: pr.annual.map((r) => r.north_only), itemStyle: { color: PALETTE.accent } },
         ],
       });
     }
@@ -2030,7 +2030,7 @@
 
     const covEl = $("frontier-m-coverage-note");
     if (covEl) {
-      covEl.textContent = t.works ? `显式命中 ${fmt(t.tagged_works)}/${fmt(t.works)} (${pct(t.coverage_rate)})` : "";
+      covEl.textContent = t.works ? `方法已标注 ${fmt(t.tagged_works)}/${fmt(t.works)} (${pct(t.coverage_rate)})` : "";
     }
 
     // 8 Methods Distribution bars (Top 3 preview in non-Plus)
