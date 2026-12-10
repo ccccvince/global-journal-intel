@@ -829,10 +829,11 @@ async def auth_send_code(payload: SendCodeRequest, request: Request):
             raise HTTPException(status_code=429, detail="发送过于频繁，请 60 秒后再试")
 
         code = f"{secrets.randbelow(900000) + 100000}"
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO email_codes (email, code, purpose, expires_at, used, attempts, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)",
             (email, code, payload.purpose, now_ts + 600, now_ts),
         )
+        code_row_id = cur.lastrowid
 
     html = (
         "<div style='font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>"
@@ -844,6 +845,12 @@ async def auth_send_code(payload: SendCodeRequest, request: Request):
     )
     ok, msg = await send_email(email, "【全球期刊情报库】您的邮箱验证码", html)
     if not ok:
+        # Clean up failed code row and refund rate-limit slot so transient provider errors don't lock out retries
+        with get_db() as conn:
+            conn.execute("DELETE FROM email_codes WHERE id = ?", (code_row_id,))
+        bucket = _RATE_BUCKETS.get(f"sendcode_ip:{ip}")
+        if bucket:
+            bucket.pop()
         raise HTTPException(status_code=400, detail=msg)
     return {"status": "sent", "message": "验证码已发送至您的邮箱，10 分钟内有效"}
 

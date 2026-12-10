@@ -107,7 +107,7 @@ async def send_email(to_email: str, subject: str, html_body: str) -> Tuple[bool,
                         return (
                             False,
                             f"Brevo 安全拦截 ({resp.status_code})：{detail}。"
-                            "（解决方法：登录 Brevo 后台 -> Security -> Authorized IPs，将服务器 IP `34.4.216.247` 加入白名单或关闭 IP 限制后重试。）",
+                            "（解决方法：登录 Brevo 后台 -> Security -> Authorized IPs，将报错中提示的当前服务器出口 IP 加入白名单或关闭 IP 限制后重试。）",
                         )
                     return False, f"Brevo 接口返回错误 ({resp.status_code}): {detail}"
                 return True, "ok"
