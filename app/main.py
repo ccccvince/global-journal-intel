@@ -451,10 +451,21 @@ def _is_external_plain_http(request: Request) -> bool:
 
 
 def _is_internal_probe(request: Request) -> bool:
-    if request.headers.get("cf-ray") or request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for"):
+    if request.headers.get("cf-ray") or request.headers.get("cf-connecting-ip"):
         return False
     host = (request.url.hostname or "").strip().lower()
-    return host in ("127.0.0.1", "localhost", "testserver", "publisher-blue", "publisher-green")
+    if host not in ("127.0.0.1", "localhost", "testserver", "publisher-blue", "publisher-green"):
+        return False
+    xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if xff:
+        import ipaddress
+        try:
+            ip = ipaddress.ip_address(xff)
+            if not (ip.is_private or ip.is_loopback):
+                return False
+        except ValueError:
+            return False
+    return True
 
 
 def _validate_custom_outbound_endpoints(
