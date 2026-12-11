@@ -8,10 +8,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="全球期刊情报库" />
   <title>全球期刊情报库</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
-  <link rel="icon" type="image/x-icon" href="/favicon.ico?v=1" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261211_01" />
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=2" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261211_03" />
   <style>
     :root {
       --oxford: #002147;
@@ -187,7 +187,7 @@
     .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
     /* Responsive Grid & Horizontal Scroll Safety */
     .main-panel .grid > * { min-width: 0; }
-    #panel-frontier .overflow-x-auto { max-width: 100%; -webkit-overflow-scrolling: touch; }
+    #panel-frontier .overflow-x-auto:not(.max-w-7xl) { max-width: 100%; -webkit-overflow-scrolling: touch; }
     .frontier-mosaic-fit { min-width: 0 !important; width: 100% !important; }
     .frontier-mosaic-stage {
       position: relative;
@@ -361,12 +361,17 @@
   <div class="bg-white border-b border-[#e5e7eb]">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-4">
       <a href="/" onclick="event.preventDefault(); switchMainTab('journals');" class="flex items-center gap-3 min-w-0 shrink-0">
-        <!-- Crisp Oxford Navy Institutional Emblem -->
-        <svg class="w-8 h-8 sm:w-9 sm:h-9 shrink-0" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <rect width="36" height="36" fill="#002147"/>
-          <rect x="7" y="8" width="6" height="20" fill="#ffffff"/>
-          <rect x="15" y="8" width="6" height="20" fill="#93b4d8"/>
-          <rect x="23" y="8" width="6" height="20" fill="#dbe6f0"/>
+        <!-- Oxford Academic Open-Folio Crest -->
+        <svg class="w-9 h-9 sm:w-10 sm:h-10 shrink-0" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect width="64" height="64" fill="#002147"/>
+          <rect x="4" y="4" width="56" height="56" stroke="#2d527c" stroke-width="1.5"/>
+          <path d="M13 18h13c3 0 5 1.8 5 4.8v23.2c-1.8-1.5-4-2.2-6.8-2.2H13V18z" fill="#ffffff"/>
+          <path d="M51 18H38c-3 0-5 1.8-5 4.8v23.2c1.8-1.5 4-2.2 6.8-2.2H51V18z" fill="#dbe6f0"/>
+          <rect x="37" y="25" width="10" height="2.4" fill="#002147"/>
+          <rect x="37" y="30.5" width="10" height="2.4" fill="#002147"/>
+          <rect x="37" y="36" width="6.5" height="2.4" fill="#002147"/>
+          <rect x="31" y="21" width="2" height="26" fill="#002147"/>
+          <rect x="13" y="47.5" width="38" height="2.5" fill="#8fb4d8"/>
         </svg>
         <div class="min-w-0">
           <div class="text-lg sm:text-2xl font-bold tracking-tight text-[#002147] leading-none">全球期刊情报库</div>
@@ -977,8 +982,8 @@
               </div>
             </div>
 
-            <div class="mt-3 pt-3 border-t border-[#d1d5db] flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <div class="mt-3 pt-3 border-t border-[#d1d5db] space-y-2.5 text-xs">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <div class="hidden sm:inline-flex items-center gap-1">
                   <span class="text-[#4b5563]">时间窗：</span>
                   <button type="button" data-year-preset="2000-2026" class="frontier-year-preset px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">2000–2026 全历史</button>
@@ -1005,51 +1010,57 @@
                   <input id="frontier-exclude-l5" type="checkbox" class="accent-[#002147]" />
                   <span>排除 L5 非洲刊</span>
                 </label>
-                <select id="frontier-domain" class="w-full sm:w-auto px-2.5 py-1.5 sm:py-1 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="">全部 9 大出版学领域</option>
-                  <option value="D01">D01 出版基础理论</option>
-                  <option value="D02">D02 编辑与内容生产</option>
-                  <option value="D03">D03 出版物制作与复制</option>
-                  <option value="D04">D04 发行与市场营销</option>
-                  <option value="D05">D05 出版经营与管理</option>
-                  <option value="D06">D06 出版史与出版文化</option>
-                  <option value="D07">D07 出版法规与伦理</option>
-                  <option value="D08">D08 数字出版与融合出版</option>
-                  <option value="D09">D09 出版教育与人才培养</option>
-                </select>
-                <select id="frontier-method" class="w-full sm:w-auto px-2.5 py-1.5 sm:py-1 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="">全部 8 类研究方法</option>
-                  <option value="M01">M01 文献计量与引文分析</option>
-                  <option value="M02">M02 数据库审计与平台抓取</option>
-                  <option value="M03">M03 问卷调查与访谈研究</option>
-                  <option value="M04">M04 案例研究与民族志</option>
-                  <option value="M05">M05 内容、话语与政策文本分析</option>
-                  <option value="M06">M06 量化统计、回归与实验审计</option>
-                  <option value="M07">M07 系统综述与元分析</option>
-                  <option value="M08">M08 史料档案与理论概念建构</option>
-                </select>
               </div>
-              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <button id="frontier-export-csv" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 CSV</button>
-                <button id="frontier-export-bib" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 BibTeX</button>
-                <button id="frontier-export-prisma" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">PRISMA 审计表</button>
+              <div class="pt-2.5 border-t border-[#d1d5db]/80 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="frontier-domain" class="w-full sm:w-auto px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                    <option value="">全部 9 大出版学领域</option>
+                    <option value="D01">D01 出版基础理论</option>
+                    <option value="D02">D02 编辑与内容生产</option>
+                    <option value="D03">D03 出版物制作与复制</option>
+                    <option value="D04">D04 发行与市场营销</option>
+                    <option value="D05">D05 出版经营与管理</option>
+                    <option value="D06">D06 出版史与出版文化</option>
+                    <option value="D07">D07 出版法规与伦理</option>
+                    <option value="D08">D08 数字出版与融合出版</option>
+                    <option value="D09">D09 出版教育与人才培养</option>
+                  </select>
+                  <select id="frontier-method" class="w-full sm:w-auto px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                    <option value="">全部 8 类研究方法</option>
+                    <option value="M01">M01 文献计量与引文分析</option>
+                    <option value="M02">M02 数据库审计与平台抓取</option>
+                    <option value="M03">M03 问卷调查与访谈研究</option>
+                    <option value="M04">M04 案例研究与民族志</option>
+                    <option value="M05">M05 内容、话语与政策文本分析</option>
+                    <option value="M06">M06 量化统计、回归与实验审计</option>
+                    <option value="M07">M07 系统综述与元分析</option>
+                    <option value="M08">M08 史料档案与理论概念建构</option>
+                  </select>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <button id="frontier-export-csv" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 CSV</button>
+                  <button id="frontier-export-bib" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 BibTeX</button>
+                  <button id="frontier-export-prisma" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">PRISMA 审计表</button>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 8 Sub-View Navigation (Sticky on Mobile & Desktop) -->
+      <!-- 8 Sub-View Navigation (Aligned strictly to max-w-7xl container; Sticky on Mobile & Desktop) -->
       <div class="sticky top-0 lg:top-[48px] z-20 bg-white border-b border-[#d1d5db]">
-        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-xs">
-          <button data-frontier-view="overview" class="frontier-sub-btn sub-tab-active px-3 py-1.5 border whitespace-nowrap shrink-0">总览与界定</button>
-          <button data-frontier-view="journals" class="frontier-sub-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">期刊与前沿</button>
-          <button data-frontier-view="countries" class="frontier-sub-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">国家与议题</button>
-          <button data-frontier-view="authors" class="frontier-sub-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">作者共同体</button>
-          <button data-frontier-view="cited" class="frontier-sub-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">双口径高被引</button>
-          <button data-frontier-view="flow" class="frontier-sub-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">理论与知识流动</button>
-          <button data-frontier-view="north_south" class="frontier-sub-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">全球南方 vs 北方</button>
-          <button data-frontier-view="methods" class="frontier-sub-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">研究方法</button>
+        <div class="max-w-7xl mx-auto px-3 sm:px-6">
+          <div class="py-2.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-xs">
+            <button data-frontier-view="overview" class="frontier-sub-btn sub-tab-active px-3.5 py-1.5 border whitespace-nowrap shrink-0">总览与界定</button>
+            <button data-frontier-view="journals" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">期刊与前沿</button>
+            <button data-frontier-view="countries" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">国家与议题</button>
+            <button data-frontier-view="authors" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">作者共同体</button>
+            <button data-frontier-view="cited" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">双口径高被引</button>
+            <button data-frontier-view="flow" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">理论与知识流动</button>
+            <button data-frontier-view="north_south" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">全球南方 vs 北方</button>
+            <button data-frontier-view="methods" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">研究方法</button>
+          </div>
         </div>
       </div>
 
