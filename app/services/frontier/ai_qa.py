@@ -1,19 +1,20 @@
-"""Grounded contextual AI Q&A for all 8 Frontier Observatory sub-views."""
+"""Auditable per-chart research cards and grounded AI deep-read for the 8 Frontier primary charts."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..ai_analyst import get_llm_config
 from ..safe_http import UnsafeURLError, safe_post_json
 from .analytics import (
+    get_author_coauthorship_graph,
     get_author_stats,
     get_highly_cited,
-    get_journal_stats,
     get_methods_analytics,
     get_overview,
-    get_topic_evolution_and_bursts,
     get_topic_stats,
 )
 from .analytics_phase2 import (
@@ -21,6 +22,7 @@ from .analytics_phase2 import (
     get_knowledge_flow,
     get_north_south_comparison,
 )
+from .db import get_frontier_db
 
 VIEW_LABELS: Dict[str, str] = {
     "overview": "总览与界定",
@@ -33,8 +35,107 @@ VIEW_LABELS: Dict[str, str] = {
     "methods": "研究方法",
 }
 
+PRIMARY_CHARTS: Dict[str, Dict[str, str]] = {
+    "overview_annual": {
+        "chart_id": "overview_annual",
+        "view": "overview",
+        "view_label": "总览与界定",
+        "title": "年度发文量与全局被引演进",
+        "default_question": "请解读「年度发文量与全局被引演进」这张主图呈現的阶段变化、体量与被引节奏。",
+        "how_to_read": "柱状系列为各年入选核心语料的论文数（左轴），折线为对应发表年份论文截至当前的累计全局被引（右轴）。对比两条曲线时，应注意早年论文累积被引时间更长。",
+        "limitation": "最新一至两年受期刊出版排期、索引入库延迟及引文窗口偏短影响，发文量与被引均存在天然截断，不宜直接按同比骤降解读。",
+    },
+    "journals_quadrant": {
+        "chart_id": "journals_quadrant",
+        "view": "journals",
+        "view_label": "期刊与前沿",
+        "title": "前沿议题动量四象限（占比 × 年均增速）",
+        "default_question": "请解读「前沿议题动量四象限」中各象限议题的分布格局与体量增速分化。",
+        "how_to_read": "横轴表示各二级议题在当前切片中的文献占比（支持对数/线性切换），纵轴为近 2 年年均发文相对前 3 年年均的增速，气泡大小反映绝对篇数。右上方为主流热点，左上方为高增速新兴议题。",
+        "limitation": "体量很小的议题在分母偏小时容易出现极高百分比增速；此外多标签归类允许单篇论文同时归入多个议题，占比总和可超过 100%。",
+    },
+    "countries_rca": {
+        "chart_id": "countries_rca",
+        "view": "countries",
+        "view_label": "国家与议题",
+        "title": "国家 × 出版议题 RCA 比较优势热力图",
+        "default_question": "请解读「国家 × 出版议题 RCA 比较优势热力图」中主要国家在议题专长上的分化。",
+        "how_to_read": "RCA（显性比较优势）等于某国在某议题的占比除以全球该议题占比。RCA 大于 1 说明该国在该议题上的相对投入高于全球均值，颜色越深相对专长越突出。",
+        "limitation": "RCA 属于相对比值指标，当某国总发文量或某单元格篇数较少时，单篇增减就会显著放大比值波动；分析时应结合国家篇数与当前计数口径（全计数/分数计数）一并判断。",
+    },
+    "authors_graph": {
+        "chart_id": "authors_graph",
+        "view": "authors",
+        "view_label": "作者共同体",
+        "title": "核心学者合著网络图谱",
+        "default_question": "请解读「核心学者合著网络图谱」反映的合作团簇、阵营分布与桥梁学者结构。",
+        "how_to_read": "节点代表当前排序下的头部学者，节点大小对应发文量或影响力，颜色区分全球北方、中国、全球南方等阵营，连线粗细表示两人共同署名的核心论文数。",
+        "limitation": "图谱仅抽取当前排序前 45 位学者中存在合作连线的子集，未进入头部阈值的中小团队不会显现；同名消歧与机构归属依赖 OpenAlex 作者档案。",
+    },
+    "cited_scatter": {
+        "chart_id": "cited_scatter",
+        "view": "cited",
+        "view_label": "双口径高被引",
+        "title": "GCS vs LCS 定位散点图",
+        "default_question": "请解读「GCS vs LCS 定位散点图」中学科内奠基文献与跨学科出圈文献的分布差异。",
+        "how_to_read": "横轴为全库总被引（GCS，反映跨学科传播度），纵轴为语料内互引（LCS，反映出版学同行内部的直接引用共识）。越靠右上方越具双口径影响力，右下偏外溢，左上偏学科内核心。",
+        "limitation": "LCS 仅统计本观测库 L1–L5 入选论文内部的互相引用，受语料边界与参考文献解析完整度约束；发表越早的论文在两个轴向上通常都拥有更长的累计窗口。",
+    },
+    "flow_sankey": {
+        "chart_id": "flow_sankey",
+        "view": "flow",
+        "view_label": "理论与知识流动",
+        "title": "宏观学科知识流入 / 外溢桑基图",
+        "default_question": "请解读「宏观学科知识流入 / 外溢桑基图」中出版学与外部学科的双向知识往来格局。",
+        "how_to_read": "左侧连线展示出版学核心论文引用外部学科参考文献的规模（知识输入），右侧连线展示外部学科论文引用出版学核心文献的规模（知识外溢），流带宽窄对应引用边数量。",
+        "limitation": "知识流向依据 OpenAlex 的文献引文边与学科概念标签聚合，属于宏观引用关联而非内容级理论吸收检验；未提供结构化参考文献的期刊会导致输入侧偏低估。",
+    },
+    "ns_divergence": {
+        "chart_id": "ns_divergence",
+        "view": "north_south",
+        "view_label": "全球南方 vs 北方",
+        "title": "议题偏好镜像差（南方占比 − 北方占比）",
+        "default_question": "请解读「议题偏好镜像差」中全球南方与全球北方在研究关注点上的结构性差异。",
+        "how_to_read": "横轴为全球南方议题占比减去全球北方议题占比的百分点差值。条形向右延伸表示南方研究在该议题的相对比重更高，向左延伸表示北方研究相对更集中。",
+        "limitation": "结果高度依赖当前所选地理分组口径（例如中国是否单列）以及 L1–L5 语料对非英语期刊的覆盖度；占比差反映相对侧重，不直接等同于绝对发文篇数高低。",
+    },
+    "methods_country": {
+        "chart_id": "methods_country",
+        "view": "methods",
+        "view_label": "研究方法",
+        "title": "国家 × 研究方法分布（Top 15 发文国）",
+        "default_question": "请解读「国家 × 研究方法分布」中主要发文国的研究方法偏好与结构差异。",
+        "how_to_read": "热力格数值表示某国在已识别研究方法的论文中采用该类方法（M01–M08）的占比。因混合方法论文会同时计入多类方法，同一国家各列占比之和可以超过 100%。",
+        "limitation": "方法识别基于标题与摘要的规则匹配，各国摘要规范度不同导致方法识别率存在明显差异，且未写明方法的实证或综述文章未纳入分母，跨国对比需结合识别率审慎解读。",
+    },
+}
+
+VIEW_DEFAULT_CHART: Dict[str, str] = {spec["view"]: cid for cid, spec in PRIMARY_CHARTS.items()}
+
+_AI_CACHE_NAMESPACE = "ai_chart_v2:"
 _PCT = lambda v: f"{float(v or 0) * 100:.1f}%"
 _SPCT = lambda v: f"{float(v or 0) * 100:+.1f}%"
+
+_METHOD_NAMES: Dict[str, str] = {
+    "M01": "文献计量与引文分析",
+    "M02": "数据库审计与平台抓取",
+    "M03": "问卷调查与访谈研究",
+    "M04": "案例研究与民族志",
+    "M05": "内容、话语与政策文本分析",
+    "M06": "量化统计、回归与实验审计",
+    "M07": "系统综述与元分析",
+    "M08": "史料档案与理论概念建构",
+}
+
+
+def resolve_chart_id(chart_id: str = "", view: str = "") -> str:
+    cid = (chart_id or "").strip().lower()
+    if cid in PRIMARY_CHARTS:
+        return cid
+    vk = (view or "").strip().lower()
+    if vk in VIEW_DEFAULT_CHART:
+        return VIEW_DEFAULT_CHART[vk]
+    raise ValueError("仅支持 8 个主图的定向深读，请传入有效的 chart_id 或板块标识")
 
 
 def _build_slice_summary(
@@ -74,8 +175,107 @@ def _build_slice_summary(
     return " · ".join(parts)
 
 
-def _gather_view_evidence(
-    view: str,
+def _ai_cache_key(
+    chart_id: str,
+    question: str,
+    model: str,
+    slice_dict: Dict[str, Any],
+) -> str:
+    norm_q = " ".join((question or "").strip().split())
+    raw = json.dumps(
+        {"chart_id": chart_id, "question": norm_q, "model": model, "slice": slice_dict},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    return f"{_AI_CACHE_NAMESPACE}{chart_id}:{digest}"
+
+
+def _ai_cache_get(cache_key: str) -> Optional[Dict[str, Any]]:
+    try:
+        with get_frontier_db() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM frontier_analysis_cache WHERE cache_key = ?",
+                (cache_key,),
+            ).fetchone()
+        return json.loads(row[0]) if row else None
+    except Exception:
+        return None
+
+
+def _ai_cache_set(cache_key: str, payload: Dict[str, Any]) -> None:
+    try:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        with get_frontier_db() as conn:
+            conn.execute(
+                "INSERT INTO frontier_analysis_cache (cache_key, payload_json, created_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(cache_key) DO UPDATE SET payload_json = excluded.payload_json, created_at = excluded.created_at",
+                (cache_key, json.dumps(payload, ensure_ascii=False), now),
+            )
+    except Exception:
+        pass
+
+
+def check_ai_cache_hit(
+    *,
+    chart_id: str = "",
+    view: str = "",
+    question: str = "",
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    document_types: Optional[Sequence[str]] = None,
+    orientation: str = "",
+    domain_code: str = "",
+    method_code: str = "",
+    perspective: str = "producer",
+    counting: str = "full",
+    geography_scheme: str = "china_separate",
+    metric: str = "lcs",
+    sort_by: str = "prolific",
+    exclude_publications: bool = False,
+    exclude_book_history: bool = False,
+    exclude_l3_comm: bool = False,
+    exclude_latam: bool = False,
+    exclude_africa: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Fast cache lookup before quota charging; returns cached payload with cached=True on hit."""
+    try:
+        cid = resolve_chart_id(chart_id, view)
+    except ValueError:
+        return None
+    spec = PRIMARY_CHARTS[cid]
+    q_clean = (question or "").strip()[:400] or spec["default_question"]
+    cfg = get_llm_config()
+    model = cfg.get("model", "deepseek-chat")
+    doc_types = list(document_types) if document_types is not None else ["article", "review"]
+    slice_dict = {
+        "scope_mode": scope_mode,
+        "from_year": from_year,
+        "to_year": to_year,
+        "types": sorted(doc_types),
+        "orientation": orientation,
+        "domain_code": domain_code,
+        "method_code": method_code,
+        "perspective": perspective if cid == "countries_rca" else "",
+        "counting": counting if cid == "countries_rca" else "",
+        "geography_scheme": geography_scheme if cid in ("ns_divergence", "methods_country") else "",
+        "metric": metric if cid == "cited_scatter" else "",
+        "sort_by": sort_by if cid == "authors_graph" else "",
+        "ex_pub": bool(exclude_publications),
+        "ex_bh": bool(exclude_book_history),
+        "ex_l3": bool(exclude_l3_comm),
+        "ex_l4": bool(exclude_latam),
+        "ex_l5": bool(exclude_africa),
+    }
+    hit = _ai_cache_get(_ai_cache_key(cid, q_clean, model, slice_dict))
+    if hit:
+        return {**hit, "cached": True}
+    return None
+
+
+def _extract_chart_series_and_card(
+    chart_id: str,
     *,
     scope_mode: str,
     from_year: int,
@@ -94,81 +294,72 @@ def _gather_view_evidence(
     exclude_l3_comm: bool,
     exclude_latam: bool,
     exclude_africa: bool,
-) -> Tuple[str, Dict[str, Any]]:
-    """Reuse cached Frontier read-models to build compact, exact evidence text for the target view."""
-    lines: List[str] = []
+) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
+    """Extract ONLY the plotted series for the specified primary chart, plus a deterministic non-AI research card."""
+    spec = PRIMARY_CHARTS[chart_id]
+    series_lines: List[str] = []
     meta_stats: Dict[str, Any] = {}
+    conclusion = "当前切片下该图暂无足够数据形成稳定对比。"
+    key_numbers: List[str] = []
 
-    if view == "overview":
+    if chart_id == "overview_annual":
         ov = get_overview(
             scope_mode, from_year, to_year, document_types, orientation,
             exclude_publications, exclude_book_history, domain_code,
             exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code,
         )
-        t = ov.get("totals") or {}
-        meta_stats = {"works": t.get("works", 0), "oa_share": t.get("oa_share", 0)}
-        lines.append(
-            f"总体规模：核心论文 {t.get('works', 0)} 篇，总被引 {t.get('citations', 0)} 次（篇均 {t.get('mean_citations', 0)}），"
-            f"语料内互引 {t.get('local_citations', 0)} 次，OA 占比 {_PCT(t.get('oa_share'))}，覆盖 {t.get('countries', 0)} 个国家/地区、{t.get('authors', 0)} 位作者。"
+        annual = ov.get("annual") or []
+        totals = ov.get("totals") or {}
+        meta_stats = {"works": totals.get("works", 0), "years": len(annual)}
+        series_lines.append("【主图序列：年度发文量与全局被引（year | works | citations）】")
+        for r in annual:
+            series_lines.append(f"- {r['year']}年：发文 {r['works']} 篇，累计全局被引 {r['citations']} 次")
+        series_lines.append(
+            f"窗口合计：发文 {totals.get('works', 0)} 篇，总被引 {totals.get('citations', 0)} 次，篇均被引 {totals.get('mean_citations', 0)}。"
         )
-        lp = ov.get("layer_purity") or []
-        if lp:
-            lines.append("五层期刊纳入情况：" + "；".join(f"{r['layer']} 纳入 {r['included']}/{r['raw_eligible']}" for r in lp))
-        doms = ov.get("domains") or []
-        if doms:
-            lines.append("九大出版学领域：" + "；".join(f"{d['code']} {d['name']} {d['works']}篇({_PCT(d['share'])})" for d in doms))
-        oris = ov.get("orientations") or []
-        if oris:
-            lines.append("研究取向分布：" + "；".join(f"{o['orientation']} {o['works']}篇" for o in oris))
-        ctrys = (ov.get("countries") or [])[:10]
-        if ctrys:
-            lines.append("发文前10国家：" + "；".join(f"{c['name_zh']}({c['country']}) {c['works']}篇" for c in ctrys))
-        ann = (ov.get("annual") or [])[-6:]
-        if ann:
-            lines.append("近年趋势：" + "；".join(f"{a['year']}年 {a['works']}篇(被引{a['citations']})" for a in ann))
-        dom_mat = (ov.get("domain_orientation_matrix") or {}).get("cells") or []
-        top_dom_ori = sorted([c for c in dom_mat if c.get("works", 0) > 0], key=lambda x: x["works"], reverse=True)[:8]
-        if top_dom_ori:
-            lines.append("9大领域×4类取向高频组合：" + "；".join(
-                f"{c['domain_name']}×{c['orientation_label']} {c['works']}篇({_PCT(c.get('share'))})" for c in top_dom_ori
-            ))
+        if annual:
+            peak_w = max(annual, key=lambda x: x["works"])
+            peak_c = max(annual, key=lambda x: x["citations"])
+            first_y, last_y = annual[0], annual[-1]
+            conclusion = (
+                f"{first_y['year']}–{last_y['year']} 年间出版学核心产出在 {peak_w['year']} 年达到峰值（{peak_w['works']} 篇），"
+                f"累计全局被引高峰则出现在 {peak_c['year']} 年发表批次（{peak_c['citations']} 次）。"
+            )
+            key_numbers = [
+                f"窗口累计核心论文 {totals.get('works', 0)} 篇，篇均被引 {totals.get('mean_citations', 0)} 次",
+                f"年度发文峰值：{peak_w['year']} 年 {peak_w['works']} 篇（起点 {first_y['year']} 年为 {first_y['works']} 篇）",
+                f"年度累计被引峰值：{peak_c['year']} 年批次 {peak_c['citations']} 次",
+            ]
 
-    elif view == "journals":
-        j_items = get_journal_stats(
-            scope_mode, from_year, to_year, document_types,
-            exclude_publications, exclude_book_history, domain_code,
-            exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code,
-        )
+    elif chart_id == "journals_quadrant":
         t_items = get_topic_stats(
             scope_mode, from_year, to_year, document_types,
             exclude_publications, exclude_book_history, domain_code,
             exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code,
         )
-        evo = get_topic_evolution_and_bursts(
-            scope_mode, from_year, to_year, document_types,
-            exclude_publications, exclude_book_history, domain_code,
-            exclude_l3_comm, exclude_latam, exclude_africa, method_code=method_code,
-        )
-        meta_stats = {"journals": len(j_items), "topics": len(t_items)}
-        lines.append("核心期刊前12位（按入库核心篇数）：")
-        for j in j_items[:12]:
-            lines.append(
-                f"- {j['name']} [{j.get('layer', '')}]：核心 {j['core_works']}篇（纳入率{_PCT(j.get('inclusion_rate'))}），"
-                f"篇均被引 {j.get('mean_citations', 0)}，OA {_PCT(j.get('oa_share'))}，近2年增速 {_SPCT(j.get('growth_rate'))}"
+        meta_stats = {"topics": len(t_items)}
+        series_lines.append("【主图序列：前沿议题动量四象限（topic | quadrant | works | share | growth_rate | mean_citations）】")
+        for tp in t_items[:20]:
+            series_lines.append(
+                f"- {tp['topic_name']}（{tp['quadrant']}）：{tp['works']} 篇，占比 {_PCT(tp.get('share'))}，"
+                f"近2年增速 {_SPCT(tp.get('growth_rate'))}，篇均被引 {tp.get('mean_citations', 0)}"
             )
-        lines.append("二级前沿议题前12位：")
-        for tp in t_items[:12]:
-            lines.append(
-                f"- {tp['topic_code']} {tp['topic_name']}（{tp['quadrant']}）：{tp['works']}篇（占比{_PCT(tp.get('share'))}），"
-                f"篇均被引 {tp.get('mean_citations', 0)}，近2年增速 {_SPCT(tp.get('growth_rate'))}"
+        if t_items:
+            top_vol = max(t_items, key=lambda x: x["works"])
+            valid_fast = [x for x in t_items if x.get("works", 0) >= 15] or t_items
+            top_fast = max(valid_fast, key=lambda x: x.get("growth_rate") or -999)
+            hot_cnt = sum(1 for x in t_items if x.get("quadrant") in ("主流热点", "新兴前沿"))
+            conclusion = (
+                f"当前议题格局以「{top_vol['topic_name']}」体量最大（占比 {_PCT(top_vol.get('share'))}），"
+                f"具规模议题中近两年升温最快的是「{top_fast['topic_name']}」（增速 {_SPCT(top_fast.get('growth_rate'))}）。"
             )
-        bursts = (evo.get("bursts") or [])[:6]
-        if bursts:
-            lines.append(
-                "突现热点主题：" + "；".join(f"{b['topic_name']}（峰值{b.get('peak_year')}年，突现强度{b.get('burst_ratio')}）" for b in bursts)
-            )
+            key_numbers = [
+                f"体量居首：{top_vol['topic_name']} {top_vol['works']} 篇（占比 {_PCT(top_vol.get('share'))}，{top_vol['quadrant']}）",
+                f"高增速代表：{top_fast['topic_name']} 增速 {_SPCT(top_fast.get('growth_rate'))}（{top_fast['works']} 篇）",
+                f"高动量象限（主流热点/新兴前沿）共包含 {hot_cnt}/{len(t_items)} 个议题",
+            ]
 
-    elif view == "countries":
+    elif chart_id == "countries_rca":
         c = get_country_analytics(
             scope_mode=scope_mode, from_year=from_year, to_year=to_year, document_types=document_types,
             orientation=orientation, perspective=perspective, counting=counting, geography_scheme=geography_scheme,
@@ -176,72 +367,125 @@ def _gather_view_evidence(
             domain_code=domain_code, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam,
             exclude_africa=exclude_africa, method_code=method_code,
         )
-        meta_stats = {"total_works": c.get("total_works", 0), "coverage_rate": c.get("coverage_rate", 0)}
+        hm = c.get("rca_heatmap") or {}
+        cells = hm.get("cells") or []
         p_lbl = "作者所在国（谁在写）" if perspective == "producer" else "研究对象国（在写谁）"
-        lines.append(
-            f"当前视角：{p_lbl}，计数口径：{counting}，覆盖 {c.get('coverage_works', 0)}/{c.get('total_works', 0)} 篇（{_PCT(c.get('coverage_rate'))}）。"
+        meta_stats = {"cells": len(cells), "coverage_rate": c.get("coverage_rate", 0)}
+        series_lines.append(
+            f"【主图序列：国家 × 出版议题 RCA 热力图（视角：{p_lbl}；计数：{counting}；国家标注覆盖率 {_PCT(c.get('coverage_rate'))}）】"
         )
-        lines.append("前15国家/地区：")
-        for row in (c.get("top_countries") or [])[:15]:
-            lines.append(
-                f"- {row['name_zh']}({row['code']})：文献 {row['works']}，篇均被引 {row.get('mean_citations', 0)}，"
-                f"OA {_PCT(row.get('oa_share'))}，优势议题：{row.get('top_topic') or '—'}"
+        qualified = sorted([x for x in cells if x.get("works", 0) >= 3], key=lambda x: x.get("rca", 0), reverse=True)
+        for x in qualified[:24]:
+            series_lines.append(
+                f"- {x.get('country_name_zh') or x.get('country')} × {x.get('topic_name')}：RCA={x.get('rca')}，文献 {x.get('works')} 篇"
             )
-        se = (c.get("self_vs_external") or [])[:8]
-        if se:
-            lines.append(
-                "本土自研 vs 外部代研前8国："
-                + "；".join(f"{r['name_zh']} 本土{r.get('self_studied', 0)}/外部{r.get('externally_studied', 0)}" for r in se)
+        top_c = (c.get("top_countries") or [])[:5]
+        if top_c:
+            series_lines.append("发文规模前5国：" + "；".join(f"{r['name_zh']} {r['works']} 篇" for r in top_c))
+        if qualified:
+            first_q = qualified[0]
+            second_q = qualified[1] if len(qualified) > 1 else qualified[0]
+            above_one = sum(1 for x in qualified if (x.get("rca") or 0) > 1.0)
+            conclusion = (
+                f"在「{p_lbl}」口径下，不同国家在议题投入上呈现明显专业化分工，其中{first_q.get('country_name_zh') or first_q.get('country')}"
+                f"在「{first_q.get('topic_name')}」的相对专长最为突出（RCA={first_q.get('rca')}）。"
             )
-        pairs = (c.get("coauthorship_pairs") or [])[:8]
-        if pairs:
-            lines.append(
-                "主要跨国合著连线："
-                + "；".join(
-                    f"{p.get('source_zh') or p.get('source', '')}-{p.get('target_zh') or p.get('target', '')}({p.get('works', 0)}篇)"
-                    for p in pairs
-                )
-            )
-        rca_cells = ((c.get("rca_heatmap") or {}).get("cells") or [])
-        top_rca = sorted([x for x in rca_cells if x.get("works", 0) >= 3], key=lambda x: x.get("rca", 0), reverse=True)[:8]
-        if top_rca:
-            lines.append("国家×议题相对优势(RCA)突出项：" + "；".join(
-                f"{x.get('country_name_zh') or x.get('country')}×{x.get('topic_name')} RCA={x.get('rca')}({x.get('works')}篇)" for x in top_rca
-            ))
+            key_numbers = [
+                f"最高相对专长（≥3篇）：{first_q.get('country_name_zh') or first_q.get('country')} × {first_q.get('topic_name')}，RCA={first_q.get('rca')}（{first_q.get('works')} 篇）",
+                f"次高相对专长：{second_q.get('country_name_zh') or second_q.get('country')} × {second_q.get('topic_name')}，RCA={second_q.get('rca')}（{second_q.get('works')} 篇）",
+                f"当前切片国家标注覆盖率 {_PCT(c.get('coverage_rate'))}，共 {above_one} 个国家×议题格点高于全球均值（RCA > 1）",
+            ]
 
-    elif view == "authors":
-        a_items = get_author_stats(
+    elif chart_id == "authors_graph":
+        top_authors = get_author_stats(
             scope_mode, from_year, to_year, document_types, sort_by,
+            exclude_publications, exclude_book_history, domain_code, limit=45,
+            exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa,
+            method_code=method_code,
+        )
+        graph = get_author_coauthorship_graph(
+            scope_mode, from_year, to_year, document_types, sort_by,
+            exclude_publications, exclude_book_history, domain_code, top_authors=top_authors,
+            exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa,
+            method_code=method_code,
+        )
+        nodes = graph.get("nodes") or []
+        links = graph.get("links") or []
+        id_to_name = {n["id"]: n["name"] for n in nodes}
+        deg: Dict[str, int] = {}
+        for lk in links:
+            deg[lk["source"]] = deg.get(lk["source"], 0) + 1
+            deg[lk["target"]] = deg.get(lk["target"], 0) + 1
+        meta_stats = {"nodes": len(nodes), "links": len(links), "sort_by": sort_by}
+        series_lines.append(f"【主图序列：核心学者合著网络图谱（排序口径：{sort_by}；节点 {len(nodes)} 位，连线 {len(links)} 条）】")
+        grp_counts: Dict[str, int] = {}
+        for n in nodes:
+            grp_counts[n.get("group", "other")] = grp_counts.get(n.get("group", "other"), 0) + 1
+        grp_labels = {"global_north": "全球北方", "china": "中国", "global_south_ex_china": "全球南方(不含中国)", "other_or_unspecified": "其他/未知"}
+        series_lines.append("节点阵营构成：" + "；".join(f"{grp_labels.get(k, k)} {v} 人" for k, v in sorted(grp_counts.items(), key=lambda x: x[1], reverse=True)))
+        for n in sorted(nodes, key=lambda x: (deg.get(x["id"], 0), x["works"]), reverse=True)[:15]:
+            series_lines.append(
+                f"- {n['name']}（{n.get('country') or '未知'} · {n.get('institution') or '机构未详'}）："
+                f"核心论文 {n['works']} 篇，LCS {n['local_citations']}，网内合著伙伴 {deg.get(n['id'], 0)} 人"
+            )
+        for lk in links[:10]:
+            series_lines.append(
+                f"- 合著连线：{id_to_name.get(lk['source'], lk['source'])} ↔ {id_to_name.get(lk['target'], lk['target'])}（合作 {lk['works']} 篇）"
+            )
+        if nodes:
+            top_hub = max(nodes, key=lambda x: (deg.get(x["id"], 0), x["works"]))
+            top_pair = links[0] if links else None
+            conclusion = (
+                f"当前合著子网包含 {len(nodes)} 位核心学者与 {len(links)} 条合作连线，"
+                f"以 {top_hub['name']} 为代表的节点在网内连接最密集（直接合著伙伴 {deg.get(top_hub['id'], 0)} 人）。"
+            )
+            key_numbers = [
+                f"网络规模：{len(nodes)} 位入网学者，{len(links)} 条合著连线",
+                f"最高连接节点：{top_hub['name']}（核心论文 {top_hub['works']} 篇，网内合作者 {deg.get(top_hub['id'], 0)} 人）",
+                (
+                    f"最强合著对：{id_to_name.get(top_pair['source'], '')} 与 {id_to_name.get(top_pair['target'], '')}（合作 {top_pair['works']} 篇）"
+                    if top_pair
+                    else "当前筛选范围内头部学者之间尚未形成显著合著连线"
+                ),
+            ]
+
+    elif chart_id == "cited_scatter":
+        hc = get_highly_cited(
+            metric, scope_mode, from_year, to_year, document_types,
             exclude_publications, exclude_book_history, domain_code, limit=25,
             exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa,
             method_code=method_code,
         )
-        meta_stats = {"authors_shown": len(a_items), "sort_by": sort_by}
-        lines.append(f"作者共同体排行（当前排序口径：{sort_by}，前18位核心学者）：")
-        for a in a_items[:18]:
-            lines.append(
-                f"- {a['display_name']} [{a.get('country_zh') or a.get('country_code') or '未知'} · {a.get('institution') or '机构未详'}]："
-                f"核心论文 {a['works']}篇，局部被引(LCS) {a.get('local_citations', 0)}，全局被引(GCS) {a.get('citations', 0)}，"
-                f"合作者 {a.get('coauthor_count', 0)}人，跨国合作数 {a.get('intl_works', 0)}篇"
+        scatter = hc.get("scatter") or []
+        meta_stats = {"points": len(scatter), "metric": metric}
+        series_lines.append(f"【主图序列：GCS vs LCS 定位散点图（共 {len(scatter)} 个代表点；当前列表排序口径：{metric}）】")
+        top_lcs = sorted(scatter, key=lambda x: x.get("lcs", 0), reverse=True)[:10]
+        top_gcs = sorted(scatter, key=lambda x: x.get("gcs", 0), reverse=True)[:10]
+        seen = set()
+        merged = []
+        for it in top_lcs + top_gcs:
+            if it["id"] not in seen:
+                seen.add(it["id"])
+                merged.append(it)
+        for it in merged[:18]:
+            series_lines.append(
+                f"- [{it.get('publication_year') or '-'}] {it.get('title')}（{it.get('journal_name') or ''}）：GCS={it.get('gcs', 0)}，LCS={it.get('lcs', 0)}"
             )
-
-    elif view == "cited":
-        hc = get_highly_cited(
-            metric, scope_mode, from_year, to_year, document_types,
-            exclude_publications, exclude_book_history, domain_code, limit=20,
-            exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa,
-            method_code=method_code,
-        )
-        items = hc.get("items") or []
-        meta_stats = {"metric": metric, "items": len(items)}
-        lines.append(f"高被引口径：{metric}（共列出前 {min(len(items), 15)} 篇代表文献）：")
-        for idx, it in enumerate(items[:15], 1):
-            lines.append(
-                f"{idx}. [{it.get('publication_year') or '-'}] {it.get('title')}（{it.get('journal_name') or it.get('source_name') or ''}）"
-                f" | LCS={it.get('local_citation_count', 0)} | GCS={it.get('cited_by_count', 0)}"
+        if scatter:
+            best_lcs = top_lcs[0]
+            best_gcs = top_gcs[0]
+            dual_cnt = sum(1 for x in scatter if x.get("lcs", 0) >= 10 and x.get("gcs", 0) >= 50)
+            conclusion = (
+                f"散点图中的全库高被引与学科内高频互引并非完全重合：学科内共识度最高文献 LCS 达 {best_lcs['lcs']} 次，"
+                f"跨学科总被引最高文献 GCS 达 {best_gcs['gcs']} 次。"
             )
+            key_numbers = [
+                f"语料内互引（LCS）居首：{best_lcs['title'][:36]}…（LCS={best_lcs['lcs']}，GCS={best_lcs['gcs']}）",
+                f"全局被引（GCS）居首：{best_gcs['title'][:36]}…（GCS={best_gcs['gcs']}，LCS={best_gcs['lcs']}）",
+                f"双高区间（LCS≥10 且 GCS≥50）文献共 {dual_cnt}/{len(scatter)} 篇",
+            ]
 
-    elif view == "flow":
+    elif chart_id == "flow_sankey":
         fl = get_knowledge_flow(
             scope_mode, from_year, to_year, document_types, orientation,
             exclude_publications, exclude_book_history, domain_code,
@@ -249,31 +493,34 @@ def _gather_view_evidence(
             method_code=method_code,
         )
         sankey = fl.get("sankey") or {}
-        links = sorted(sankey.get("links") or [], key=lambda x: x.get("value", 0), reverse=True)[:12]
-        theories = fl.get("theories") or []
-        meta_stats = {"theories": len(theories), "links": len(links)}
-        if links:
-            lines.append("跨学科知识流入主要路径（来源学科 → 出版学主题）：")
-            for lk in links:
-                lines.append(f"- {lk['source']} → {lk['target']}：{lk['value']} 次引用")
-        if theories:
-            lines.append("高频理论框架前12位：")
-            for th in theories[:12]:
-                lines.append(
-                    f"- {th['theory_code']} {th['theory_name']}（来源：{th.get('source_discipline')}）：{th['works']}篇，"
-                    f"总被引 {th.get('citations', 0)}，峰值 {th.get('peak_year')}年，近2年增速 {_SPCT(th.get('growth_rate'))}"
-                )
-        lags = (fl.get("diffusion_lag") or [])[:8]
-        if lags:
-            lines.append(
-                "核心概念扩散时滞（L2 交叉刊 vs L1 核心刊）："
-                + "；".join(
-                    f"{c.get('name', '')}（L2首现{c.get('l2_first_year') or '-'}/L1首现{c.get('l1_first_year') or '-'}/时滞{c.get('lag_years') if c.get('lag_years') is not None else '-'}年，L1={c.get('l1_total', 0)}篇/L2={c.get('l2_total', 0)}篇）"
-                    for c in lags
-                )
-            )
+        links = sankey.get("links") or []
+        nodes = sankey.get("nodes") or []
+        center = nodes[0]["name"] if nodes else "出版学核心语料"
+        inflows = sorted([l for l in links if l.get("target") == center], key=lambda x: x.get("value", 0), reverse=True)
+        outflows = sorted([l for l in links if l.get("source") == center], key=lambda x: x.get("value", 0), reverse=True)
+        in_tot = sum(l.get("value", 0) for l in inflows)
+        out_tot = sum(l.get("value", 0) for l in outflows)
+        meta_stats = {"inflow_links": len(inflows), "outflow_links": len(outflows), "in_total": in_tot, "out_total": out_tot}
+        series_lines.append(f"【主图序列：宏观学科知识流入 / 外溢桑基图（中心节点：{center}）】")
+        series_lines.append(f"知识输入（外部学科 → 出版学，展示前10条，合计 {in_tot} 次引文边）：")
+        for l in inflows[:10]:
+            series_lines.append(f"- {l['source']} → {center}：{l['value']} 次")
+        series_lines.append(f"知识外溢（出版学 → 外部学科，展示前10条，合计 {out_tot} 次施引文献）：")
+        for l in outflows[:10]:
+            series_lines.append(f"- {center} → {l['target']}：{l['value']} 次")
+        if inflows or outflows:
+            top_in = inflows[0] if inflows else None
+            top_out = outflows[0] if outflows else None
+            in_str = f"输入侧以「{top_in['source']}」最大（{top_in['value']} 次）" if top_in else "输入侧暂无显著连线"
+            out_str = f"外溢侧流向「{top_out['target']}」最多（{top_out['value']} 次）" if top_out else "外溢侧暂无显著连线"
+            conclusion = f"出版学与外部学科之间呈现明显的双向引文往来：{in_str}，{out_str}。"
+            key_numbers = [
+                f"最大知识输入来源：{top_in['source']}（{top_in['value']} 次，占输入侧 {_PCT(top_in['value'] / max(in_tot, 1))}）" if top_in else "知识输入总量：0",
+                f"最大知识外溢去向：{top_out['target']}（{top_out['value']} 次，占外溢侧 {_PCT(top_out['value'] / max(out_tot, 1))}）" if top_out else "知识外溢总量：0",
+                f"桑基图汇总流向规模：输入侧 {in_tot} 次，外溢侧 {out_tot} 次",
+            ]
 
-    elif view == "north_south":
+    elif chart_id == "ns_divergence":
         ns = get_north_south_comparison(
             scope_mode=scope_mode, from_year=from_year, to_year=to_year, document_types=document_types,
             orientation=orientation, geography_scheme=geography_scheme,
@@ -281,37 +528,35 @@ def _gather_view_evidence(
             domain_code=domain_code, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam,
             exclude_africa=exclude_africa, method_code=method_code,
         )
-        meta_stats = {"total_works": ns.get("total_works", 0), "scheme": geography_scheme}
-        lines.append(f"南北对比（口径：{geography_scheme}，总论文 {ns.get('total_works', 0)} 篇）：")
-        for g in ns.get("groups") or []:
-            lines.append(
-                f"- {g['label']}：参与 {g['works']}篇（占比{_PCT(g.get('share'))}），一作 {g.get('first_author_works', 0)}篇，"
-                f"篇均被引 {g.get('mean_citations', 0)}，OA {_PCT(g.get('oa_share'))}，钻石OA {_PCT(g.get('diamond_share'))}，中位APC ${g.get('median_apc_usd') or 0}"
+        td = ns.get("topic_divergence") or []
+        groups = ns.get("groups") or []
+        meta_stats = {"topics": len(td), "scheme": geography_scheme, "total_works": ns.get("total_works", 0)}
+        series_lines.append(f"【主图序列：南北议题偏好镜像差（地理口径：{geography_scheme}；总论文 {ns.get('total_works', 0)} 篇）】")
+        for g in groups:
+            series_lines.append(f"- 阵营规模：{g['label']} {g['works']} 篇（占全切片 {_PCT(g.get('share'))}）")
+        for r in td[:16]:
+            diff_pp = float(r.get("diff_south_minus_north") or 0) * 100
+            extra_cn = f"，中国占比 {_PCT(r.get('china_share'))}" if r.get("china_share") is not None else ""
+            series_lines.append(
+                f"- {r['topic_name']}：南方 {_PCT(r.get('south_share'))}（{r.get('south_works', 0)} 篇） vs "
+                f"北方 {_PCT(r.get('north_share'))}（{r.get('north_works', 0)} 篇），差值 {diff_pp:+.1f} 个百分点{extra_cn}"
             )
-        pr = ns.get("parachute_research") or {}
-        b = pr.get("breakdown") or {}
-        if pr.get("total_south_studies"):
-            lines.append(
-                f"降落伞研究（涉及全球南方对象共 {pr['total_south_studies']} 篇）：纯南方团队 {b.get('south_only', 0)}，"
-                f"合著南一作 {b.get('collab_south_lead', 0)}，合著北一作 {b.get('collab_north_lead', 0)}，纯北方代写 {b.get('north_only', 0)}。"
-            )
-        pg = ns.get("publisher_gatekeeping") or []
-        if pg:
-            lines.append("出版商阵营守门（五大商业集团占比）：" + "；".join(
-                f"{r['label']} {_PCT((r.get('big5_commercial', 0)) / max(r.get('total', 1), 1))}" for r in pg
-            ))
-        td = (ns.get("topic_divergence") or [])[:8]
         if td:
-            lines.append("南北议题分歧最显著项：" + "；".join(
-                f"{r['topic_name']}（南方{_PCT(r.get('south_share'))} vs 北方{_PCT(r.get('north_share'))}）" for r in td
-            ))
-        regs = (ns.get("regional_slices") or [])[:8]
-        if regs:
-            lines.append("UN M49 区域细分：" + "；".join(
-                f"{r['label']} {r['works']}篇(OA {_PCT(r.get('oa_share'))}, 篇均引{r.get('mean_citations', 0)})" for r in regs
-            ))
+            south_bias = max(td, key=lambda x: x.get("diff_south_minus_north", 0))
+            north_bias = min(td, key=lambda x: x.get("diff_south_minus_north", 0))
+            s_pp = float(south_bias.get("diff_south_minus_north") or 0) * 100
+            n_pp = float(north_bias.get("diff_south_minus_north") or 0) * 100
+            conclusion = (
+                f"南北阵营的议题侧重存在明显分流：全球南方在「{south_bias['topic_name']}」上相对比重更高（{s_pp:+.1f} 个百分点），"
+                f"全球北方则在「{north_bias['topic_name']}」上更为集中（{n_pp:+.1f} 个百分点）。"
+            )
+            key_numbers = [
+                f"南方相对最突出：{south_bias['topic_name']}（南方 {_PCT(south_bias.get('south_share'))} vs 北方 {_PCT(south_bias.get('north_share'))}，{s_pp:+.1f} pp）",
+                f"北方相对最突出：{north_bias['topic_name']}（北方 {_PCT(north_bias.get('north_share'))} vs 南方 {_PCT(north_bias.get('south_share'))}，{n_pp:+.1f} pp）",
+                f"当前分组口径 {geography_scheme}，共纳入 {ns.get('total_works', 0)} 篇核心文献参与对比",
+            ]
 
-    elif view == "methods":
+    elif chart_id == "methods_country":
         m = get_methods_analytics(
             scope_mode=scope_mode, from_year=from_year, to_year=to_year, document_types=document_types,
             orientation=orientation, geography_scheme=geography_scheme,
@@ -320,61 +565,68 @@ def _gather_view_evidence(
             exclude_africa=exclude_africa, method_code=method_code,
         )
         t = m.get("totals") or {}
-        meta_stats = {"works": t.get("works", 0), "tagged_works": t.get("tagged_works", 0)}
-        lines.append(
-            f"研究方法总体：切片论文 {t.get('works', 0)} 篇，显式识别方法 {t.get('tagged_works', 0)} 篇（覆盖率{_PCT(t.get('coverage_rate'))}），"
-            f"混合方法（2类及以上）{t.get('mixed_method_works', 0)} 篇（占识别论文{_PCT(t.get('mixed_rate'))}）。"
+        cm = (m.get("country_methods") or [])[:15]
+        meta_stats = {"countries": len(cm), "works": t.get("works", 0), "tagged_works": t.get("tagged_works", 0)}
+        series_lines.append(
+            f"【主图序列：国家 × 研究方法分布（Top 15 发文国；总论文 {t.get('works', 0)} 篇，方法识别 {t.get('tagged_works', 0)} 篇，覆盖率 {_PCT(t.get('coverage_rate'))}，混合方法占比 {_PCT(t.get('mixed_rate'))}）】"
         )
-        lines.append("八类研究方法（M01–M08）：")
-        for it in m.get("items") or []:
-            lines.append(
-                f"- {it['code']} {it['name']}：{it['works']}篇（方法内占比{_PCT(it.get('tagged_share'))}），"
-                f"篇均被引 {it.get('mean_citations', 0)}，OA {_PCT(it.get('oa_share'))}，近2年增速 {_SPCT(it.get('growth_rate'))}"
+        series_lines.append("方法代码对照：" + "；".join(f"{k}={v}" for k, v in _METHOD_NAMES.items()))
+        for c in cm:
+            shares = c.get("shares") or {}
+            ordered = sorted(((k, v) for k, v in shares.items() if v > 0), key=lambda x: x[1], reverse=True)
+            dom_code = c.get("dominant_method_code") or (ordered[0][0] if ordered else "")
+            top_str = " / ".join(f"{k} {_PCT(v)}" for k, v in ordered[:4])
+            series_lines.append(
+                f"- {c['name_zh']}({c['country']})：总计 {c['total_works']} 篇，识别 {c['tagged_works']} 篇（覆盖率 {_PCT(c.get('coverage_rate'))}），"
+                f"主导 {dom_code}（{_METHOD_NAMES.get(dom_code, dom_code)}）；分布：{top_str}"
             )
-        lines.append("主要发文国方法偏好（Top 12）：")
-        for c in (m.get("country_methods") or [])[:12]:
-            top3 = sorted(((k, v) for k, v in (c.get("shares") or {}).items() if v > 0), key=lambda x: x[1], reverse=True)[:3]
-            lines.append(
-                f"- {c['name_zh']}({c['country']})：识别 {c['tagged_works']}/{c['total_works']}篇（{_PCT(c.get('coverage_rate'))}），"
-                f"主导 {c.get('dominant_method_code')}，" + " / ".join(f"{k} {_PCT(v)}" for k, v in top3)
+        if cm:
+            lead = cm[0]
+            lead_dom = lead.get("dominant_method_code") or ""
+            lead_share = (lead.get("shares") or {}).get(lead_dom, 0)
+            distinct_doms = {c.get("dominant_method_code") for c in cm if c.get("dominant_method_code")}
+            high_cov = max(cm, key=lambda x: x.get("coverage_rate") or 0)
+            low_cov = min(cm, key=lambda x: x.get("coverage_rate") or 1)
+            conclusion = (
+                f"前 15 大发文国的主导方法并非单一模式（共分化出 {len(distinct_doms)} 类主导方法），"
+                f"体量居首的{lead['name_zh']}以{_METHOD_NAMES.get(lead_dom, lead_dom)}（{lead_dom}）占比最高（{_PCT(lead_share)}）。"
             )
-        grps = m.get("group_comparison") or []
-        if grps:
-            lines.append("阵营方法结构：" + "；".join(
-                f"{g['label']}({g['tagged_works']}篇): M01 {_PCT(g['shares'].get('M01'))}, M02 {_PCT(g['shares'].get('M02'))}, M03 {_PCT(g['shares'].get('M03'))}, M04 {_PCT(g['shares'].get('M04'))}, M06 {_PCT(g['shares'].get('M06'))}, M08 {_PCT(g['shares'].get('M08'))}"
-                for g in grps[:3]
-            ))
-        lyrs = m.get("layer_comparison") or []
-        if lyrs:
-            lines.append("L1–L5 层级主导方法：" + "；".join(
-                f"{l['label']}({l['tagged_works']}篇): "
-                + "/".join(f"{k} {_PCT(v)}" for k, v in sorted(l["shares"].items(), key=lambda x: x[1], reverse=True)[:2])
-                for l in lyrs
-            ))
-        dm_cells = ((m.get("domain_method_matrix") or {}).get("cells") or [])
-        top_dm = sorted([x for x in dm_cells if x.get("works", 0) > 0], key=lambda x: x["works"], reverse=True)[:10]
-        if top_dm:
-            lines.append("9大领域×8类方法高频组合：" + "；".join(
-                f"{x['domain_name']}×{x['method_code']} {x['works']}篇({_PCT(x.get('share'))})" for x in top_dm
-            ))
+            key_numbers = [
+                f"整体方法识别率 {_PCT(t.get('coverage_rate'))}（{t.get('tagged_works', 0)}/{t.get('works', 0)} 篇），混合方法占识别论文 {_PCT(t.get('mixed_rate'))}",
+                f"发文居首国：{lead['name_zh']} 识别 {lead['tagged_works']}/{lead['total_works']} 篇，主导方法 {lead_dom}（{_PCT(lead_share)}）",
+                f"国家识别率区间：{low_cov['name_zh']} {_PCT(low_cov.get('coverage_rate'))} 至 {high_cov['name_zh']} {_PCT(high_cov.get('coverage_rate'))}",
+            ]
 
-    return "\n".join(lines), meta_stats
+    card = {
+        "chart_id": chart_id,
+        "view": spec["view"],
+        "view_label": spec["view_label"],
+        "title": spec["title"],
+        "one_line_conclusion": conclusion,
+        "key_numbers": key_numbers,
+        "how_to_read": spec["how_to_read"],
+        "limitation": spec["limitation"],
+    }
+    return "\n".join(series_lines), card, meta_stats
 
 
-def _local_evidence_answer(view: str, question: str, slice_summary: str, evidence_text: str) -> str:
-    label = VIEW_LABELS.get(view, view)
-    bullets = [ln for ln in evidence_text.splitlines() if ln.strip()][:12]
-    body = "\n".join(bullets)
+def _format_structured_fallback_md(card: Dict[str, Any], slice_summary: str, reason: str = "") -> str:
+    nums = "\n".join(f"- {n}" for n in (card.get("key_numbers") or []))
+    note = f"（{reason}，以下展示基于当前切片序列生成的非 AI 结构化解读）\n\n" if reason else ""
     return (
-        f"当前切片范围为「{slice_summary}」（{label}）。后台大模型 API 暂未配置或上游暂时无响应，先列出这一板块的实时统计数据供参考：\n\n"
-        f"{body}"
+        f"{note}"
+        f"**核心结论**：{card['one_line_conclusion']}\n\n"
+        f"**关键数字（{slice_summary}）**：\n{nums}\n\n"
+        f"**如何读这张图**：{card['how_to_read']}\n\n"
+        f"**口径与局限**：{card['limitation']}"
     )
 
 
 async def ask_frontier_section_ai(
     *,
-    view: str,
-    question: str,
+    view: str = "",
+    chart_id: str = "",
+    question: str = "",
     target_chart: str = "",
     scope_mode: str = "filtered",
     from_year: int = 2016,
@@ -394,22 +646,48 @@ async def ask_frontier_section_ai(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
 ) -> Dict[str, Any]:
-    view_key = (view or "").strip().lower()
-    if view_key not in VIEW_LABELS:
-        raise ValueError("不支持的板块标识")
-    q_clean = (question or "").strip()
-    if not q_clean:
-        raise ValueError("请输入具体研究问题")
-    if len(q_clean) > 400:
-        q_clean = q_clean[:400]
+    cid = resolve_chart_id(chart_id, view)
+    spec = PRIMARY_CHARTS[cid]
+    view_key = spec["view"]
+    q_clean = (question or "").strip()[:400] or spec["default_question"]
 
     doc_types = list(document_types) if document_types is not None else ["article", "review"]
     slice_summary = _build_slice_summary(
         scope_mode, from_year, to_year, domain_code, method_code, orientation,
         exclude_publications, exclude_book_history, exclude_l3_comm, exclude_latam, exclude_africa,
     )
-    evidence_text, meta_stats = _gather_view_evidence(
-        view_key,
+    cfg = get_llm_config()
+    api_key = cfg.get("api_key", "")
+    base_url = cfg.get("base_url", "")
+    model = cfg.get("model", "deepseek-chat")
+    source_label = f"本站 API ({model})"
+
+    slice_dict = {
+        "scope_mode": scope_mode,
+        "from_year": from_year,
+        "to_year": to_year,
+        "types": sorted(doc_types),
+        "orientation": orientation,
+        "domain_code": domain_code,
+        "method_code": method_code,
+        "perspective": perspective if cid == "countries_rca" else "",
+        "counting": counting if cid == "countries_rca" else "",
+        "geography_scheme": geography_scheme if cid in ("ns_divergence", "methods_country") else "",
+        "metric": metric if cid == "cited_scatter" else "",
+        "sort_by": sort_by if cid == "authors_graph" else "",
+        "ex_pub": bool(exclude_publications),
+        "ex_bh": bool(exclude_book_history),
+        "ex_l3": bool(exclude_l3_comm),
+        "ex_l4": bool(exclude_latam),
+        "ex_l5": bool(exclude_africa),
+    }
+    cache_key = _ai_cache_key(cid, q_clean, model, slice_dict)
+    cached = _ai_cache_get(cache_key)
+    if cached:
+        return {**cached, "cached": True}
+
+    series_text, card, meta_stats = _extract_chart_series_and_card(
+        cid,
         scope_mode=scope_mode,
         from_year=from_year,
         to_year=to_year,
@@ -429,39 +707,40 @@ async def ask_frontier_section_ai(
         exclude_africa=exclude_africa,
     )
 
-    cfg = get_llm_config()
-    api_key = cfg.get("api_key", "")
-    base_url = cfg.get("base_url", "")
-    model = cfg.get("model", "deepseek-chat")
-    source_label = f"本站 API ({model})"
-
     if not api_key or not base_url:
         return {
+            "chart_id": cid,
+            "chart_title": spec["title"],
             "view": view_key,
-            "view_label": VIEW_LABELS[view_key],
+            "view_label": spec["view_label"],
             "question": q_clean,
             "slice_summary": slice_summary,
             "mode": "local_evidence",
-            "model": "本站 API 未配置（本地数据摘要）",
+            "model": "非 AI 结构化回退（本站未配置 API）",
+            "cached": False,
+            "card": card,
             "meta": meta_stats,
-            "answer_markdown": _local_evidence_answer(view_key, q_clean, slice_summary, evidence_text),
+            "answer_markdown": _format_structured_fallback_md(card, slice_summary, "后台尚未配置大模型 API"),
         }
 
     system_prompt = (
-        "你是一位长期研究出版学与学术出版的学者，正在向同行清晰地说明一张统计图表或一组切片数据。\n"
-        "写作原则：\n"
-        "1. 严格以提供的统计数据为准，只引用真实出现的数字、国家、期刊、议题、作者与方法，绝不编造或揣测未给出的数据。\n"
-        "2. 用自然连贯的中文短段落来写（通常 2 到 3 段，约 300–550 字），像写研究笔记或当面讨论一样把数据脉络讲顺，把数字自然融进句子里，避免机械分条罗列。\n"
-        "3. 首次提及领域或方法代码（如 M03、D01）时，请带上对应的中文名称（例如「问卷调查与访谈（M03）」），读起来不要像机器报代码。\n"
-        "4. 语言平实克制，长短句自然交替。不要用「直接判断：」「值得注意的是」「总而言之」「不仅……更……」「这充分说明」等常见套话，尽量不用破折号「——」，不要给每一条都加粗小标题，也不要在末尾硬凑「建议在……下钻验证」这类模板结语；只有当识别率或样本量确实影响判断时，顺带交代一句即可。"
+        "你是出版学与学术出版研究领域的学者，正在针对单张统计图表的原始序列数据撰写深读说明。\n"
+        "以下六条规则必须严格遵守：\n"
+        "1. 先给一句结论：第一段第一句直接给出对这张图最核心的观察结论。\n"
+        "2. 引用 2 到 3 个图中的关键数字：所有数字必须完全来自下方提供的「主图序列数据」，自然融进叙述。\n"
+        "3. 明确区分「数据事实」和「可能解释」：先陈述图表直接显示的结构或差异，再另起或过渡到审慎的可能解释，并用「从出版实践看，一种可能的解释是……」「这可能与……有关，但仅凭本图无法验证」等措辞把推测与事实区分开。\n"
+        "4. 最后补一句局限：结尾单独用一句话交代本图在统计口径、覆盖率、样本量或观测窗口上的主要局限。\n"
+        "5. 严禁编造：不得提及序列数据中未出现的国家、作者、期刊、议题或任何数值。\n"
+        "6. 严禁强因果词：本图属于观察性文献计量数据，没有因果识别设计，禁止使用「导致」「造成」「引发」「决定」「驱动……产生」等强因果词，改用「伴随」「同步出现」「在结构上对应」「相关」「与……并存」等审慎表达。\n"
+        "写作风格：用自然克制的 2 到 3 个中文短段落完成（约 280–450 字），首次提到方法或领域代码时带出中文全称；不要使用破折号「——」，不要用「直接判断：」「值得注意的是」「总而言之」「不仅……更……」「这充分说明」等常见套话，也不要给每一行硬加粗小标题。"
     )
-    chart_line = f"重点关注图表/表格：{target_chart.strip()[:80]}\n" if target_chart.strip() else ""
     user_prompt = (
-        f"板块：{VIEW_LABELS[view_key]}\n"
-        f"{chart_line}"
-        f"当前筛选范围：{slice_summary}\n"
-        f"问题：{q_clean}\n\n"
-        f"以下是当前切片的实时统计数据：\n{evidence_text[:5200]}"
+        f"主图：{spec['title']}（所属板块：{spec['view_label']}）\n"
+        f"当前筛选切片：{slice_summary}\n"
+        f"阅读口径参考：{spec['how_to_read']}\n"
+        f"已知口径局限：{spec['limitation']}\n"
+        f"用户问题：{q_clean}\n\n"
+        f"{series_text[:4800]}"
     )
 
     try:
@@ -474,7 +753,7 @@ async def ask_frontier_section_ai(
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                "temperature": 0.35,
+                "temperature": 0.3,
             },
             timeout=90.0,
         )
@@ -484,24 +763,34 @@ async def ask_frontier_section_ai(
         answer = (data["choices"][0]["message"]["content"] or "").strip()
         if not answer:
             raise RuntimeError("Empty LLM response")
-        return {
+        result = {
+            "chart_id": cid,
+            "chart_title": spec["title"],
             "view": view_key,
-            "view_label": VIEW_LABELS[view_key],
+            "view_label": spec["view_label"],
             "question": q_clean,
             "slice_summary": slice_summary,
             "mode": "llm",
             "model": source_label,
+            "cached": False,
+            "card": card,
             "meta": meta_stats,
             "answer_markdown": answer,
         }
+        _ai_cache_set(cache_key, result)
+        return result
     except (UnsafeURLError, Exception) as exc:
         return {
+            "chart_id": cid,
+            "chart_title": spec["title"],
             "view": view_key,
-            "view_label": VIEW_LABELS[view_key],
+            "view_label": spec["view_label"],
             "question": q_clean,
             "slice_summary": slice_summary,
             "mode": "local_evidence",
-            "model": f"本站 API 暂不可用，已切本地摘要 ({type(exc).__name__})",
+            "model": f"非 AI 结构化回退（API 暂不可用：{type(exc).__name__}）",
+            "cached": False,
+            "card": card,
             "meta": meta_stats,
-            "answer_markdown": _local_evidence_answer(view_key, q_clean, slice_summary, evidence_text),
+            "answer_markdown": _format_structured_fallback_md(card, slice_summary, f"本站 API 暂时不可用：{type(exc).__name__}"),
         }

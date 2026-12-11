@@ -392,16 +392,43 @@ def run_all_tests() -> None:
             assert len(m_vip["country_method_matrix"]["cells"]) == len(m_vip["country_method_matrix"]["countries"]) * 8
             assert len(m_vip["group_comparison"]) >= 1 and len(m_vip["layer_comparison"]) >= 1
 
-            # Per-section AI chart interpretation & Q&A across all 8 views (owner/Plus unlocked)
-            assert client.post("/api/frontier/ai-ask", json={"view": "invalid_view", "question": "test"}).status_code == 400
-            for v_key in ("overview", "journals", "countries", "authors", "cited", "flow", "north_south", "methods"):
-                r_ai = client.post(
-                    "/api/frontier/ai-ask",
-                    json={"view": v_key, "question": "请解读本板块核心数据特征", "target_chart": "核心指标表"},
-                )
-                assert r_ai.status_code == 200, f"AI QA failed for {v_key}: {r_ai.text}"
+            # Per-chart research card & AI deep-read across all 8 explicit primary charts (owner/Plus unlocked)
+            home_html = client.get("/").text
+            assert 'id="frontier-ai-drawer"' in home_html
+            assert client.post("/api/frontier/ai-ask", json={"chart_id": "invalid_chart", "question": "test"}).status_code == 400
+            for cid in (
+                "overview_annual",
+                "journals_quadrant",
+                "countries_rca",
+                "authors_graph",
+                "cited_scatter",
+                "flow_sankey",
+                "ns_divergence",
+                "methods_country",
+            ):
+                assert f'data-chart-id="{cid}"' in home_html, f"Missing explicit data-chart-id={cid} in index.html"
+                r_ai = client.post("/api/frontier/ai-ask", json={"chart_id": cid})
+                assert r_ai.status_code == 200, f"AI QA failed for {cid}: {r_ai.text}"
                 body_ai = r_ai.json()
-                assert body_ai["view"] == v_key and body_ai["answer_markdown"] and body_ai["slice_summary"]
+                assert body_ai["chart_id"] == cid and body_ai["answer_markdown"] and body_ai["slice_summary"]
+                card = body_ai.get("card") or {}
+                assert card.get("one_line_conclusion") and card.get("how_to_read") and card.get("limitation")
+                assert "如何读这张图" in body_ai["answer_markdown"] and "口径与局限" in body_ai["answer_markdown"]
+
+            # Slice-bound SQLite AI cache hit vs filter-change miss
+            from app.services.frontier.ai_qa import _ai_cache_key, _ai_cache_set, check_ai_cache_hit, PRIMARY_CHARTS
+            base_slice = {
+                "scope_mode": "filtered", "from_year": 2016, "to_year": 2026, "types": ["article", "review"],
+                "orientation": "", "domain_code": "", "method_code": "", "perspective": "", "counting": "",
+                "geography_scheme": "china_separate", "metric": "", "sort_by": "",
+                "ex_pub": False, "ex_bh": False, "ex_l3": False, "ex_l4": False, "ex_l5": False,
+            }
+            ck = _ai_cache_key("methods_country", PRIMARY_CHARTS["methods_country"]["default_question"], "deepseek-chat", base_slice)
+            _ai_cache_set(ck, {"chart_id": "methods_country", "mode": "llm", "model": "本站 API (deepseek-chat)", "answer_markdown": "cached answer"})
+            hit = check_ai_cache_hit(chart_id="methods_country", from_year=2016, to_year=2026)
+            assert hit is not None and hit["cached"] is True and hit["answer_markdown"] == "cached answer"
+            miss = check_ai_cache_hit(chart_id="methods_country", from_year=2021, to_year=2026)
+            assert miss is None, "Cache must miss when slice filter changes!"
             ov_nobh = client.get("/api/frontier/overview?scope_mode=filtered&exclude_book_history=true").json()
             assert ov_nobh["totals"]["works"] == 4, ov_nobh["totals"]
             ov_d06 = client.get("/api/frontier/overview?scope_mode=filtered&domain_code=D06").json()

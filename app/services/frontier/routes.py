@@ -41,7 +41,7 @@ from .analytics_phase2 import (
     get_knowledge_flow,
     get_north_south_comparison,
 )
-from .ai_qa import VIEW_LABELS, ask_frontier_section_ai
+from .ai_qa import PRIMARY_CHARTS, VIEW_LABELS, ask_frontier_section_ai, check_ai_cache_hit, resolve_chart_id
 from .config import (
     BOUNDARY_RULES_VERSION,
     GEOGRAPHY_SCHEMES,
@@ -675,8 +675,9 @@ def frontier_methods(
 
 
 class FrontierAiAskRequest(BaseModel):
-    view: str = Field(..., min_length=2, max_length=32)
-    question: str = Field(..., min_length=2, max_length=400)
+    chart_id: str = Field("", max_length=64)
+    view: str = Field("", max_length=32)
+    question: str = Field("", max_length=400)
     target_chart: str = Field("", max_length=120)
     scope_mode: str = "filtered"
     from_year: int = Field(2016, ge=1980, le=2100)
@@ -703,9 +704,10 @@ async def frontier_section_ai_ask(
     request: Request,
     access: Dict[str, Any] = Depends(require_frontier_access),
 ) -> Dict[str, Any]:
-    view_key = payload.view.strip().lower()
-    if view_key not in VIEW_LABELS:
-        raise HTTPException(status_code=400, detail="未知的前沿工作区板块")
+    try:
+        cid = resolve_chart_id(payload.chart_id, payload.view)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     _validate_slice(payload.scope_mode, payload.from_year, payload.to_year, payload.orientation, payload.geography_scheme)
     if payload.perspective not in ("producer", "subject"):
         raise HTTPException(status_code=400, detail="未知国家视角")
@@ -715,16 +717,42 @@ async def frontier_section_ai_ask(
         raise HTTPException(status_code=400, detail="未知高被引口径")
     if payload.sort_by not in ("prolific", "local_impact", "bridging"):
         raise HTTPException(status_code=400, detail="未知作者排序口径")
+    doc_types = _parse_types(payload.types)
+    cached_hit = check_ai_cache_hit(
+        chart_id=cid,
+        view=PRIMARY_CHARTS[cid]["view"],
+        question=payload.question,
+        scope_mode=payload.scope_mode,
+        from_year=payload.from_year,
+        to_year=payload.to_year,
+        document_types=doc_types,
+        orientation=payload.orientation,
+        domain_code=payload.domain_code,
+        method_code=payload.method_code,
+        perspective=payload.perspective,
+        counting=payload.counting,
+        geography_scheme=payload.geography_scheme,
+        metric=payload.metric,
+        sort_by=payload.sort_by,
+        exclude_publications=payload.exclude_publications,
+        exclude_book_history=payload.exclude_book_history,
+        exclude_l3_comm=payload.exclude_l3_comm,
+        exclude_latam=payload.exclude_latam,
+        exclude_africa=payload.exclude_africa,
+    )
+    if cached_hit:
+        return cached_hit
     _enforce_frontier_ai_quota(access, request)
     try:
         return await ask_frontier_section_ai(
-            view=view_key,
+            chart_id=cid,
+            view=PRIMARY_CHARTS[cid]["view"],
             question=payload.question,
             target_chart=payload.target_chart,
             scope_mode=payload.scope_mode,
             from_year=payload.from_year,
             to_year=payload.to_year,
-            document_types=_parse_types(payload.types),
+            document_types=doc_types,
             orientation=payload.orientation,
             domain_code=payload.domain_code,
             method_code=payload.method_code,

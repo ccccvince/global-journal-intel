@@ -346,6 +346,7 @@
     const data = await api(`/api/frontier/overview?${params()}`);
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
+    updatePrimaryChartCard("overview_annual", data);
     const t = data.totals || {};
     const cards = [
       ["当前切片文献", fmt(t.works), `OA 占比 ${pct(t.oa_share)}`],
@@ -923,6 +924,7 @@
     syncVipBanner();
     const jItems = jRes.items || [];
     const tItems = tRes.items || [];
+    updatePrimaryChartCard("journals_quadrant", { items: tItems });
 
     $("frontier-journals-table").innerHTML = tableShell(
       ["期刊", "层级", "同窗原始量", "核心纳入", "纳入率", "OA 占比", "篇均被引", "年均增速"],
@@ -999,7 +1001,7 @@
     const data = await api(`/api/frontier/countries?${params({ perspective, counting })}`);
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
-
+    updatePrimaryChartCard("countries_rca", { data, perspective, counting });
     $("frontier-country-coverage").textContent = `覆盖 ${fmt(data.coverage_works)} / ${fmt(data.total_works)} 篇（${pct(data.coverage_rate)}）`;
 
     // Chart #6: Dual-Perspective World Choropleth Map
@@ -1255,6 +1257,7 @@
 
     // Chart #3a: Core Scholar Co-authorship Force Graph
     const aGraph = data.coauthorship_graph || { nodes: [], links: [] };
+    updatePrimaryChartCard("authors_graph", { graph: aGraph, sortBy });
     const agMeta = $("frontier-author-graph-meta");
     if (state.vipLocked) {
       if (agMeta) agMeta.textContent = "Plus 专属图谱";
@@ -1352,6 +1355,7 @@
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
     const items = data.items || [];
+    updatePrimaryChartCard("cited_scatter", { scatter: data.scatter || [], metric });
 
     if (metric === "external_seminal") {
       $("frontier-scatter-wrap").classList.add("hidden");
@@ -1485,6 +1489,7 @@
       `流入学科 ${fmt((data.inflow_fields || []).length)} 类 · 外溢采样源文献 ${fmt(data.outflow_sampled_works)} 篇`;
 
     const sankey = data.sankey || { nodes: [], links: [] };
+    updatePrimaryChartCard("flow_sankey", data);
     if (state.vipLocked) {
       renderMosaicChart("frontier-sankey-chart", "sankey", "宏观学科知识流入 / 外溢桑基图");
     } else if (!sankey.links.length) {
@@ -1659,6 +1664,7 @@
   }
 
   async function renderNorthSouth(data, scheme) {
+    updatePrimaryChartCard("ns_divergence", { data, scheme });
     if (!state.vipLocked) await ensureEcharts();
     const groups = data.groups || [];
     const filteredGroups =
@@ -1966,6 +1972,7 @@
     state.vipLocked = !!data.vip_locked;
     state.methodsData = data;
     syncVipBanner();
+    updatePrimaryChartCard("methods_country", data);
 
     const t = data.totals || {};
     const items = data.items || [];
@@ -2536,37 +2543,23 @@
         openWorksList(regEl.dataset.drillTitle || "区域文献", params({ m49_region: regEl.dataset.drillRegion, per_page: 100 }).toString());
         return;
       }
-      const chartAiBtn = e.target.closest("[data-ai-chart-view]");
-      if (chartAiBtn) {
-        const v = chartAiBtn.dataset.aiChartView;
-        const chartTitle = chartAiBtn.dataset.aiChartTitle || "";
-        const q = `请结合当前数据，说明「${chartTitle}」主要呈现出哪些特点和差异。`;
-        runSectionAiQuestion(v, q, chartTitle, true);
-        return;
-      }
-      const chipBtn = e.target.closest("[data-ai-chip-view]");
-      if (chipBtn) {
-        runSectionAiQuestion(
-          chipBtn.dataset.aiChipView,
-          chipBtn.dataset.aiChipQuestion || "",
-          chipBtn.dataset.aiChipChart || "",
-          false
-        );
-        return;
-      }
-      const closeAnsBtn = e.target.closest("[data-ai-close]");
-      if (closeAnsBtn) {
-        const ans = $(`frontier-ai-ans-${closeAnsBtn.dataset.aiClose}`);
-        if (ans) ans.classList.add("hidden");
-        return;
-      }
-      const copyAnsBtn = e.target.closest("[data-ai-copy]");
-      if (copyAnsBtn) {
-        const v = copyAnsBtn.dataset.aiCopy;
-        const raw = state.aiAnswers?.[v] || "";
-        if (raw && navigator.clipboard) {
-          navigator.clipboard.writeText(raw).then(() => window.showToast?.("已复制 AI 解读内容")).catch(() => {});
+      const toggleNoteBtn = e.target.closest("[data-card-toggle]");
+      if (toggleNoteBtn) {
+        const cid = toggleNoteBtn.dataset.cardToggle;
+        const noteEl = $(`frontier-card-note-${cid}`);
+        if (noteEl) {
+          const opening = noteEl.classList.contains("hidden");
+          noteEl.classList.toggle("hidden", !opening);
+          toggleNoteBtn.setAttribute("aria-expanded", opening ? "true" : "false");
+          toggleNoteBtn.textContent = opening ? "收起口径 ▴" : "口径与解读 ▾";
         }
+        return;
+      }
+      const deepReadBtn = e.target.closest("[data-ai-deepread]");
+      if (deepReadBtn) {
+        const cid = deepReadBtn.dataset.aiDeepread;
+        if (cid) openChartAiDrawer(cid);
+        return;
       }
     };
     panel?.addEventListener("click", handleClick);
@@ -2575,91 +2568,333 @@
     });
   }
 
-  // ==================== Per-Section AI Chart Interpreter & Q&A ====================
-  const SECTION_AI_CONFIG = {
-    overview: {
-      label: "总览与界定",
-      placeholder: "输入本板块问题（如：近十年出版学发文增长最快的领域和取向是什么？）",
-      chips: [
-        ["解读年度发文与被引趋势", "年度发文量与全局被引演进", "请解读当前时间窗内出版学年度发文量与全局被引的变化趋势及主要特征。"],
-        ["解读 9 大领域分布", "出版学 9 大核心领域分布", "请解读出版学 9 大核心领域的文献体量分布，哪些领域最集中、哪些相对薄弱？"],
-        ["解读 9×4 领域取向矩阵", "9 大领域 × 4 类研究取向交叉矩阵", "请解读 9 大领域 × 4 类研究取向矩阵，说明不同领域在实践、政策、实证与理论上的分化。"],
-        ["解读 L1–L5 筛库纯度", "L1–L5 五层期刊纳入统计", "请解读 L1–L5 五层期刊的筛选纳入率差异及其对出版学语料边界的意义。"],
+  // ==================== 8 Primary Chart Research Cards & Slide-Over AI Deep-Read Drawer ====================
+  const METHOD_ZH_NAMES = {
+    M01: "文献计量与引文分析",
+    M02: "数据库审计与平台抓取",
+    M03: "问卷调查与访谈研究",
+    M04: "案例研究与民族志",
+    M05: "内容、话语与政策文本分析",
+    M06: "量化统计、回归与实验审计",
+    M07: "系统综述与元分析",
+    M08: "史料档案与理论概念建构",
+  };
+
+  const PRIMARY_CHART_SPECS = {
+    overview_annual: {
+      view: "overview",
+      viewLabel: "总览与界定",
+      title: "年度发文量与全局被引演进",
+      howToRead: "柱状系列为各年入选核心语料的论文数（左轴），折线为对应发表年份论文截至当前的累计全局被引（右轴）。对比两条曲线时，应注意早年论文累积被引时间更长。",
+      limitation: "最新一至两年受期刊出版排期、索引入库延迟及引文窗口偏短影响，发文量与被引均存在天然截断，不宜直接按同比骤降解读。",
+      defaultQuestion: "请解读「年度发文量与全局被引演进」这张主图呈现的阶段变化、体量与被引节奏。",
+      followUps: [
+        "近五年发文量与早年相比呈现什么变化，可能有哪些非因果背景？",
+        "高被引发表年份与高发文年份为何出现错位？",
       ],
+      summarize(data) {
+        const annual = data?.annual || [];
+        const t = data?.totals || {};
+        if (!annual.length) return { conclusion: "当前切片暂无年度序列数据。", keyNumbers: [] };
+        const peakW = annual.reduce((a, b) => (b.works > a.works ? b : a), annual[0]);
+        const peakC = annual.reduce((a, b) => (b.citations > a.citations ? b : a), annual[0]);
+        const firstY = annual[0];
+        const lastY = annual[annual.length - 1];
+        return {
+          conclusion: `${firstY.year}–${lastY.year} 年间核心产出在 ${peakW.year} 年达到峰值（${fmt(peakW.works)} 篇），累计全局被引高峰则落在 ${peakC.year} 年发表批次（${fmt(peakC.citations)} 次）。`,
+          keyNumbers: [
+            `窗口累计核心论文 ${fmt(t.works)} 篇，篇均被引 ${Number(t.mean_citations || 0).toFixed(1)} 次`,
+            `年度发文峰值：${peakW.year} 年 ${fmt(peakW.works)} 篇（起点 ${firstY.year} 年为 ${fmt(firstY.works)} 篇）`,
+            `年度累计被引峰值：${peakC.year} 年批次 ${fmt(peakC.citations)} 次`,
+          ],
+        };
+      },
     },
-    journals: {
-      label: "期刊与前沿",
-      placeholder: "输入本板块问题（如：当前增速最快的新兴前沿议题有哪些？哪些期刊篇均被引最高？）",
-      chips: [
-        ["解读前沿议题动量四象限", "前沿议题动量四象限", "请解读前沿议题动量四象限，对比主流热点、成熟基石与高增速前沿议题。"],
-        ["解读议题演进与突现", "议题年度演进与突现热点", "请结合当前数据解读近年突现热点的变化规律，哪些议题正在快速升温？"],
-        ["解读核心期刊表现榜", "核心期刊表现指标表", "请对比核心期刊榜的发文规模、OA 比例、篇均被引与近两年增速。"],
+    journals_quadrant: {
+      view: "journals",
+      viewLabel: "期刊与前沿",
+      title: "前沿议题动量四象限（占比 × 年均增速）",
+      howToRead: "横轴表示各二级议题在当前切片中的文献占比（支持对数/线性切换），纵轴为近 2 年年均发文相对前 3 年年均的增速，气泡大小反映绝对篇数。右上方为主流热点，左上方为高增速新兴议题。",
+      limitation: "体量很小的议题在分母偏小时容易出现极高百分比增速；多标签归类允许单篇论文同时归入多个议题，占比总和可超过 100%。",
+      defaultQuestion: "请解读「前沿议题动量四象限」中各象限议题的分布格局与体量增速分化。",
+      followUps: [
+        "主流热点与高增速新兴议题之间存在什么结构差异？",
+        "哪些高体量议题增速已明显放缓，进入成熟阶段？",
       ],
+      summarize(payload) {
+        const items = payload?.items || [];
+        if (!items.length) return { conclusion: "当前切片暂无议题动量序列数据。", keyNumbers: [] };
+        const topVol = items.reduce((a, b) => (b.works > a.works ? b : a), items[0]);
+        const sized = items.filter((x) => (x.works || 0) >= 15);
+        const pool = sized.length ? sized : items;
+        const topFast = pool.reduce((a, b) => ((b.growth_rate ?? -999) > (a.growth_rate ?? -999) ? b : a), pool[0]);
+        const hotCnt = items.filter((x) => x.quadrant === "主流热点" || x.quadrant === "新兴前沿").length;
+        return {
+          conclusion: `当前议题格局以「${topVol.topic_name}」体量最大（占比 ${pct(topVol.share)}），具规模议题中近两年升温最快的是「${topFast.topic_name}」（增速 ${signedPct(topFast.growth_rate)}）。`,
+          keyNumbers: [
+            `体量居首：${topVol.topic_name} ${fmt(topVol.works)} 篇（占比 ${pct(topVol.share)}，${topVol.quadrant || ""}）`,
+            `高增速代表：${topFast.topic_name} 增速 ${signedPct(topFast.growth_rate)}（${fmt(topFast.works)} 篇）`,
+            `高动量象限（主流热点/新兴前沿）共包含 ${hotCnt}/${items.length} 个议题`,
+          ],
+        };
+      },
     },
-    countries: {
-      label: "国家与议题",
-      placeholder: "输入本板块问题（如：中美英三国在出版学研究议题和影响力上有何差异？）",
-      chips: [
-        ["解读全球国家发文格局", "全球国家发文与影响榜", "请解读当前视角下主要国家的发文量、篇均被引、OA 比例及优势议题差异。"],
-        ["解读本土自研 vs 外部代研", "本土自研 vs 外部代研对照表", "请解读本土自研与外部代研对照数据，哪些国家更多是被外部学者研究？"],
-        ["解读国家×议题 RCA 优势", "国家 × 议题相对比较优势（RCA）热力图", "请解读国家 × 议题 RCA 矩阵中表现最突出的国家特色研究方向。"],
-        ["解读跨国合著格局", "跨国合著网络与国家对", "请解读出版学跨国合著的主要国家对与合作格局特征。"],
+    countries_rca: {
+      view: "countries",
+      viewLabel: "国家与议题",
+      title: "国家 × 出版议题 RCA 比较优势热力图",
+      howToRead: "RCA（显性比较优势）等于某国在某议题的占比除以全球该议题占比。RCA 大于 1 说明该国在该议题上的相对投入高于全球均值，颜色越深相对专长越突出。",
+      limitation: "RCA 属于相对比值指标，当某国总发文量或某单元格篇数较少时，单篇增减就会放大比值波动；分析时应结合国家篇数与当前计数口径（全计数/分数计数）一并判断。",
+      defaultQuestion: "请解读「国家 × 出版议题 RCA 比较优势热力图」中主要国家在议题专长上的分化。",
+      followUps: [
+        "中美英三个发文大国在 RCA 专长议题上有哪些错位？",
+        "哪些高 RCA 单元格属于小样本放大，判读时需要注意？",
       ],
+      summarize(payload) {
+        const data = payload?.data || {};
+        const pLbl = payload?.perspective === "subject" ? "研究对象国（在写谁）" : "作者所在国（谁在写）";
+        const cells = (data?.rca_heatmap?.cells || []).filter((x) => (x.works || 0) >= 3);
+        if (!cells.length) return { conclusion: "当前筛选条件下尚无满足样本门槛（≥3 篇）的 RCA 热力格。", keyNumbers: [] };
+        const sorted = [...cells].sort((a, b) => (b.rca || 0) - (a.rca || 0));
+        const top1 = sorted[0];
+        const top2 = sorted[1] || top1;
+        const above1 = sorted.filter((x) => (x.rca || 0) > 1).length;
+        return {
+          conclusion: `在「${pLbl}」口径下，主要国家在议题专长上明显分化，其中${top1.country_name_zh || top1.country}在「${top1.topic_name}」上的相对比较优势最高（RCA=${top1.rca}）。`,
+          keyNumbers: [
+            `最高相对专长（≥3篇）：${top1.country_name_zh || top1.country} × ${top1.topic_name}，RCA=${top1.rca}（${fmt(top1.works)} 篇）`,
+            `次高相对专长：${top2.country_name_zh || top2.country} × ${top2.topic_name}，RCA=${top2.rca}（${fmt(top2.works)} 篇）`,
+            `国家标注覆盖率 ${pct(data.coverage_rate)}，共 ${above1} 个单元格高于全球均值（RCA > 1）`,
+          ],
+        };
+      },
     },
-    authors: {
-      label: "作者共同体",
-      placeholder: "输入本板块问题（如：当前高产学者与高本地被引学者分别集中在哪些国家与机构？）",
-      chips: [
-        ["解读核心高产学者榜", "核心学者排行榜", "请解读当前排序口径下头部学者的发文量、本地被引（LCS）与全局被引（GCS）特征。"],
-        ["解读跨国合作与学术桥梁", "学者合著网络与跨国桥梁", "请结合数据解读哪些学者在跨国合著与连接不同研究共同体上作用最突出。"],
-        ["对比高产与高被引差异", "高产与本地高被引对比", "请分析高产学者与高本地被引学者之间是否存在结构分化及背后原因。"],
+    authors_graph: {
+      view: "authors",
+      viewLabel: "作者共同体",
+      title: "核心学者合著网络图谱",
+      howToRead: "节点代表当前排序下的头部学者，节点大小对应发文量或影响力，颜色区分全球北方、中国、全球南方等阵营，连线粗细表示两人共同署名的核心论文数。",
+      limitation: "图谱仅抽取当前排序前 45 位学者中存在合作连线的子集，未进入头部阈值的中小团队不会显现；同名消歧与机构归属依赖 OpenAlex 作者档案。",
+      defaultQuestion: "请解读「核心学者合著网络图谱」反映的合作团簇、阵营分布与桥梁学者结构。",
+      followUps: [
+        "网内合作连线主要集中在同一阵营内部还是跨阵营合作？",
+        "哪些学者在当前合著子网中承担着最多的连接节点角色？",
       ],
+      summarize(payload) {
+        const nodes = payload?.graph?.nodes || [];
+        const links = payload?.graph?.links || [];
+        if (!nodes.length) return { conclusion: "当前切片下头部学者之间暂无足够合著连线构成网络。", keyNumbers: [] };
+        const deg = {};
+        const nameById = {};
+        nodes.forEach((n) => { nameById[String(n.id)] = n.name; });
+        links.forEach((l) => {
+          const s = String(l.source), t = String(l.target);
+          deg[s] = (deg[s] || 0) + 1;
+          deg[t] = (deg[t] || 0) + 1;
+        });
+        const hub = nodes.reduce((a, b) => ((deg[String(b.id)] || 0) > (deg[String(a.id)] || 0) ? b : a), nodes[0]);
+        const topPair = [...links].sort((a, b) => (b.works || 0) - (a.works || 0))[0];
+        return {
+          conclusion: `当前合著子网包含 ${nodes.length} 位核心学者与 ${links.length} 条连线，其中 ${hub.name} 在网内连接最密集（直接合著伙伴 ${deg[String(hub.id)] || 0} 人）。`,
+          keyNumbers: [
+            `网络规模：${nodes.length} 位入网学者，${links.length} 条合著连线`,
+            `最高连接节点：${hub.name}（核心论文 ${fmt(hub.works)} 篇，网内伙伴 ${deg[String(hub.id)] || 0} 人）`,
+            topPair
+              ? `最强合著对：${nameById[String(topPair.source)] || topPair.source} 与 ${nameById[String(topPair.target)] || topPair.target}（合作 ${fmt(topPair.works)} 篇）`
+              : "当前子网暂无跨节点高频合著对",
+          ],
+        };
+      },
     },
-    cited: {
-      label: "双口径高被引",
-      placeholder: "输入本板块问题（如：LCS 与 GCS 双高论文主要聚焦哪些出版学议题？）",
-      chips: [
-        ["解读 LCS × GCS 双口径格局", "双口径高被引散点与榜单", "请解读当前高被引榜单中出版学内部高被引（LCS）与全局高被引（GCS）的代表文献特征。"],
-        ["提炼高频奠基议题", "代表性高被引文献主题", "请归纳当前高被引前 15 篇论文最集中的核心研究问题与时间分布。"],
-        ["分析外引与内引分化", "跨学科外溢与学科内聚焦", "请结合 LCS 与 GCS 数值对比，说明哪些类型论文更容易在出版学之外获得高引用。"],
+    cited_scatter: {
+      view: "cited",
+      viewLabel: "双口径高被引",
+      title: "GCS vs LCS 定位散点图",
+      howToRead: "横轴为全库总被引（GCS，反映跨学科传播度），纵轴为语料内互引（LCS，反映出版学同行内部的直接引用共识）。越靠右上方越具双口径影响力，右下偏外溢，左上偏学科内核心。",
+      limitation: "LCS 仅统计本观测库 L1–L5 入选论文内部的互相引用，受语料边界与参考文献解析完整度约束；发表越早的论文在两个轴向上通常都拥有更长的累计窗口。",
+      defaultQuestion: "请解读「GCS vs LCS 定位散点图」中学科内奠基文献与跨学科出圈文献的分布差异。",
+      followUps: [
+        "哪些论文同时处于高 GCS 与高 LCS 的双高位置？",
+        "高 GCS 但低 LCS 的文献主要呈现出什么共同特征？",
       ],
+      summarize(payload) {
+        const pts = payload?.scatter || [];
+        if (!pts.length) return { conclusion: "当前口径或切片下未生成散点数据（例如外部共引基石模式仅展示列表）。", keyNumbers: [] };
+        const bestLcs = pts.reduce((a, b) => ((b.lcs || 0) > (a.lcs || 0) ? b : a), pts[0]);
+        const bestGcs = pts.reduce((a, b) => ((b.gcs || 0) > (a.gcs || 0) ? b : a), pts[0]);
+        const dualCnt = pts.filter((x) => (x.lcs || 0) >= 10 && (x.gcs || 0) >= 50).length;
+        return {
+          conclusion: `散点分布显示学科内共识（LCS）与跨学科传播（GCS）并不完全重合，最高 LCS 达 ${fmt(bestLcs.lcs)} 次，最高 GCS 达 ${fmt(bestGcs.gcs)} 次。`,
+          keyNumbers: [
+            `学科内互引（LCS）居首：${(bestLcs.title || "").slice(0, 32)}…（LCS=${fmt(bestLcs.lcs)}，GCS=${fmt(bestLcs.gcs)}）`,
+            `全局被引（GCS）居首：${(bestGcs.title || "").slice(0, 32)}…（GCS=${fmt(bestGcs.gcs)}，LCS=${fmt(bestGcs.lcs)}）`,
+            `双高区间（LCS≥10 且 GCS≥50）文献共 ${dualCnt}/${pts.length} 篇`,
+          ],
+        };
+      },
     },
-    flow: {
-      label: "理论与知识流动",
-      placeholder: "输入本板块问题（如：哪些外部学科向出版学输入了最多理论？哪些理论近年升温最快？）",
-      chips: [
-        ["解读跨学科知识流入", "跨学科知识流入桑基图", "请解读跨学科引用流入路径，说明哪些来源学科主要流向了哪些出版学议题。"],
-        ["解读 22 个理论演进", "高频理论框架清单与时间轴", "请解读当前高频理论框架的来源学科分布、峰值年份与近两年增速。"],
-        ["解读核心概念扩散时滞", "核心概念跨区域扩散时滞", "请解读核心出版概念在全球北方、全球南方与中国之间的首现年份与扩散时滞差异。"],
+    flow_sankey: {
+      view: "flow",
+      viewLabel: "理论与知识流动",
+      title: "宏观学科知识流入 / 外溢桑基图",
+      howToRead: "左侧连线展示出版学核心论文引用外部学科参考文献的规模（知识输入），右侧连线展示外部学科论文引用出版学核心文献的规模（知识外溢），流带宽窄对应引用边数量。",
+      limitation: "知识流向依据 OpenAlex 的文献引文边与学科概念标签聚合，属于宏观引用关联而非内容级理论吸收检验；未提供结构化参考文献的期刊会导致输入侧偏低估。",
+      defaultQuestion: "请解读「宏观学科知识流入 / 外溢桑基图」中出版学与外部学科的双向知识往来格局。",
+      followUps: [
+        "出版学对外部学科的吸收与外溢是否存在明显不对称？",
+        "前三大输入学科和前三大外溢学科的重合度如何？",
       ],
+      summarize(data) {
+        const sankey = data?.sankey || { nodes: [], links: [] };
+        const center = sankey.nodes?.[0]?.name || "出版学核心语料";
+        const inflows = (sankey.links || []).filter((l) => l.target === center).sort((a, b) => (b.value || 0) - (a.value || 0));
+        const outflows = (sankey.links || []).filter((l) => l.source === center).sort((a, b) => (b.value || 0) - (a.value || 0));
+        if (!inflows.length && !outflows.length) return { conclusion: "当前切片暂无足够跨学科引文边绘制知识流向。", keyNumbers: [] };
+        const inTot = inflows.reduce((s, x) => s + (x.value || 0), 0);
+        const outTot = outflows.reduce((s, x) => s + (x.value || 0), 0);
+        const topIn = inflows[0];
+        const topOut = outflows[0];
+        return {
+          conclusion: `出版学与外部学科之间呈现明显的双向引文往来：输入侧以「${topIn?.source || "—"}」规模最大，外溢侧则以流向「${topOut?.target || "—"}」最多。`,
+          keyNumbers: [
+            topIn ? `最大知识输入来源：${topIn.source}（${fmt(topIn.value)} 次，占输入侧 ${pct(topIn.value / Math.max(inTot, 1))}）` : "输入侧暂无连线",
+            topOut ? `最大知识外溢去向：${topOut.target}（${fmt(topOut.value)} 次，占外溢侧 ${pct(topOut.value / Math.max(outTot, 1))}）` : "外溢侧暂无连线",
+            `桑基图汇总引文规模：输入侧 ${fmt(inTot)} 次，外溢侧 ${fmt(outTot)} 次`,
+          ],
+        };
+      },
     },
-    north_south: {
-      label: "全球南方 vs 北方",
-      placeholder: "输入本板块问题（如：全球南方、中国与全球北方在钻石 OA 和 APC 成本上差距有多大？）",
-      chips: [
-        ["解读三阵营产出与引文差距", "全球北方 / 南方 / 中国产出对比", "请对比全球北方、全球南方（不含中国）与中国在发文量、一作占比、篇均被引和 OA 结构上的差异。"],
-        ["解读降落伞研究格局", "降落伞研究与团队构成", "请解读涉及全球南方研究对象的团队构成数据，评估纯北方代写与南北合著的比例。"],
-        ["解读五大商业出版集团守门", "出版商阵营守门与集中度", "请解读五大商业出版集团在不同阵营中的发表占比差异及其学术治理含义。"],
-        ["解读南北议题分歧与 M49 区域", "南北议题分歧与 UN M49 区域表", "请解读全球南方与北方关注议题的主要分歧以及 UN M49 各区域的内部差异。"],
+    ns_divergence: {
+      view: "north_south",
+      viewLabel: "全球南方 vs 北方",
+      title: "议题偏好镜像差（南方占比 − 北方占比）",
+      howToRead: "横轴为全球南方议题占比减去全球北方议题占比的百分点差值。条形向右延伸表示南方研究在该议题的相对比重更高，向左延伸表示北方研究相对更集中。",
+      limitation: "结果高度依赖当前所选地理分组口径（例如中国是否单列）以及 L1–L5 语料对非英语期刊的覆盖度；占比差反映相对侧重，不直接等同于绝对发文篇数高低。",
+      defaultQuestion: "请解读「议题偏好镜像差」中全球南方与全球北方在研究关注点上的结构性差异。",
+      followUps: [
+        "南方和北方各自相对最突出的两三个议题，反映出哪些实践关切差异？",
+        "中国单列与否，对这条镜像差榜单的解读有何提醒？",
       ],
+      summarize(payload) {
+        const data = payload?.data || {};
+        const td = data?.topic_divergence || [];
+        if (!td.length) return { conclusion: "当前分组与筛选条件下暂无南北议题差值数据。", keyNumbers: [] };
+        const sTop = td.reduce((a, b) => ((b.diff_south_minus_north || 0) > (a.diff_south_minus_north || 0) ? b : a), td[0]);
+        const nTop = td.reduce((a, b) => ((b.diff_south_minus_north || 0) < (a.diff_south_minus_north || 0) ? b : a), td[0]);
+        const sPp = ((sTop.diff_south_minus_north || 0) * 100).toFixed(1);
+        const nPp = ((nTop.diff_south_minus_north || 0) * 100).toFixed(1);
+        return {
+          conclusion: `南北阵营在议题侧重上明显分流：全球南方在「${sTop.topic_name}」相对比重更高（+${sPp} pp），全球北方则在「${nTop.topic_name}」更集中（${nPp} pp）。`,
+          keyNumbers: [
+            `南方最突出：${sTop.topic_name}（南方 ${pct(sTop.south_share)} vs 北方 ${pct(sTop.north_share)}，差值 +${sPp} pp）`,
+            `北方最突出：${nTop.topic_name}（北方 ${pct(nTop.north_share)} vs 南方 ${pct(nTop.south_share)}，差值 ${nPp} pp）`,
+            `当前口径 ${payload?.scheme || "china_separate"}，共纳入 ${fmt(data.total_works || 0)} 篇文献`,
+          ],
+        };
+      },
     },
-    methods: {
-      label: "研究方法",
-      placeholder: "输入本板块问题（如：中国、美国、巴西和德国在出版学研究方法上有何明显偏好？）",
-      chips: [
-        ["解读 8 类方法总体分布", "8 类研究方法综合指标表", "请解读 M01–M08 八类研究方法的发文体量、篇均被引、OA 占比与近两年增速特征。"],
-        ["解读国家 × 研究方法分布", "国家 × 研究方法分布热力图", "请重点解读主要发文国（中美英德巴荷韩等）在研究方法选择上的差异与特色。"],
-        ["解读 9 大领域 × 方法矩阵", "9 大领域 × 8 类研究方法矩阵", "请解读不同出版学研究领域最常搭配的研究方法组合。"],
-        ["解读南北阵营与 L1–L5 差异", "南北阵营与 L1–L5 层级方法对比", "请对比全球北方、全球南方与中国，以及 L1–L5 不同层级期刊在研究方法上的结构差异。"],
+    methods_country: {
+      view: "methods",
+      viewLabel: "研究方法",
+      title: "国家 × 研究方法分布（Top 15 发文国）",
+      howToRead: "热力格数值表示某国在已识别研究方法的论文中采用该类方法（M01–M08）的占比。因混合方法论文会同时计入多类方法，同一国家各列占比之和可以超过 100%。",
+      limitation: "方法识别基于标题与摘要的规则匹配，各国摘要规范度不同导致方法识别率存在明显差异，且未写明方法的实证或综述文章未纳入分母，跨国对比需结合识别率审慎解读。",
+      defaultQuestion: "请解读「国家 × 研究方法分布」中主要发文国的研究方法偏好与结构差异。",
+      followUps: [
+        "中美英德巴五国在研究方法组合上各有什么鲜明特征？",
+        "识别率高低对跨国研究方法比较会产生哪些干扰？",
       ],
+      summarize(data) {
+        const t = data?.totals || {};
+        const cm = (data?.country_methods || []).slice(0, 15);
+        if (!cm.length) return { conclusion: "当前切片暂无足够国家 × 研究方法分布数据。", keyNumbers: [] };
+        const lead = cm[0];
+        const domCode = lead.dominant_method_code || "";
+        const domShare = lead.shares?.[domCode] || 0;
+        const distinctDoms = new Set(cm.map((c) => c.dominant_method_code).filter(Boolean)).size;
+        const highCov = cm.reduce((a, b) => ((b.coverage_rate || 0) > (a.coverage_rate || 0) ? b : a), cm[0]);
+        const lowCov = cm.reduce((a, b) => ((b.coverage_rate || 1) < (a.coverage_rate || 1) ? b : a), cm[0]);
+        return {
+          conclusion: `前 15 大发文国共分化出 ${distinctDoms} 类主导研究方法，发文居首的${lead.name_zh}以${METHOD_ZH_NAMES[domCode] || domCode}（${domCode}）占比最高（${pct(domShare)}）。`,
+          keyNumbers: [
+            `整体方法识别率 ${pct(t.coverage_rate)}（${fmt(t.tagged_works)}/${fmt(t.works)} 篇），混合方法占识别论文 ${pct(t.mixed_rate)}`,
+            `发文居首国：${lead.name_zh} 识别 ${fmt(lead.tagged_works)}/${fmt(lead.total_works)} 篇，主导 ${domCode}（${pct(domShare)}）`,
+            `各国识别率区间：${lowCov.name_zh} ${pct(lowCov.coverage_rate)} 至 ${highCov.name_zh} ${pct(highCov.coverage_rate)}`,
+          ],
+        };
+      },
     },
   };
 
-  function collectAiSlicePayload(view, question, targetChart) {
+  state.primaryCardSnapshots = state.primaryCardSnapshots || {};
+  state.chartAiCache = state.chartAiCache || {};
+  state.activeAiChartId = "";
+  state.activeAiAnswerRaw = "";
+
+  function getActiveSliceLabel() {
+    const scopeMap = { filtered: "L1–L5 过滤核心", strict: "严格 L1", reference: "全量 L1–L5 参照" };
+    const scope = scopeMap[$("frontier-scope")?.value || "filtered"] || "L1–L5 过滤核心";
+    const fy = $("frontier-from")?.value || "2016";
+    const ty = $("frontier-to")?.value || "2026";
+    const parts = [`${fy}–${ty}`, scope];
+    const dom = $("frontier-domain")?.value || "";
+    const mth = $("frontier-method")?.value || "";
+    if (dom) parts.push(`领域=${dom}`);
+    if (mth) parts.push(`方法=${mth}`);
+    return parts.join(" · ");
+  }
+
+  function renderResearchCardHtml(chartId, snap, showDrawerLink = true) {
+    const spec = PRIMARY_CHART_SPECS[chartId];
+    if (!spec) return "";
+    const locked = !!state.vipLocked;
+    const conclusionHtml = locked
+      ? `<span class="text-[#4b5563]">当前为试看模式，完整实时序列结论仅对 Plus 账号开放；下方阅读口径与统计局限可直接查阅。</span>`
+      : esc(snap?.conclusion || "正在读取当前切片序列数据…");
+    const nums = !locked && Array.isArray(snap?.keyNumbers) ? snap.keyNumbers : [];
+    const numsHtml = nums.length
+      ? `<ul class="list-disc pl-4 space-y-0.5 text-[#1f2937]">${nums.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`
+      : "";
+    return `
+      <div><span class="font-bold text-[#002147]">一句结论：</span>${conclusionHtml}</div>
+      ${numsHtml ? `<div><div class="font-bold text-[#002147] mb-0.5">关键数字：</div>${numsHtml}</div>` : ""}
+      <div><span class="font-bold text-[#002147]">如何读：</span><span class="text-[#374151]">${esc(spec.howToRead)}</span></div>
+      <div><span class="font-bold text-[#002147]">口径与局限：</span><span class="text-[#4b5563]">${esc(spec.limitation)}</span></div>
+      ${
+        showDrawerLink
+          ? `<div class="pt-1 flex justify-end"><button type="button" data-ai-deepread="${esc(chartId)}" class="px-2.5 py-1 bg-[#002147] hover:bg-[#111827] text-white text-[11px] font-medium transition">打开 AI 深读抽屉 →</button></div>`
+          : ""
+      }
+    `;
+  }
+
+  function updatePrimaryChartCard(chartId, rawPayload) {
+    const spec = PRIMARY_CHART_SPECS[chartId];
+    if (!spec) return;
+    let snap = { conclusion: "", keyNumbers: [] };
+    if (!state.vipLocked) {
+      try {
+        snap = spec.summarize(rawPayload) || snap;
+      } catch (_) {}
+    }
+    state.primaryCardSnapshots[chartId] = snap;
+    const noteEl = $(`frontier-card-note-${chartId}`);
+    if (noteEl) noteEl.innerHTML = renderResearchCardHtml(chartId, snap, true);
+    if (state.activeAiChartId === chartId && !$("frontier-ai-drawer")?.classList.contains("hidden")) {
+      const staticBox = $("frontier-aid-static-card");
+      if (staticBox) staticBox.innerHTML = renderResearchCardHtml(chartId, snap, false);
+      const sliceEl = $("frontier-aid-slice");
+      if (sliceEl) sliceEl.textContent = `当前切片：${getActiveSliceLabel()}`;
+    }
+  }
+
+  function collectAiSlicePayload(chartId, question) {
+    const spec = PRIMARY_CHART_SPECS[chartId];
     return {
-      view,
-      question,
-      target_chart: targetChart || "",
+      chart_id: chartId,
+      view: spec ? spec.view : "",
+      question: (question || "").trim(),
+      target_chart: spec ? spec.title : "",
       scope_mode: $("frontier-scope")?.value || "filtered",
       from_year: Number($("frontier-from")?.value || 2016),
       to_year: Number($("frontier-to")?.value || 2026),
@@ -2685,128 +2920,198 @@
     return esc(md || "").replace(/\n/g, "<br/>");
   }
 
-  async function runSectionAiQuestion(view, question, targetChart = "", scrollToBox = false) {
-    if (state.vipLocked) return notifyVipRequired("板块图表 AI 解读与问答");
-    const q = (question || "").trim();
-    if (!q) return;
-    const box = $(`frontier-ai-box-${view}`);
-    const input = $(`frontier-ai-input-${view}`);
-    const ansBox = $(`frontier-ai-ans-${view}`);
-    const ansMeta = $(`frontier-ai-meta-${view}`);
-    const ansBody = $(`frontier-ai-body-${view}`);
-    const submitBtn = $(`frontier-ai-submit-${view}`);
-    if (input) input.value = q;
-    if (scrollToBox && box) {
-      try { box.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (_) {}
+  function closeChartAiDrawer() {
+    $("frontier-ai-drawer")?.classList.add("hidden");
+  }
+
+  function openChartAiDrawer(chartId) {
+    const spec = PRIMARY_CHART_SPECS[chartId];
+    const drawer = $("frontier-ai-drawer");
+    if (!spec || !drawer) return;
+    state.activeAiChartId = chartId;
+    drawer.classList.remove("hidden");
+
+    const secEl = $("frontier-aid-section");
+    const titleEl = $("frontier-aid-title");
+    const sliceEl = $("frontier-aid-slice");
+    const staticBox = $("frontier-aid-static-card");
+    const chipsBox = $("frontier-aid-chips");
+    const input = $("frontier-aid-input");
+    const cacheBadge = $("frontier-aid-cache-badge");
+
+    if (secEl) secEl.textContent = `${spec.viewLabel} · 主图深读`;
+    if (titleEl) titleEl.textContent = spec.title;
+    if (sliceEl) sliceEl.textContent = `当前切片：${getActiveSliceLabel()}`;
+    if (cacheBadge) cacheBadge.classList.add("hidden");
+    if (staticBox) staticBox.innerHTML = renderResearchCardHtml(chartId, state.primaryCardSnapshots[chartId], false);
+    if (input) input.value = "";
+    if (chipsBox) {
+      chipsBox.innerHTML = (spec.followUps || [])
+        .map(
+          (q) =>
+            `<button type="button" data-aid-chip="${esc(q)}" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] hover:text-[#002147] text-[#111827] text-[11px] text-left transition">${esc(q)}</button>`
+        )
+        .join("");
     }
-    if (ansBox) ansBox.classList.remove("hidden");
-    if (ansMeta) ansMeta.textContent = targetChart ? `正在解读「${targetChart}」…` : "正在结合当前切片统计数据生成解读…";
-    if (ansBody) ansBody.innerHTML = `<div class="text-xs text-[#4b5563] py-2">正在检索本板块实时统计指标并生成解读，请稍候…</div>`;
+
+    if (state.vipLocked) {
+      const metaEl = $("frontier-aid-meta");
+      const bodyEl = $("frontier-aid-body");
+      const copyBtn = $("frontier-aid-copy");
+      if (copyBtn) copyBtn.classList.add("hidden");
+      if (metaEl) metaEl.textContent = "Plus 专属能力";
+      if (bodyEl) {
+        bodyEl.innerHTML = `
+          <div class="space-y-2.5 text-xs text-[#374151]">
+            <p>「AI 深读」会读取本图在当前筛选条件下的完整真实序列，由本站后台大模型生成受约束的数据解读；该能力仅对管理员授予的 Plus 账号开放。</p>
+            <p class="text-[#4b5563]">上方「研究卡片」中的阅读口径与统计局限已开放免费查阅。</p>
+            <button type="button" id="frontier-aid-login-cta" class="px-3.5 py-1.5 bg-[#002147] hover:bg-[#111827] text-white text-xs font-semibold transition">登录 Plus 账号</button>
+          </div>
+        `;
+        $("frontier-aid-login-cta")?.addEventListener("click", () => {
+          closeChartAiDrawer();
+          if (typeof window.openAuthModal === "function") window.openAuthModal();
+        });
+      }
+      return;
+    }
+
+    runChartDeepRead(chartId, "");
+  }
+
+  async function runChartDeepRead(chartId, customQuestion = "") {
+    const spec = PRIMARY_CHART_SPECS[chartId];
+    if (!spec) return;
+    if (state.vipLocked) return notifyVipRequired("主图 AI 深读");
+
+    const q = (customQuestion || "").trim() || spec.defaultQuestion;
+    const payload = collectAiSlicePayload(chartId, q);
+    const cacheKey = JSON.stringify(payload);
+    const metaEl = $("frontier-aid-meta");
+    const bodyEl = $("frontier-aid-body");
+    const copyBtn = $("frontier-aid-copy");
+    const cacheBadge = $("frontier-aid-cache-badge");
+    const submitBtn = $("frontier-aid-submit");
+
+    const renderSuccess = (data, isClientCached) => {
+      state.activeAiAnswerRaw = data.answer_markdown || "";
+      if (data.card) {
+        const snap = { conclusion: data.card.one_line_conclusion, keyNumbers: data.card.key_numbers || [] };
+        state.primaryCardSnapshots[chartId] = snap;
+        const staticBox = $("frontier-aid-static-card");
+        if (staticBox) staticBox.innerHTML = renderResearchCardHtml(chartId, snap, false);
+        const noteEl = $(`frontier-card-note-${chartId}`);
+        if (noteEl) noteEl.innerHTML = renderResearchCardHtml(chartId, snap, true);
+      }
+      const isHit = !!(isClientCached || data.cached);
+      if (cacheBadge) cacheBadge.classList.toggle("hidden", !isHit);
+      if (metaEl) metaEl.textContent = `引擎：${data.model || ""}${isHit ? " · 已命中切片缓存" : ""}`;
+      if (bodyEl) bodyEl.innerHTML = renderSafeMd(data.answer_markdown || "");
+      if (copyBtn) copyBtn.classList.toggle("hidden", !state.activeAiAnswerRaw);
+    };
+
+    if (state.chartAiCache[cacheKey]) {
+      renderSuccess(state.chartAiCache[cacheKey], true);
+      return;
+    }
+
+    if (cacheBadge) cacheBadge.classList.add("hidden");
+    if (copyBtn) copyBtn.classList.add("hidden");
+    if (metaEl) metaEl.textContent = "正在读取本图序列并请求本站后台 API…";
+    if (bodyEl) bodyEl.innerHTML = `<div class="text-xs text-[#4b5563] py-3">正在依据当前筛选切片的本图序列生成深读，请稍候…</div>`;
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = "解读中…";
+      submitBtn.textContent = "深读中…";
     }
     try {
       const res = await fetch("/api/frontier/ai-ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(collectAiSlicePayload(view, q, targetChart)),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
-          if (ansBox) ansBox.classList.add("hidden");
-          return notifyVipRequired("板块图表 AI 解读与问答");
+          return notifyVipRequired("主图 AI 深读");
         }
         throw new Error(data.detail || `HTTP ${res.status}`);
       }
-      state.aiAnswers = state.aiAnswers || {};
-      state.aiAnswers[view] = data.answer_markdown || "";
-      if (ansMeta) {
-        ansMeta.textContent = `${data.view_label || view}${targetChart ? ` · ${targetChart}` : ""} · 切片：${data.slice_summary || ""} · 引擎：${data.model || ""}`;
+      if (data.mode === "llm") {
+        state.chartAiCache[cacheKey] = data;
       }
-      if (ansBody) ansBody.innerHTML = renderSafeMd(data.answer_markdown || "");
+      renderSuccess(data, false);
     } catch (err) {
-      if (ansMeta) ansMeta.textContent = "解读请求失败";
-      if (ansBody) ansBody.innerHTML = `<div class="text-xs text-[#991b1b]">${esc(err?.message || "请求异常，请稍后重试")}</div>`;
+      if (metaEl) metaEl.textContent = "深读请求失败";
+      if (bodyEl) bodyEl.innerHTML = `<div class="text-xs text-[#991b1b]">${esc(err?.message || "请求异常，请稍后重试")}</div>`;
     } finally {
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = "解读 / 提问";
+        submitBtn.textContent = "深读提问";
       }
     }
   }
 
-  function mountSectionAiPanels() {
-    Object.entries(SECTION_AI_CONFIG).forEach(([view, cfg]) => {
-      const container = $(`frontier-view-${view}`);
-      if (!container || $(`frontier-ai-box-${view}`)) return;
-      const el = document.createElement("div");
-      el.id = `frontier-ai-box-${view}`;
-      el.className = "bg-[#eef3f8] border border-[#cbd5e1] border-l-[3px] border-l-[#002147] p-3.5 sm:p-4 space-y-2.5";
-      const chipsHtml = cfg.chips
-        .map(
-          ([lbl, chartName, qText]) =>
-            `<button type="button" data-ai-chip-view="${esc(view)}" data-ai-chip-chart="${esc(chartName)}" data-ai-chip-question="${esc(qText)}" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] hover:text-[#002147] text-[#111827] text-[11px] transition">${esc(lbl)}</button>`
-        )
-        .join("");
-      el.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span class="font-bold text-[#002147]">${esc(cfg.label)} · AI 图表解读与问答</span>
-            <span class="frontier-ai-vip-pill ${state.vipLocked ? "" : "hidden"} px-1.5 py-0.5 bg-[#002147] text-white text-[10px] font-semibold">Plus 专属</span>
-            <span class="text-[11px] text-[#4b5563]">接入本站后台大模型 API，基于当前筛选切片的统计数据作答，也可直接点击下方图表旁的「AI 解读」</span>
-          </div>
-        </div>
-        <form id="frontier-ai-form-${esc(view)}" class="flex flex-col sm:flex-row items-stretch gap-2">
-          <input id="frontier-ai-input-${esc(view)}" type="text" maxlength="400" placeholder="${esc(cfg.placeholder)}" class="flex-1 px-3 py-2 text-xs sm:text-sm bg-white border border-[#cbd5e1] focus:border-[#002147] focus:outline-none text-[#111827] min-w-0" />
-          <button id="frontier-ai-submit-${esc(view)}" type="submit" class="px-5 py-2 bg-[#111827] hover:bg-[#002147] text-white text-xs font-semibold transition shrink-0">解读 / 提问</button>
-        </form>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[11px] text-[#4b5563] mr-0.5">一键解读：</span>
-          ${chipsHtml}
-        </div>
-        <div id="frontier-ai-ans-${esc(view)}" class="hidden bg-white border border-[#cbd5e1] p-3.5 sm:p-4 space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#e5e7eb] text-[11px]">
-            <span id="frontier-ai-meta-${esc(view)}" class="text-[#4b5563] font-mono"></span>
-            <div class="flex items-center gap-2 shrink-0">
-              <button type="button" data-ai-copy="${esc(view)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827]">复制</button>
-              <button type="button" data-ai-close="${esc(view)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#4b5563]">收起</button>
-            </div>
-          </div>
-          <div id="frontier-ai-body-${esc(view)}" class="text-xs sm:text-sm text-[#111827] leading-relaxed space-y-1.5"></div>
-        </div>
-      `;
-      container.prepend(el);
-      const form = $(`frontier-ai-form-${view}`);
-      form?.addEventListener("submit", (ev) => {
-        ev.preventDefault();
-        const q = ($(`frontier-ai-input-${view}`)?.value || "").trim();
-        if (q) runSectionAiQuestion(view, q, "", false);
-      });
+  function mountPrimaryChartCards() {
+    // Only bind explicitly annotated primary chart cards via data-chart-id (never guess DOM structure)
+    document.querySelectorAll("#panel-frontier [data-chart-id]").forEach((card) => {
+      const cid = card.dataset.chartId;
+      const spec = PRIMARY_CHART_SPECS[cid];
+      if (!spec || card.dataset.cardMounted === "1") return;
+      card.dataset.cardMounted = "1";
+
+      const heading = card.querySelector("h3, h4");
+      if (heading) {
+        const actions = document.createElement("span");
+        actions.className = "ml-2 inline-flex flex-wrap items-center gap-1.5 align-middle";
+        actions.innerHTML = `
+          <button type="button" data-card-toggle="${esc(cid)}" aria-expanded="false" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] hover:text-[#002147] text-[11px] font-normal transition shrink-0">口径与解读 ▾</button>
+          <button type="button" data-ai-deepread="${esc(cid)}" class="px-2 py-0.5 border border-[#002147]/40 bg-[#eef3f8] hover:bg-[#002147] text-[#002147] hover:text-white text-[11px] font-medium transition shrink-0">AI 深读</button>
+        `;
+        heading.appendChild(actions);
+      }
+
+      const noteEl = document.createElement("div");
+      noteEl.id = `frontier-card-note-${cid}`;
+      noteEl.className = "hidden mt-2.5 bg-[#eef3f8] border border-[#cbd5e1] border-l-[3px] border-l-[#002147] px-3.5 py-3 text-xs text-[#111827] space-y-1.5";
+      noteEl.innerHTML = renderResearchCardHtml(cid, state.primaryCardSnapshots[cid], true);
+
+      const chartEl = card.querySelector('[id$="-chart"], #frontier-cited-scatter');
+      const insertBeforeEl = chartEl?.parentElement?.classList.contains("overflow-x-auto") ? chartEl.parentElement : chartEl;
+      if (insertBeforeEl && insertBeforeEl.parentElement === card) {
+        card.insertBefore(noteEl, insertBeforeEl);
+      } else {
+        card.appendChild(noteEl);
+      }
     });
 
-    // Attach crisp "AI 解读" trigger buttons onto every chart & table card header across all 8 views
-    Object.keys(SECTION_AI_CONFIG).forEach((view) => {
-      const container = $(`frontier-view-${view}`);
-      if (!container) return;
-      container.querySelectorAll("div.bg-white").forEach((card) => {
-        if (card.closest(`[id^="frontier-ai-box-"]`)) return;
-        const hasViz = card.querySelector('[id$="-chart"], table, #frontier-domains, #frontier-orientations, #frontier-countries, #frontier-m-dist-list, #frontier-prisma');
-        if (!hasViz) return;
-        const heading = card.querySelector("h3, h4");
-        if (!heading || heading.querySelector(".frontier-chart-ai-btn")) return;
-        const rawTitle = (heading.textContent || "").trim();
-        if (!rawTitle) return;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.aiChartView = view;
-        btn.dataset.aiChartTitle = rawTitle;
-        btn.className = "frontier-chart-ai-btn ml-2 inline-flex items-center px-2 py-0.5 border border-[#002147]/35 bg-[#eef3f8] hover:bg-[#002147] text-[#002147] hover:text-white text-[11px] font-medium transition align-middle shrink-0";
-        btn.textContent = "AI 解读";
-        heading.appendChild(btn);
+    const drawer = $("frontier-ai-drawer");
+    if (drawer && drawer.dataset.bound !== "1") {
+      drawer.dataset.bound = "1";
+      $("frontier-aid-close")?.addEventListener("click", closeChartAiDrawer);
+      drawer.addEventListener("click", (e) => {
+        if (e.target === drawer) closeChartAiDrawer();
+        const chip = e.target.closest("[data-aid-chip]");
+        if (chip && state.activeAiChartId) {
+          const q = chip.dataset.aidChip || "";
+          if ($("frontier-aid-input")) $("frontier-aid-input").value = q;
+          runChartDeepRead(state.activeAiChartId, q);
+        }
       });
-    });
+      $("frontier-aid-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!state.activeAiChartId) return;
+        const q = ($("frontier-aid-input")?.value || "").trim();
+        runChartDeepRead(state.activeAiChartId, q);
+      });
+      $("frontier-aid-copy")?.addEventListener("click", () => {
+        if (state.activeAiAnswerRaw && navigator.clipboard) {
+          navigator.clipboard.writeText(state.activeAiAnswerRaw).then(() => window.showToast?.("已复制 AI 深读内容")).catch(() => {});
+        }
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !drawer.classList.contains("hidden")) closeChartAiDrawer();
+      });
+    }
   }
 
   async function mount() {
@@ -2815,7 +3120,7 @@
     syncVipBanner();
     setSnapshot();
     if (!state.mounted) {
-      mountSectionAiPanels();
+      mountPrimaryChartCards();
       bindDelegatedClicks();
       const mobFilterBtn = $("frontier-mobile-filter-toggle");
       const mobFilterDrawer = $("frontier-filter-drawer");
