@@ -342,6 +342,10 @@ def run_all_tests() -> None:
             assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is False
             assert client.get("/api/frontier/works?scope_mode=filtered", cookies=alice_cookie).status_code == 403
 
+            # Verify non-Plus cannot call /api/frontier/ai-ask (401 guest / 403 non-VIP)
+            assert client.post("/api/frontier/ai-ask", json={"view": "methods", "question": "解读方法分布"}).status_code == 401
+            assert client.post("/api/frontier/ai-ask", json={"view": "methods", "question": "解读方法分布"}, cookies=alice_cookie).status_code == 403
+
             # HTML & static checks (always-visible Frontier entry + mosaic lock classes + admin VIP UI)
             home = client.get("/")
             assert home.status_code == 200 and 'id="panel-frontier"' in home.text and "frontier-view-north_south" in home.text
@@ -387,6 +391,17 @@ def run_all_tests() -> None:
             assert len(m_vip["country_methods"]) >= 1
             assert len(m_vip["country_method_matrix"]["cells"]) == len(m_vip["country_method_matrix"]["countries"]) * 8
             assert len(m_vip["group_comparison"]) >= 1 and len(m_vip["layer_comparison"]) >= 1
+
+            # Per-section AI chart interpretation & Q&A across all 8 views (owner/Plus unlocked)
+            assert client.post("/api/frontier/ai-ask", json={"view": "invalid_view", "question": "test"}).status_code == 400
+            for v_key in ("overview", "journals", "countries", "authors", "cited", "flow", "north_south", "methods"):
+                r_ai = client.post(
+                    "/api/frontier/ai-ask",
+                    json={"view": v_key, "question": "请解读本板块核心数据特征", "target_chart": "核心指标表"},
+                )
+                assert r_ai.status_code == 200, f"AI QA failed for {v_key}: {r_ai.text}"
+                body_ai = r_ai.json()
+                assert body_ai["view"] == v_key and body_ai["answer_markdown"] and body_ai["slice_summary"]
             ov_nobh = client.get("/api/frontier/overview?scope_mode=filtered&exclude_book_history=true").json()
             assert ov_nobh["totals"]["works"] == 4, ov_nobh["totals"]
             ov_d06 = client.get("/api/frontier/overview?scope_mode=filtered&domain_code=D06").json()

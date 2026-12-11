@@ -41,6 +41,7 @@ from .analytics_phase2 import (
     get_knowledge_flow,
     get_north_south_comparison,
 )
+from .ai_qa import VIEW_LABELS, ask_frontier_section_ai
 from .config import (
     BOUNDARY_RULES_VERSION,
     GEOGRAPHY_SCHEMES,
@@ -107,6 +108,34 @@ def is_frontier_user_allowed(user: Optional[Dict[str, Any]], is_admin: bool = Fa
 
 
 _FRONTIER_RATE: Dict[str, List[float]] = {}
+_FRONTIER_AI_QUOTA: Dict[str, List[float]] = {}
+
+
+def _enforce_frontier_ai_quota(access: Dict[str, Any], request: Request, user_daily: int = 35, ip_daily: int = 60) -> None:
+    if access.get("role") == "admin":
+        return
+    ip = (
+        (request.headers.get("cf-connecting-ip") or "").strip()
+        or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+    now = time.time()
+    window = 86400
+    if len(_FRONTIER_AI_QUOTA) > 2000:
+        for k in list(_FRONTIER_AI_QUOTA.keys()):
+            if not _FRONTIER_AI_QUOTA[k] or now - _FRONTIER_AI_QUOTA[k][-1] > window:
+                _FRONTIER_AI_QUOTA.pop(k, None)
+    uid = access.get("id") or access.get("email") or ip
+    for key, lim, msg in (
+        (f"u:{uid}", user_daily, f"今日前沿板块 AI 问答已达账号上限（{user_daily} 次/日），请明日再试"),
+        (f"ip:{ip}", ip_daily, "当前网络今日前沿板块 AI 问答已达上限，请明日再试"),
+    ):
+        bucket = [t for t in _FRONTIER_AI_QUOTA.get(key, []) if now - t < window]
+        if len(bucket) >= lim:
+            _FRONTIER_AI_QUOTA[key] = bucket
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=msg)
+        bucket.append(now)
+        _FRONTIER_AI_QUOTA[key] = bucket
 
 
 def _enforce_frontier_rate_limit(request: Request, limit: int = 120, window_seconds: int = 60) -> None:
@@ -643,6 +672,75 @@ def frontier_methods(
     if not access["is_vip"]:
         return _sanitize_methods_preview(data)
     return {**data, "vip_locked": False}
+
+
+class FrontierAiAskRequest(BaseModel):
+    view: str = Field(..., min_length=2, max_length=32)
+    question: str = Field(..., min_length=2, max_length=400)
+    target_chart: str = Field("", max_length=120)
+    scope_mode: str = "filtered"
+    from_year: int = Field(2016, ge=1980, le=2100)
+    to_year: int = Field(2026, ge=1980, le=2100)
+    types: str = "article,review"
+    orientation: str = ""
+    domain_code: str = ""
+    method_code: str = ""
+    perspective: str = "producer"
+    counting: str = "full"
+    geography_scheme: str = "china_separate"
+    metric: str = "lcs"
+    sort_by: str = "prolific"
+    exclude_publications: bool = False
+    exclude_book_history: bool = False
+    exclude_l3_comm: bool = False
+    exclude_latam: bool = False
+    exclude_africa: bool = False
+
+
+@router.post("/ai-ask")
+async def frontier_section_ai_ask(
+    payload: FrontierAiAskRequest,
+    request: Request,
+    access: Dict[str, Any] = Depends(require_frontier_access),
+) -> Dict[str, Any]:
+    view_key = payload.view.strip().lower()
+    if view_key not in VIEW_LABELS:
+        raise HTTPException(status_code=400, detail="未知的前沿工作区板块")
+    _validate_slice(payload.scope_mode, payload.from_year, payload.to_year, payload.orientation, payload.geography_scheme)
+    if payload.perspective not in ("producer", "subject"):
+        raise HTTPException(status_code=400, detail="未知国家视角")
+    if payload.counting not in ("full", "fractional"):
+        raise HTTPException(status_code=400, detail="未知计数口径")
+    if payload.metric not in ("lcs", "gcs", "recent", "external_seminal", "external_reach"):
+        raise HTTPException(status_code=400, detail="未知高被引口径")
+    if payload.sort_by not in ("prolific", "local_impact", "bridging"):
+        raise HTTPException(status_code=400, detail="未知作者排序口径")
+    _enforce_frontier_ai_quota(access, request)
+    try:
+        return await ask_frontier_section_ai(
+            view=view_key,
+            question=payload.question,
+            target_chart=payload.target_chart,
+            scope_mode=payload.scope_mode,
+            from_year=payload.from_year,
+            to_year=payload.to_year,
+            document_types=_parse_types(payload.types),
+            orientation=payload.orientation,
+            domain_code=payload.domain_code,
+            method_code=payload.method_code,
+            perspective=payload.perspective,
+            counting=payload.counting,
+            geography_scheme=payload.geography_scheme,
+            metric=payload.metric,
+            sort_by=payload.sort_by,
+            exclude_publications=payload.exclude_publications,
+            exclude_book_history=payload.exclude_book_history,
+            exclude_l3_comm=payload.exclude_l3_comm,
+            exclude_latam=payload.exclude_latam,
+            exclude_africa=payload.exclude_africa,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/works", dependencies=[Depends(require_frontier_access)])
