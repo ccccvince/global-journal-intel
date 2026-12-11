@@ -291,6 +291,7 @@ window.openFrontierView = function openFrontierView(view) {
 };
 
 window.switchMainTab = function switchMainTab(tabName) {
+  try { document.activeElement?.blur(); } catch {}
   state.currentMainTab = tabName;
   document.querySelectorAll(".main-panel").forEach((p) => p.classList.add("hidden"));
   const target = document.getElementById(`panel-${tabName}`);
@@ -4630,5 +4631,10 @@ document.addEventListener("click", (e) => {
     if (wantsFrontier) {
       switchMainTab("frontier");
     }
+    window.addEventListener("hashchange", () => {
+      if (window.location.hash === "#frontier" && state.currentMainTab !== "frontier") {
+        switchMainTab("frontier");
+      }
+    });
   }
 })();
