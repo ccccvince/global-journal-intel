@@ -185,7 +185,14 @@ class _PinnedPublicBackend(httpcore.AsyncNetworkBackend):
             except Exception as exc:
                 last_exc = exc
                 continue
-            peer = stream.get_extra_info("peername")
+            peer = stream.get_extra_info("server_addr") or stream.get_extra_info("peername")
+            if not peer:
+                sock = stream.get_extra_info("socket")
+                if sock is not None:
+                    try:
+                        peer = sock.getpeername()
+                    except Exception:
+                        peer = None
             if not peer or not _is_global_public_ip(str(peer[0])):
                 await stream.aclose()
                 raise UnsafeURLError("实际建立连接的对端 IP 非公网地址，已中断")

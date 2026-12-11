@@ -369,7 +369,39 @@ def run_all_tests() -> None:
             # Frontend XSS sanitizer check
             app_js_src = client.get("/static/app.js").text
             assert "&#39;" in app_js_src and "function safeHttpUrl(" in app_js_src
-            print("[PASS] Security audit hardening verified (HTTPS redirect, headers, SSRF, limit, force, secret externalization, XSS)")
+
+            # Pinned public backend peer verification (httpcore AnyIOStream uses 'server_addr', not 'peername')
+            import asyncio
+            from app.services.safe_http import UnsafeURLError, _PinnedPublicBackend
+
+            class _FakeStream:
+                def __init__(self, server_addr):
+                    self._addr = server_addr
+                    self.closed = False
+                def get_extra_info(self, key):
+                    return self._addr if key == "server_addr" else None
+                async def aclose(self):
+                    self.closed = True
+
+            class _FakeBackend:
+                def __init__(self, addr):
+                    self._addr = addr
+                async def connect_tcp(self, **kwargs):
+                    return _FakeStream(self._addr)
+
+            async def _check_pinned_backend():
+                pub_backend = _PinnedPublicBackend(_FakeBackend(("93.184.216.34", 443)))
+                s_ok = await pub_backend.connect_tcp("93.184.216.34", 443)
+                assert not s_ok.closed
+                priv_backend = _PinnedPublicBackend(_FakeBackend(("127.0.0.1", 443)))
+                try:
+                    await priv_backend.connect_tcp("93.184.216.34", 443)
+                    raise AssertionError("Private peer IP must be rejected")
+                except UnsafeURLError:
+                    pass
+
+            asyncio.run(_check_pinned_backend())
+            print("[PASS] Security audit hardening verified (HTTPS redirect, headers, SSRF, pinned peer IP, limit, force, secret externalization, XSS)")
 
         print("ALL SECURITY, ISOLATION, AND BACKUP TESTS PASSED!")
     finally:
