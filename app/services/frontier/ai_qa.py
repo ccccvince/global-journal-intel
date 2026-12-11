@@ -476,9 +476,9 @@ async def ask_frontier_section_ai(
                     {"role": "user", "content": user_prompt},
                 ],
                 "temperature": 0.25,
-                "max_tokens": 900,
+                "max_tokens": 3000,
             },
-            timeout=45.0,
+            timeout=60.0,
         )
         if status_code >= 400:
             raise RuntimeError(f"LLM HTTP {status_code}")
