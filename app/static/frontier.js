@@ -2540,7 +2540,7 @@
       if (chartAiBtn) {
         const v = chartAiBtn.dataset.aiChartView;
         const chartTitle = chartAiBtn.dataset.aiChartTitle || "";
-        const q = `请结合当前切片的真实数据，详细解读「${chartTitle}」呈现的核心规律、显著差异与研究启示。`;
+        const q = `请结合当前数据，说明「${chartTitle}」主要呈现出哪些特点和差异。`;
         runSectionAiQuestion(v, q, chartTitle, true);
         return;
       }
@@ -2755,7 +2755,7 @@
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <span class="font-bold text-[#002147]">${esc(cfg.label)} · AI 图表解读与问答</span>
             <span class="frontier-ai-vip-pill ${state.vipLocked ? "" : "hidden"} px-1.5 py-0.5 bg-[#002147] text-white text-[10px] font-semibold">Plus 专属</span>
-            <span class="text-[11px] text-[#4b5563]">基于当前筛选切片的真实统计数据回答，也可点击下方任意图表旁的「AI 解读」按钮</span>
+            <span class="text-[11px] text-[#4b5563]">接入本站后台大模型 API，基于当前筛选切片的统计数据作答，也可直接点击下方图表旁的「AI 解读」</span>
           </div>
         </div>
         <form id="frontier-ai-form-${esc(view)}" class="flex flex-col sm:flex-row items-stretch gap-2">

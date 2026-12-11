@@ -363,14 +363,11 @@ def _gather_view_evidence(
 
 def _local_evidence_answer(view: str, question: str, slice_summary: str, evidence_text: str) -> str:
     label = VIEW_LABELS.get(view, view)
-    bullets = [ln for ln in evidence_text.splitlines() if ln.strip()][:10]
+    bullets = [ln for ln in evidence_text.splitlines() if ln.strip()][:12]
     body = "\n".join(bullets)
     return (
-        f"### 「{label}」实时切片数据摘要\n"
-        f"> 当前切片：{slice_summary}\n\n"
-        f"针对您的问题「{question}」，当前未启用大模型或上游暂时不可用，先为您整理本板块实时统计证据：\n\n"
-        f"{body}\n\n"
-        f"可在上方切换时间窗、排除项或点击对应图表/表格行，直接下钻核查原始论文。"
+        f"当前切片范围为「{slice_summary}」（{label}）。后台大模型 API 暂未配置或上游暂时无响应，先列出这一板块的实时统计数据供参考：\n\n"
+        f"{body}"
     )
 
 
@@ -436,6 +433,7 @@ async def ask_frontier_section_ai(
     api_key = cfg.get("api_key", "")
     base_url = cfg.get("base_url", "")
     model = cfg.get("model", "deepseek-chat")
+    source_label = f"本站 API ({model})"
 
     if not api_key or not base_url:
         return {
@@ -444,25 +442,26 @@ async def ask_frontier_section_ai(
             "question": q_clean,
             "slice_summary": slice_summary,
             "mode": "local_evidence",
-            "model": "本地实证数据摘要",
+            "model": "本站 API 未配置（本地数据摘要）",
             "meta": meta_stats,
             "answer_markdown": _local_evidence_answer(view_key, q_clean, slice_summary, evidence_text),
         }
 
     system_prompt = (
-        "你是出版学与学术出版研究领域的资深分析师。请严格依据下方提供的「实时切片统计证据」回答用户问题。\n"
-        "硬性要求：\n"
-        "1. 只能引用证据中真实出现的数字、国家、期刊、议题、作者或方法代码，严禁编造或推测未提供的数据。\n"
-        "2. 语言自然、克制、直接，不用夸张空话或套话，多用具体对比数字说明问题。\n"
-        "3. 输出简明结构：先用 1 句话给出直接判断，再分 2–4 点列出关键数据支撑与解读，最后附 1 句在当前工作区继续下钻验证的实操建议。"
+        "你是一位长期研究出版学与学术出版的学者，正在向同行清晰地说明一张统计图表或一组切片数据。\n"
+        "写作原则：\n"
+        "1. 严格以提供的统计数据为准，只引用真实出现的数字、国家、期刊、议题、作者与方法，绝不编造或揣测未给出的数据。\n"
+        "2. 用自然连贯的中文短段落来写（通常 2 到 3 段，约 300–550 字），像写研究笔记或当面讨论一样把数据脉络讲顺，把数字自然融进句子里，避免机械分条罗列。\n"
+        "3. 首次提及领域或方法代码（如 M03、D01）时，请带上对应的中文名称（例如「问卷调查与访谈（M03）」），读起来不要像机器报代码。\n"
+        "4. 语言平实克制，长短句自然交替。不要用「直接判断：」「值得注意的是」「总而言之」「不仅……更……」「这充分说明」等常见套话，尽量不用破折号「——」，不要给每一条都加粗小标题，也不要在末尾硬凑「建议在……下钻验证」这类模板结语；只有当识别率或样本量确实影响判断时，顺带交代一句即可。"
     )
-    chart_line = f"指定解读图表/榜单：{target_chart.strip()[:80]}\n" if target_chart.strip() else ""
+    chart_line = f"重点关注图表/表格：{target_chart.strip()[:80]}\n" if target_chart.strip() else ""
     user_prompt = (
-        f"当前板块：{VIEW_LABELS[view_key]}\n"
+        f"板块：{VIEW_LABELS[view_key]}\n"
         f"{chart_line}"
-        f"当前筛选切片：{slice_summary}\n"
-        f"用户问题：{q_clean}\n\n"
-        f"【实时切片统计证据】\n{evidence_text[:5200]}"
+        f"当前筛选范围：{slice_summary}\n"
+        f"问题：{q_clean}\n\n"
+        f"以下是当前切片的实时统计数据：\n{evidence_text[:5200]}"
     )
 
     try:
@@ -475,10 +474,9 @@ async def ask_frontier_section_ai(
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                "temperature": 0.25,
-                "max_tokens": 3000,
+                "temperature": 0.35,
             },
-            timeout=60.0,
+            timeout=90.0,
         )
         if status_code >= 400:
             raise RuntimeError(f"LLM HTTP {status_code}")
@@ -492,18 +490,18 @@ async def ask_frontier_section_ai(
             "question": q_clean,
             "slice_summary": slice_summary,
             "mode": "llm",
-            "model": model,
+            "model": source_label,
             "meta": meta_stats,
             "answer_markdown": answer,
         }
-    except (UnsafeURLError, Exception):
+    except (UnsafeURLError, Exception) as exc:
         return {
             "view": view_key,
             "view_label": VIEW_LABELS[view_key],
             "question": q_clean,
             "slice_summary": slice_summary,
             "mode": "local_evidence",
-            "model": "本地实证数据摘要（模型回退）",
+            "model": f"本站 API 暂不可用，已切本地摘要 ({type(exc).__name__})",
             "meta": meta_stats,
             "answer_markdown": _local_evidence_answer(view_key, q_clean, slice_summary, evidence_text),
         }
