@@ -37,14 +37,14 @@
   };
 
   const PALETTE = {
-    accent: "#bf462b",
-    ink: "#1c1917",
-    navy: "#1b2a4a",
-    teal: "#2d6a6a",
-    ochre: "#b87a24",
-    slate: "#6b7280",
-    muted: "#a8a29e",
-    paper: "#faf9f6",
+    accent: "#002147",
+    ink: "#111827",
+    navy: "#1f5a8a",
+    teal: "#2a6f68",
+    ochre: "#9a5b13",
+    slate: "#64748b",
+    muted: "#94a3b8",
+    paper: "#f4f6f9",
   };
 
   function params(extra = {}) {
@@ -192,12 +192,12 @@
     const cols = variant === "heatmap" ? 14 : variant === "sankey" ? 12 : 16;
     const rows = variant === "heatmap" ? 8 : 7;
     const colors = {
-      bar: ["#f5f3ef", "#ebe7df", "#d88a6c", "#bf462b", "#1b2a4a"],
-      scatter: ["#f5f3ef", "#efeae2", "#2d6a6a", "#bf462b", "#1b2a4a"],
-      heatmap: ["#f5f4f0", "#e6d8cc", "#d88a6c", "#bf462b", "#7c2312"],
-      sankey: ["#f5f3ef", "#e5e2dc", "#2d6a6a", "#bf462b", "#1b2a4a"],
-      divergence: ["#f5f3ef", "#e7e4de", "#1b2a4a", "#64748b", "#bf462b"],
-    }[variant] || ["#f5f3ef", "#e5e2dc", "#d88a6c", "#bf462b", "#1b2a4a"];
+      bar: ["#f1f5f9", "#dbe6f0", "#7ba4cc", "#1f5a8a", "#002147"],
+      scatter: ["#f1f5f9", "#e2e8f0", "#2a6f68", "#1f5a8a", "#002147"],
+      heatmap: ["#f8fafc", "#dbe6f0", "#93b8dc", "#1f5a8a", "#002147"],
+      sankey: ["#f1f5f9", "#dbe6f0", "#2a6f68", "#1f5a8a", "#002147"],
+      divergence: ["#f1f5f9", "#e2e8f0", "#1f5a8a", "#64748b", "#002147"],
+    }[variant] || ["#f1f5f9", "#dbe6f0", "#7ba4cc", "#1f5a8a", "#002147"];
 
     const cells = [];
     for (let r = 0; r < rows; r++) {
@@ -227,8 +227,8 @@
     }
 
     const actionHtml = loggedIn
-      ? `<div class="mt-2 inline-block px-2.5 py-1 rounded bg-stone-100 text-stone-500 text-[11px]">当前账号暂未开通 Plus</div>`
-      : `<button type="button" onclick="openAuthModal()" class="mt-2 px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#bf462b] text-white text-[11px] font-medium transition">已开通 Plus？登录查看</button>`;
+      ? `<div class="mt-2 inline-block px-2.5 py-1 bg-[#f3f4f6] text-[#4b5563] text-[11px]">当前账号暂未开通 Plus</div>`
+      : `<button type="button" onclick="openAuthModal()" class="mt-2 px-3.5 py-1.5 bg-[#111827] hover:bg-[#002147] text-white text-[11px] font-semibold transition">已开通 Plus？登录查看</button>`;
 
     el.innerHTML = `
       <div class="frontier-mosaic-stage">
@@ -236,10 +236,10 @@
           ${cells.join("")}
         </div>
         <div class="frontier-mosaic-veil">
-          <div class="bg-white/95 border border-[#e5e2dc] rounded-md shadow-sm px-3 py-2.5 sm:px-4 sm:py-3.5 w-full max-w-[260px] sm:max-w-xs text-center">
-            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] text-[10px] font-semibold tracking-wider">Plus 专属图表</div>
-            <div class="font-editorial text-xs sm:text-sm font-bold text-[#1c1917] mt-1 sm:mt-1.5 leading-snug">${esc(title || "图表已锁定")}</div>
-            <div class="text-[10px] sm:text-[11px] text-stone-500 mt-1 leading-relaxed">仅限管理员授予的 Plus 账号查看完整图表与下钻</div>
+          <div class="bg-white/95 border border-[#cbd5e1] shadow-xs px-3 py-3 sm:px-4 sm:py-3.5 w-full max-w-[260px] sm:max-w-xs text-center">
+            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#002147] text-white text-[10px] font-semibold tracking-wider">Plus 专属图表</div>
+            <div class="text-xs sm:text-sm font-bold text-[#111827] mt-1.5 leading-snug">${esc(title || "图表已锁定")}</div>
+            <div class="text-[10px] sm:text-[11px] text-[#4b5563] mt-1 leading-relaxed">仅限管理员授予的 Plus 账号查看完整图表与下钻</div>
             ${actionHtml}
           </div>
         </div>
@@ -526,7 +526,7 @@
             itemHeight: 110,
             itemWidth: 10,
             textStyle: { fontSize: 10 },
-            inRange: { color: ["#faf9f6", "#e8dfd5", "#d88a6c", "#bf462b", "#7c2312"] },
+            inRange: { color: ["#f8fafc", "#dbe6f0", "#8fb4d8", "#1f5a8a", "#002147"] },
           },
           series: [
             {
@@ -2191,7 +2191,7 @@
             itemHeight: 110,
             itemWidth: 10,
             textStyle: { fontSize: 10 },
-            inRange: { color: ["#faf9f6", "#e8dfd5", "#d88a6c", "#bf462b", "#7c2312"] },
+            inRange: { color: ["#f8fafc", "#dbe6f0", "#8fb4d8", "#1f5a8a", "#002147"] },
           },
           series: [
             {
@@ -2579,13 +2579,13 @@
           if ($("frontier-to")) $("frontier-to").value = ty;
           document.querySelectorAll(".frontier-year-preset").forEach((b) => {
             const on = b.dataset.yearPreset === preset;
-            b.classList.toggle("border-[#bf462b]", on);
-            b.classList.toggle("bg-[#faf0ec]", on);
-            b.classList.toggle("text-[#bf462b]", on);
+            b.classList.toggle("border-[#002147]", on);
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
             b.classList.toggle("font-medium", on);
-            b.classList.toggle("border-stone-300", !on);
+            b.classList.toggle("border-[#cbd5e1]", !on);
             b.classList.toggle("bg-white", !on);
-            b.classList.toggle("text-stone-600", !on);
+            b.classList.toggle("text-[#374151]", !on);
           });
           switchView(state.view);
         });
@@ -2673,6 +2673,10 @@
       });
       state.mounted = true;
     }
+    if (window.__pendingFrontierView) {
+      state.view = window.__pendingFrontierView;
+      window.__pendingFrontierView = "";
+    }
     switchView(state.view);
   }
 
@@ -2682,6 +2686,10 @@
     state.vipLocked = !!state.meta.vip_locked;
     syncVipBanner();
     setSnapshot();
+    if (window.__pendingFrontierView) {
+      state.view = window.__pendingFrontierView;
+      window.__pendingFrontierView = "";
+    }
     switchView(state.view);
   }
 

@@ -198,8 +198,8 @@ function bumpSavedNavBadge() {
 function showToast(msg, isError = false) {
   const el = document.getElementById("toast");
   el.textContent = msg;
-  el.className = `fixed bottom-20 lg:bottom-6 left-4 right-4 lg:left-auto lg:right-6 z-50 px-4 py-3 rounded text-white text-sm shadow-lg lg:max-w-md text-center lg:text-left ${
-    isError ? "bg-[#9c351e]" : "bg-[#1e1e1e]"
+  el.className = `fixed bottom-20 lg:bottom-6 left-4 right-4 lg:left-auto lg:right-6 z-50 px-4 py-3 text-white text-sm shadow-lg lg:max-w-md text-center lg:text-left ${
+    isError ? "bg-[#991b1b]" : "bg-[#002147]"
   }`;
   setTimeout(() => el.classList.add("hidden"), 3500);
 }
@@ -281,6 +281,15 @@ window.isFrontierVip = function isFrontierVip() {
   return !!state.canAccessFrontier;
 };
 
+window.openFrontierView = function openFrontierView(view) {
+  window.__pendingFrontierView = view;
+  switchMainTab("frontier");
+  if (window.FrontierWorkspace?.switchView) {
+    window.__pendingFrontierView = "";
+    window.FrontierWorkspace.switchView(view);
+  }
+};
+
 window.switchMainTab = function switchMainTab(tabName) {
   state.currentMainTab = tabName;
   document.querySelectorAll(".main-panel").forEach((p) => p.classList.add("hidden"));
@@ -305,7 +314,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261210_11";
+      script.src = "/static/frontier.js?v=20261211_01";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -3776,16 +3785,16 @@ function applyAuthData(res) {
   if (res.user) {
     const display = esc(res.user.nickname || res.user.email);
     const vipTag = state.canAccessFrontier
-      ? `<span class="px-1.5 py-0.5 rounded bg-[#bf462b] text-white text-[10px] font-semibold tracking-wider leading-none shrink-0">Plus</span>`
+      ? `<span class="px-1.5 py-0.5 bg-[#002147] text-white text-[10px] font-semibold tracking-wider leading-none shrink-0">Plus</span>`
       : "";
     slot.innerHTML = `
-      <span class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded bg-stone-800 border border-stone-600 text-stone-100 text-xs max-w-[108px] sm:max-w-[140px]">
+      <span class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-[#3f3f3f] border border-gray-600 text-white text-xs max-w-[108px] sm:max-w-[150px]">
         ${vipTag}<span class="truncate">${display}</span>
       </span>
-      <button onclick="logoutUser()" class="text-stone-400 hover:text-white text-xs whitespace-nowrap">退出</button>
+      <button onclick="logoutUser()" class="text-gray-300 hover:text-white text-xs whitespace-nowrap">退出</button>
     `;
   } else {
-    slot.innerHTML = `<button onclick="openAuthModal()" class="px-2.5 sm:px-3 py-1.5 rounded bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-100 font-medium transition whitespace-nowrap">登录 / 注册</button>`;
+    slot.innerHTML = `<button onclick="openAuthModal()" class="px-3 py-1 bg-white hover:bg-gray-100 text-[#111827] font-semibold transition whitespace-nowrap">登录 / 注册</button>`;
   }
   const tip = document.getElementById("auth-email-tip");
   if (tip) {
