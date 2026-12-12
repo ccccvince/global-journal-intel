@@ -10,7 +10,12 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 
 def run_all_tests() -> None:
-    tmp_dir = Path(tempfile.mkdtemp(prefix="gji_frontier_test_"))
+    test_data_root = PROJECT_ROOT / "data"
+    test_data_root.mkdir(parents=True, exist_ok=True)
+    tmp_dir = test_data_root / "frontier_test_run"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
     os.environ["GPI_DATA_DIR"] = str(tmp_dir)
     os.environ["AUTO_FETCH_HOURS"] = "0"
     os.environ["FRONTIER_AUTO_SYNC_HOURS"] = "0"
@@ -26,7 +31,7 @@ def run_all_tests() -> None:
         from app.services.frontier.db import get_frontier_db, init_frontier_db
         from app.services.frontier.geography import extract_study_countries
         from app.services.frontier.scope import classify_methods, classify_theories, classify_topics, classify_work, persist_work_classification
-        from app.services.frontier.sync import _extract_apc_usd
+        from app.services.frontier.sync import _aggregate_outflow_works, _extract_apc_usd
 
         init_db()
         init_frontier_db()
@@ -35,6 +40,16 @@ def run_all_tests() -> None:
         assert _extract_apc_usd({"apc_paid": {"value": 2500, "currency": "USD", "value_usd": 2500}}) == 2500.0
         assert _extract_apc_usd({"apc_list": {"value_usd": 1800}}) == 1800.0
         assert _extract_apc_usd({}) is None
+
+        # 1b. Cross-batch citing works must be deduplicated globally by OpenAlex work ID.
+        dup_works = [
+            {"id": "https://openalex.org/W100", "primary_topic": {"field": {"display_name": "Social Sciences"}, "subfield": {"display_name": "Education"}}},
+            {"id": "https://openalex.org/W100", "primary_topic": {"field": {"display_name": "Social Sciences"}, "subfield": {"display_name": "Education"}}},
+            {"id": "https://openalex.org/W101", "primary_topic": {"field": {"display_name": "Computer Science"}, "subfield": {"display_name": "Artificial Intelligence"}}},
+        ]
+        f_totals, ss_totals, unique_count = _aggregate_outflow_works(dup_works)
+        assert unique_count == 2 and f_totals == {"Social Sciences": 1, "Computer Science": 1}, (f_totals, unique_count)
+        assert ss_totals == {"Education": 1}, ss_totals
 
         # 2. Verify Bug #8 fix: annualized growth rate does not produce fake -75% on steady output
         assert _annualized_growth(4, 2, 6, 3) == 0.0
@@ -366,6 +381,7 @@ def run_all_tests() -> None:
             assert "frontier-mosaic-stage" in home.text
             fjs = client.get("/static/frontier.js")
             assert fjs.status_code == 200 and "paper-zh-" in fjs.text and "paper-struct-" in fjs.text and "renderMosaicChart" in fjs.text
+            assert "renderAiIdleState" in fjs.text and 'runChartDeepRead(chartId, "")' not in fjs.text
             assert client.get("/static/echarts.min.js").status_code == 200
             wmap = client.get("/static/world.geojson")
             assert wmap.status_code == 200 and wmap.json()["type"] == "FeatureCollection"
@@ -407,6 +423,8 @@ def run_all_tests() -> None:
             # Per-chart research card & AI deep-read across all 8 explicit primary charts (owner/Plus unlocked)
             home_html = client.get("/").text
             assert 'id="frontier-ai-drawer"' in home_html
+            assert 'role="dialog"' in home_html and 'aria-modal="true"' in home_html
+            assert 'id="frontier-aid-generate"' in home_html and "生成 AI 深读" in home_html
             assert client.post("/api/frontier/ai-ask", json={"chart_id": "invalid_chart", "question": "test"}).status_code == 400
             for cid in (
                 "overview_annual",
@@ -500,6 +518,11 @@ def run_all_tests() -> None:
             kf_nolis = client.get("/api/frontier/knowledge-flow?social_mode=refined_no_lis").json()
             assert not any("图书情报学" in l["source"] or "图书情报学" in l["target"] for l in kf_nolis["sankey"]["links"]), kf_nolis["sankey"]
             assert any("社科·教育学" in l["source"] for l in kf_nolis["sankey"]["links"]), kf_nolis["sankey"]
+            nolis_ssb = kf_nolis["social_sciences_breakdown"]
+            assert nolis_ssb["lis_excluded"] is True and nolis_ssb["share_basis"] == "non_lis_social_sciences", nolis_ssb
+            assert all(not sf["is_lis"] for sf in nolis_ssb["subfields"]), nolis_ssb
+            assert abs(sum(sf["inflow_share"] for sf in nolis_ssb["subfields"]) - 1.0) < 0.02, nolis_ssb
+            assert abs(sum(sf["outflow_share"] for sf in nolis_ssb["subfields"]) - 1.0) < 0.02, nolis_ssb
             kf_macro = client.get("/api/frontier/knowledge-flow?social_mode=macro").json()
             assert any("社会科学（合并）" in l["source"] for l in kf_macro["sankey"]["links"]), kf_macro["sankey"]
             assert any(t["theory_code"] == "TH01" for t in kf["theories"]), kf["theories"]

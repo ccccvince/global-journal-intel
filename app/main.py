@@ -515,7 +515,9 @@ async def security_and_cache_headers(request: Request, call_next):
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
     response.headers.setdefault(
         "Content-Security-Policy",
-        "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+        "frame-ancestors 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'; "
+        "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; form-action 'self'",
     )
     if _is_https_request(request):
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
@@ -851,6 +853,8 @@ def admin_page():
 
 @app.get("/{verify_file}.txt", include_in_schema=False)
 def root_txt_verification(verify_file: str):
+    if verify_file == "security":
+        return _security_txt_response()
     if ".." in verify_file or not re.fullmatch(r"[A-Za-z0-9._-]+", verify_file):
         raise HTTPException(status_code=404, detail="Not Found")
     target = STATIC_DIR / f"{verify_file}.txt"
@@ -1574,15 +1578,27 @@ async def admin_test_email(payload: EmailTestRequest):
     }
 
 
-@app.get("/.well-known/security.txt", include_in_schema=False)
-def security_txt():
+def _security_txt_response() -> PlainTextResponse:
+    contact = (os.getenv("SECURITY_CONTACT") or "mailto:vinceyuan@gmail.com").strip()
+    domain = (os.getenv("APP_DOMAIN") or "qikanpublishing.bond").strip()
+    expires = (datetime.now(timezone.utc) + timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")
     body = (
-        "Contact: mailto:vinceyuan@gmail.com\n"
+        f"Contact: {contact}\n"
         "Preferred-Languages: zh, en\n"
-        "Canonical: https://qikanpublishing.bond/.well-known/security.txt\n"
-        "Expires: 2027-12-31T23:59:59.000Z\n"
+        f"Canonical: https://{domain}/.well-known/security.txt\n"
+        f"Expires: {expires}\n"
     )
     return PlainTextResponse(body, media_type="text/plain; charset=utf-8")
+
+
+@app.get("/.well-known/security.txt", include_in_schema=False)
+def security_txt():
+    return _security_txt_response()
+
+
+@app.get("/security.txt", include_in_schema=False)
+def security_txt_alias():
+    return _security_txt_response()
 
 
 @app.get("/api/health")

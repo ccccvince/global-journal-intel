@@ -21,6 +21,8 @@
     nsData: null,
     methodCompareMode: "group", // group | layer
     methodsData: null,
+    aiDrawerReturnFocus: null,
+    aiDrawerScrollLocked: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1489,15 +1491,19 @@
         const outPart = ssb.has_outflow_subfields
           ? `外溢施引 ${fmt(ssb.outflow_total_works)} 篇（图书情报学占 ${pct(ssb.lis_outflow_share)}）`
           : "外溢二级学科待采样";
-        sumEl.textContent = `社会科学内部共识别 ${fmt(ssb.subfields_total || allSubs.length)} 个二级学科：知识输入 ${fmt(ssb.inflow_total_edges)} 条引文边（图书情报学占 ${pct(ssb.lis_inflow_share)}），${outPart}。`;
+        if (ssb.lis_excluded) {
+          sumEl.textContent = `已排除图书情报学，以下占比以非图情社会科学为分母：共识别 ${fmt(ssb.subfields_total || allSubs.length)} 个二级学科，引用流入 ${fmt(ssb.inflow_total_edges)} 条引文边，${outPart}。两侧单位与样本范围不同，仅比较各侧内部占比，不计算净差。`;
+        } else {
+          sumEl.textContent = `社会科学内部共识别 ${fmt(ssb.subfields_total || allSubs.length)} 个二级学科：引用流入 ${fmt(ssb.inflow_total_edges)} 条引文边（图书情报学占 ${pct(ssb.lis_inflow_share)}），${outPart}。两侧单位与样本范围不同，仅比较各侧内部占比，不计算净差。`;
+        }
       } else {
-        sumEl.textContent = "把社会科学按 OpenAlex 二级学科拆开，分别对比各分支向出版学的知识输入与出版学向其外溢的规模。";
+        sumEl.textContent = "把社会科学按 OpenAlex 二级学科拆开，分别观察各分支的引用流入与施引外溢；两侧单位不同，不直接比较绝对量。";
       }
     }
 
     const displaySubs = state.ssHideLis ? allSubs.filter((x) => !x.is_lis) : allSubs;
     $("frontier-ss-breakdown-table").innerHTML = tableShell(
-      ["社科二级学科", "输入引文边", "占社科输入", "外溢施引文献", "占社科外溢"],
+      ["社科二级学科", "输入引文边", ssb.lis_excluded ? "占非图情社科输入" : "占社科输入", "外溢施引文献", ssb.lis_excluded ? "占非图情社科外溢" : "占社科外溢"],
       displaySubs.slice(0, 14).map(
         (sf) => `<tr class="border-t border-stone-100">
           <td class="px-2.5 py-2"><div class="font-medium text-[#1c1917]">${esc(sf.label_zh)}</div><div class="text-[10px] text-stone-400">${esc(sf.subfield)}</div></td>
@@ -1534,7 +1540,7 @@
       },
       series: [
         {
-          name: "知识输入（引文边）",
+          name: "引用流入（引文边）",
           type: "bar",
           data: chartRows.map((r) => r.inflow_edges || 0),
           itemStyle: { color: PALETTE.accent, borderRadius: [0, 3, 3, 0] },
@@ -1543,7 +1549,7 @@
         ...(ssb.has_outflow_subfields
           ? [
               {
-                name: "知识外溢（施引文献）",
+                name: "施引外溢（去重文献）",
                 type: "bar",
                 data: chartRows.map((r) => r.outflow_works || 0),
                 itemStyle: { color: PALETTE.teal, borderRadius: [0, 3, 3, 0] },
@@ -1565,7 +1571,7 @@
     const modeTag = state.flowSocialMode === "macro" ? "宏观大类" : state.flowSocialMode === "refined_no_lis" ? "社科细化（不含图情）" : "社科细化";
     const inflowCnt = data.inflow_fields_total ?? (data.inflow_fields || []).length;
     $("frontier-flow-meta").textContent =
-      `${modeTag} · 流入 ${fmt(inflowCnt)} 类 · 外溢采样 ${fmt(data.outflow_sampled_works)} 篇`;
+      `${modeTag} · 流入 ${fmt(inflowCnt)} 类 · 外溢源样本 ${fmt(data.outflow_sampled_works)} 篇`;
 
     const sankey = data.sankey || { nodes: [], links: [] };
     updatePrimaryChartCard("flow_sankey", data);
@@ -2953,7 +2959,7 @@
       <div><span class="font-bold text-[#002147]">口径与局限：</span><span class="text-[#4b5563]">${esc(spec.limitation)}</span></div>
       ${
         showDrawerLink
-          ? `<div class="pt-1 flex justify-end"><button type="button" data-ai-deepread="${esc(chartId)}" class="px-2.5 py-1 bg-[#002147] hover:bg-[#111827] text-white text-[11px] font-medium transition">打开 AI 深读抽屉 →</button></div>`
+          ? `<div class="pt-1 flex justify-end"><button type="button" data-ai-deepread="${esc(chartId)}" aria-haspopup="dialog" aria-controls="frontier-ai-drawer" class="px-2.5 py-1 bg-[#002147] hover:bg-[#111827] text-white text-[11px] font-medium transition">打开 AI 深读抽屉 →</button></div>`
           : ""
       }
     `;
@@ -3012,16 +3018,54 @@
     return esc(md || "").replace(/\n/g, "<br/>");
   }
 
+  function setAiDrawerScrollLock(locked) {
+    if (state.aiDrawerScrollLocked === locked) return;
+    state.aiDrawerScrollLocked = locked;
+    document.body.style.overflow = locked ? "hidden" : "";
+  }
+
+  function renderAiIdleState() {
+    const metaEl = $("frontier-aid-meta");
+    const bodyEl = $("frontier-aid-body");
+    const copyBtn = $("frontier-aid-copy");
+    const generateBtn = $("frontier-aid-generate");
+    if (copyBtn) copyBtn.classList.add("hidden");
+    if (generateBtn) {
+      generateBtn.classList.remove("hidden");
+      generateBtn.disabled = false;
+      generateBtn.textContent = "生成 AI 深读";
+    }
+    if (metaEl) metaEl.textContent = "尚未生成 · 打开抽屉不会自动调用模型";
+    if (bodyEl) {
+      bodyEl.innerHTML = `
+        <div class="space-y-2.5 text-xs text-[#374151]">
+          <p>上方是本图的静态研究卡片，包含一句结论、关键数字、阅读口径与统计局限。</p>
+          <p class="text-[#4b5563]">只有点击「生成 AI 深读」后，才会读取当前图表序列并调用本站后台大模型；同一筛选切片会优先命中缓存。</p>
+        </div>`;
+    }
+  }
+
   function closeChartAiDrawer() {
-    $("frontier-ai-drawer")?.classList.add("hidden");
+    const drawer = $("frontier-ai-drawer");
+    if (!drawer || drawer.classList.contains("hidden")) return;
+    drawer.classList.add("hidden");
+    setAiDrawerScrollLock(false);
+    const returnFocus = state.aiDrawerReturnFocus;
+    state.aiDrawerReturnFocus = null;
+    if (returnFocus && typeof returnFocus.focus === "function") {
+      try { returnFocus.focus(); } catch (_) {}
+    }
   }
 
   function openChartAiDrawer(chartId) {
     const spec = PRIMARY_CHART_SPECS[chartId];
     const drawer = $("frontier-ai-drawer");
-    if (!spec || !drawer) return;
+    const panel = $("frontier-ai-drawer-panel");
+    if (!spec || !drawer || !panel) return;
     state.activeAiChartId = chartId;
+    state.aiDrawerReturnFocus = document.activeElement;
     drawer.classList.remove("hidden");
+    setAiDrawerScrollLock(true);
 
     const secEl = $("frontier-aid-section");
     const titleEl = $("frontier-aid-title");
@@ -3050,7 +3094,9 @@
       const metaEl = $("frontier-aid-meta");
       const bodyEl = $("frontier-aid-body");
       const copyBtn = $("frontier-aid-copy");
+      const generateBtn = $("frontier-aid-generate");
       if (copyBtn) copyBtn.classList.add("hidden");
+      if (generateBtn) generateBtn.classList.add("hidden");
       if (metaEl) metaEl.textContent = "Plus 专属能力";
       if (bodyEl) {
         bodyEl.innerHTML = `
@@ -3065,10 +3111,11 @@
           if (typeof window.openAuthModal === "function") window.openAuthModal();
         });
       }
-      return;
+    } else {
+      renderAiIdleState();
     }
 
-    runChartDeepRead(chartId, "");
+    try { panel.focus(); } catch (_) {}
   }
 
   async function runChartDeepRead(chartId, customQuestion = "") {
@@ -3084,6 +3131,7 @@
     const copyBtn = $("frontier-aid-copy");
     const cacheBadge = $("frontier-aid-cache-badge");
     const submitBtn = $("frontier-aid-submit");
+    const generateBtn = $("frontier-aid-generate");
 
     const renderSuccess = (data, isClientCached) => {
       state.activeAiAnswerRaw = data.answer_markdown || "";
@@ -3100,6 +3148,7 @@
       if (metaEl) metaEl.textContent = `引擎：${data.model || ""}${isHit ? " · 已命中切片缓存" : ""}`;
       if (bodyEl) bodyEl.innerHTML = renderSafeMd(data.answer_markdown || "");
       if (copyBtn) copyBtn.classList.toggle("hidden", !state.activeAiAnswerRaw);
+      if (generateBtn) generateBtn.classList.add("hidden");
     };
 
     if (state.chartAiCache[cacheKey]) {
@@ -3115,6 +3164,11 @@
       submitBtn.disabled = true;
       submitBtn.textContent = "深读中…";
     }
+    if (generateBtn) {
+      generateBtn.disabled = true;
+      generateBtn.textContent = "生成中…";
+    }
+    if (bodyEl) bodyEl.setAttribute("aria-busy", "true");
     try {
       const res = await fetch("/api/frontier/ai-ask", {
         method: "POST",
@@ -3135,11 +3189,18 @@
     } catch (err) {
       if (metaEl) metaEl.textContent = "深读请求失败";
       if (bodyEl) bodyEl.innerHTML = `<div class="text-xs text-[#991b1b]">${esc(err?.message || "请求异常，请稍后重试")}</div>`;
+      if (generateBtn) {
+        generateBtn.classList.remove("hidden");
+        generateBtn.disabled = false;
+        generateBtn.textContent = "重试 AI 深读";
+      }
     } finally {
+      if (bodyEl) bodyEl.removeAttribute("aria-busy");
       if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.textContent = "深读提问";
       }
+      if (generateBtn) generateBtn.disabled = false;
     }
   }
 
@@ -3157,7 +3218,7 @@
         actions.className = "ml-2 inline-flex flex-wrap items-center gap-1.5 align-middle";
         actions.innerHTML = `
           <button type="button" data-card-toggle="${esc(cid)}" aria-expanded="false" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] hover:text-[#002147] text-[11px] font-normal transition shrink-0">口径与解读 ▾</button>
-          <button type="button" data-ai-deepread="${esc(cid)}" class="px-2 py-0.5 border border-[#002147]/40 bg-[#eef3f8] hover:bg-[#002147] text-[#002147] hover:text-white text-[11px] font-medium transition shrink-0">AI 深读</button>
+          <button type="button" data-ai-deepread="${esc(cid)}" aria-haspopup="dialog" aria-controls="frontier-ai-drawer" class="px-2 py-0.5 border border-[#002147]/40 bg-[#eef3f8] hover:bg-[#002147] text-[#002147] hover:text-white text-[11px] font-medium transition shrink-0">AI 深读</button>
         `;
         heading.appendChild(actions);
       }
@@ -3195,13 +3256,35 @@
         const q = ($("frontier-aid-input")?.value || "").trim();
         runChartDeepRead(state.activeAiChartId, q);
       });
+      $("frontier-aid-generate")?.addEventListener("click", () => {
+        if (state.activeAiChartId) runChartDeepRead(state.activeAiChartId, "");
+      });
       $("frontier-aid-copy")?.addEventListener("click", () => {
         if (state.activeAiAnswerRaw && navigator.clipboard) {
           navigator.clipboard.writeText(state.activeAiAnswerRaw).then(() => window.showToast?.("已复制 AI 深读内容")).catch(() => {});
         }
       });
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && !drawer.classList.contains("hidden")) closeChartAiDrawer();
+      drawer.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !drawer.classList.contains("hidden")) {
+          e.preventDefault();
+          closeChartAiDrawer();
+          return;
+        }
+        if (e.key !== "Tab") return;
+        const panel = $("frontier-ai-drawer-panel");
+        const focusable = panel
+          ? Array.from(panel.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')).filter((el) => !el.classList.contains("hidden"))
+          : [];
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       });
     }
   }

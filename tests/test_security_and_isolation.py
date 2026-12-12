@@ -12,8 +12,13 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 
 def run_all_tests() -> None:
-    tmp_dir = tempfile.mkdtemp(prefix="gji_sec_test_")
-    os.environ["GPI_DATA_DIR"] = tmp_dir
+    test_data_root = PROJECT_ROOT / "data"
+    test_data_root.mkdir(parents=True, exist_ok=True)
+    tmp_dir = test_data_root / "security_test_run"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    os.environ["GPI_DATA_DIR"] = str(tmp_dir)
     os.environ["AUTO_FETCH_HOURS"] = "0"
     os.environ["APP_PASSWORD"] = "SuperStrongTestAdminPass!2026"
     os.environ.pop("SESSION_SECRET", None)
@@ -299,7 +304,8 @@ def run_all_tests() -> None:
             assert r_https.status_code == 200, f"CF-Visitor https must NOT redirect: {r_https.status_code}"
             assert r_https.headers.get("x-content-type-options") == "nosniff"
             assert r_https.headers.get("x-frame-options") == "DENY"
-            assert "frame-ancestors 'none'" in (r_https.headers.get("content-security-policy") or "")
+            csp = r_https.headers.get("content-security-policy") or ""
+            assert "frame-ancestors 'none'" in csp and "script-src 'self'" in csp and "form-action 'self'" in csp, csp
             assert "max-age=31536000" in (r_https.headers.get("strict-transport-security") or "")
             assert r_https.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
             assert "camera=()" in (r_https.headers.get("permissions-policy") or "")
@@ -309,6 +315,8 @@ def run_all_tests() -> None:
             assert client.get("/openapi.json").status_code == 404
             r_sectxt = client.get("/.well-known/security.txt")
             assert r_sectxt.status_code == 200 and "Contact:" in r_sectxt.text
+            r_sectxt_alias = client.get("/security.txt")
+            assert r_sectxt_alias.status_code == 200 and "Contact:" in r_sectxt_alias.text
 
             r_pub_health = client.get("/api/health", headers={"CF-Ray": "ext-probe", "CF-Connecting-IP": "1.2.3.4"}).json()
             assert r_pub_health["status"] == "ok" and "git_sha" not in r_pub_health and "slot" not in r_pub_health
