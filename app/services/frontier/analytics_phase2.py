@@ -416,7 +416,7 @@ def get_knowledge_flow(
     if social_mode not in ("refined", "refined_no_lis", "macro"):
         social_mode = "refined"
     key = (
-        f"flow|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|"
+        f"flow_v2|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|"
         f"{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|"
         f"{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}|{method_code}|{social_mode}"
     )
