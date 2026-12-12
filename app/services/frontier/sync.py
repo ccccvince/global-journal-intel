@@ -889,15 +889,17 @@ async def sample_knowledge_outflow(sample_size: int = 60) -> Dict[str, Any]:
         return {"sampled_works": 0, "fields": 0}
 
     field_totals: Dict[str, int] = {}
+    ss_subfield_totals: Dict[str, int] = {}
     async with httpx.AsyncClient(headers=_openalex_headers(), timeout=45.0) as client:
         for i in range(0, len(work_ids), 20):
             batch = work_ids[i : i + 20]
+            batch_filter = f"cites:{'|'.join(batch)}"
             try:
                 resp = await _get_with_retry(
                     client,
                     f"{OPENALEX_BASE}/works",
                     params={
-                        "filter": f"cites:{'|'.join(batch)}",
+                        "filter": batch_filter,
                         "group_by": "primary_topic.field.id",
                     },
                 )
@@ -909,6 +911,23 @@ async def sample_knowledge_outflow(sample_size: int = 60) -> Dict[str, Any]:
                     cnt = int(g.get("count") or 0)
                     if name and name.lower() != "unknown" and cnt > 0:
                         field_totals[name] = field_totals.get(name, 0) + cnt
+                await asyncio.sleep(0.12)
+                # Also break down Social Sciences (OpenAlex fields/33) into fine-grained subfields
+                resp_ss = await _get_with_retry(
+                    client,
+                    f"{OPENALEX_BASE}/works",
+                    params={
+                        "filter": f"{batch_filter},primary_topic.field.id:fields/33",
+                        "group_by": "primary_topic.subfield.id",
+                    },
+                )
+                ss_groups = resp_ss.json().get("group_by") or []
+                if isinstance(ss_groups, list):
+                    for g in ss_groups:
+                        name = (g.get("key_display_name") or "").strip()
+                        cnt = int(g.get("count") or 0)
+                        if name and name.lower() != "unknown" and cnt > 0:
+                            ss_subfield_totals[name] = ss_subfield_totals.get(name, 0) + cnt
             except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError) as exc:
                 error = f"知识外溢抽样未完成，已保留上次统计（第 {i // 20 + 1} 批，{type(exc).__name__}）"
                 RUNTIME_SYNC_STATE["last_error"] = error
@@ -922,13 +941,22 @@ async def sample_knowledge_outflow(sample_size: int = 60) -> Dict[str, Any]:
             conn.execute(
                 """
                 INSERT INTO frontier_outflow_stats
-                    (snapshot_id, target_field, target_domain, citing_works_count, sampled_source_works, created_at)
-                VALUES (?, ?, '', ?, ?, ?)
+                    (snapshot_id, target_field, target_domain, granularity, parent_field, citing_works_count, sampled_source_works, created_at)
+                VALUES (?, ?, '', 'field', '', ?, ?, ?)
                 """,
                 (snapshot_id, field_name, cnt, len(work_ids), now),
             )
+        for sf_name, cnt in sorted(ss_subfield_totals.items(), key=lambda x: x[1], reverse=True)[:25]:
+            conn.execute(
+                """
+                INSERT INTO frontier_outflow_stats
+                    (snapshot_id, target_field, target_domain, granularity, parent_field, citing_works_count, sampled_source_works, created_at)
+                VALUES (?, ?, 'Social Sciences', 'subfield', 'Social Sciences', ?, ?, ?)
+                """,
+                (snapshot_id, sf_name, cnt, len(work_ids), now),
+            )
     clear_analysis_cache()
-    return {"sampled_works": len(work_ids), "fields": len(field_totals)}
+    return {"sampled_works": len(work_ids), "fields": len(field_totals), "social_sciences_subfields": len(ss_subfield_totals)}
 
 
 async def sync_frontier(

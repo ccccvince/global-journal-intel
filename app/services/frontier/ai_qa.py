@@ -233,6 +233,7 @@ def check_ai_cache_hit(
     geography_scheme: str = "china_separate",
     metric: str = "lcs",
     sort_by: str = "prolific",
+    social_mode: str = "refined",
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
     exclude_l3_comm: bool = False,
@@ -268,6 +269,8 @@ def check_ai_cache_hit(
         "ex_l4": bool(exclude_latam),
         "ex_l5": bool(exclude_africa),
     }
+    if cid == "flow_sankey":
+        slice_dict["social_mode"] = social_mode
     hit = _ai_cache_get(_ai_cache_key(cid, q_clean, model, slice_dict))
     if hit:
         return {**hit, "cached": True}
@@ -289,6 +292,7 @@ def _extract_chart_series_and_card(
     geography_scheme: str,
     metric: str,
     sort_by: str,
+    social_mode: str = "refined",
     exclude_publications: bool,
     exclude_book_history: bool,
     exclude_l3_comm: bool,
@@ -490,7 +494,7 @@ def _extract_chart_series_and_card(
             scope_mode, from_year, to_year, document_types, orientation,
             exclude_publications, exclude_book_history, domain_code,
             exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa,
-            method_code=method_code,
+            method_code=method_code, social_mode=social_mode,
         )
         sankey = fl.get("sankey") or {}
         links = sankey.get("links") or []
@@ -500,24 +504,38 @@ def _extract_chart_series_and_card(
         outflows = sorted([l for l in links if l.get("source") == center], key=lambda x: x.get("value", 0), reverse=True)
         in_tot = sum(l.get("value", 0) for l in inflows)
         out_tot = sum(l.get("value", 0) for l in outflows)
-        meta_stats = {"inflow_links": len(inflows), "outflow_links": len(outflows), "in_total": in_tot, "out_total": out_tot}
-        series_lines.append(f"【主图序列：宏观学科知识流入 / 外溢桑基图（中心节点：{center}）】")
-        series_lines.append(f"知识输入（外部学科 → 出版学，展示前10条，合计 {in_tot} 次引文边）：")
-        for l in inflows[:10]:
+        ssb = fl.get("social_sciences_breakdown") or {}
+        mode_labels = {
+            "refined": "细化社会科学（含图书情报学）",
+            "refined_no_lis": "细化社会科学（不含图书情报学）",
+            "macro": "宏观学科（社会科学合并）",
+        }
+        meta_stats = {"inflow_links": len(inflows), "outflow_links": len(outflows), "in_total": in_tot, "out_total": out_tot, "social_mode": social_mode}
+        series_lines.append(f"【主图序列：学科知识流入 / 外溢桑基图（口径：{mode_labels.get(social_mode, social_mode)}；中心节点：{center}）】")
+        series_lines.append(f"知识输入（外部学科 → 出版学，展示前12条，合计 {in_tot} 次引文边）：")
+        for l in inflows[:12]:
             series_lines.append(f"- {l['source']} → {center}：{l['value']} 次")
-        series_lines.append(f"知识外溢（出版学 → 外部学科，展示前10条，合计 {out_tot} 次施引文献）：")
-        for l in outflows[:10]:
+        series_lines.append(f"知识外溢（出版学 → 外部学科，展示前12条，合计 {out_tot} 次施引文献）：")
+        for l in outflows[:12]:
             series_lines.append(f"- {center} → {l['target']}：{l['value']} 次")
+        if ssb.get("subfields"):
+            series_lines.append(
+                f"【社会科学内部二级学科拆解（输入共 {ssb.get('inflow_total_edges', 0)} 条引文边，图情占 {_PCT(ssb.get('lis_inflow_share'))}；外溢共 {ssb.get('outflow_total_works', 0)} 篇施引文献，图情占 {_PCT(ssb.get('lis_outflow_share'))}）】"
+            )
+            for sf in (ssb.get("subfields") or [])[:10]:
+                series_lines.append(
+                    f"- {sf['label_zh']}（{sf['subfield']}）：输入 {sf['inflow_edges']} 次（占社科 {_PCT(sf['inflow_share'])}），外溢 {sf['outflow_works']} 篇（占社科 {_PCT(sf['outflow_share'])}）"
+                )
         if inflows or outflows:
             top_in = inflows[0] if inflows else None
             top_out = outflows[0] if outflows else None
             in_str = f"输入侧以「{top_in['source']}」最大（{top_in['value']} 次）" if top_in else "输入侧暂无显著连线"
             out_str = f"外溢侧流向「{top_out['target']}」最多（{top_out['value']} 次）" if top_out else "外溢侧暂无显著连线"
-            conclusion = f"出版学与外部学科之间呈现明显的双向引文往来：{in_str}，{out_str}。"
+            conclusion = f"按{mode_labels.get(social_mode, social_mode)}口径观察，出版学与外部学科呈现清晰的双向引文往来：{in_str}，{out_str}。"
             key_numbers = [
                 f"最大知识输入来源：{top_in['source']}（{top_in['value']} 次，占输入侧 {_PCT(top_in['value'] / max(in_tot, 1))}）" if top_in else "知识输入总量：0",
                 f"最大知识外溢去向：{top_out['target']}（{top_out['value']} 次，占外溢侧 {_PCT(top_out['value'] / max(out_tot, 1))}）" if top_out else "知识外溢总量：0",
-                f"桑基图汇总流向规模：输入侧 {in_tot} 次，外溢侧 {out_tot} 次",
+                f"社科内部图情占比：输入 {_PCT(ssb.get('lis_inflow_share'))} / 外溢 {_PCT(ssb.get('lis_outflow_share'))}（二级学科共 {ssb.get('subfields_total', 0)} 类）",
             ]
 
     elif chart_id == "ns_divergence":
@@ -640,6 +658,7 @@ async def ask_frontier_section_ai(
     geography_scheme: str = "china_separate",
     metric: str = "lcs",
     sort_by: str = "prolific",
+    social_mode: str = "refined",
     exclude_publications: bool = False,
     exclude_book_history: bool = False,
     exclude_l3_comm: bool = False,
@@ -681,6 +700,8 @@ async def ask_frontier_section_ai(
         "ex_l4": bool(exclude_latam),
         "ex_l5": bool(exclude_africa),
     }
+    if cid == "flow_sankey":
+        slice_dict["social_mode"] = social_mode
     cache_key = _ai_cache_key(cid, q_clean, model, slice_dict)
     cached = _ai_cache_get(cache_key)
     if cached:
@@ -700,6 +721,7 @@ async def ask_frontier_section_ai(
         geography_scheme=geography_scheme,
         metric=metric,
         sort_by=sort_by,
+        social_mode=social_mode,
         exclude_publications=exclude_publications,
         exclude_book_history=exclude_book_history,
         exclude_l3_comm=exclude_l3_comm,

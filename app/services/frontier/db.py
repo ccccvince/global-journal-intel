@@ -317,12 +317,16 @@ def init_frontier_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_frontier_ext_field
                 ON frontier_external_works(primary_field);
+            CREATE INDEX IF NOT EXISTS idx_frontier_ext_field_sub
+                ON frontier_external_works(primary_field, primary_subfield);
 
             CREATE TABLE IF NOT EXISTS frontier_outflow_stats (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 snapshot_id INTEGER,
                 target_field TEXT NOT NULL,
                 target_domain TEXT DEFAULT '',
+                granularity TEXT NOT NULL DEFAULT 'field',
+                parent_field TEXT NOT NULL DEFAULT '',
                 citing_works_count INTEGER NOT NULL DEFAULT 0,
                 sampled_source_works INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
@@ -381,6 +385,8 @@ def init_frontier_db() -> None:
         _ensure_column(conn, "frontier_works", "primary_subfield", "TEXT DEFAULT ''")
         _ensure_column(conn, "frontier_works", "primary_field", "TEXT DEFAULT ''")
         _ensure_column(conn, "frontier_works", "primary_domain", "TEXT DEFAULT ''")
+        _ensure_column(conn, "frontier_outflow_stats", "granularity", "TEXT NOT NULL DEFAULT 'field'")
+        _ensure_column(conn, "frontier_outflow_stats", "parent_field", "TEXT NOT NULL DEFAULT ''")
 
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         for journal in JOURNALS:

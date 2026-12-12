@@ -15,6 +15,8 @@
     evoMode: "share", // share | count
     lastTopicsRes: null,
     flowData: null,
+    flowSocialMode: "refined", // refined | refined_no_lis | macro
+    ssHideLis: false,
     nsFocus: "mirror", // mirror | south | north
     nsData: null,
     methodCompareMode: "group", // group | layer
@@ -1478,43 +1480,129 @@
     $("frontier-diffusion-summary").textContent = `总命中：L1 ${fmt(item.l1_total)} 篇 / L2 ${fmt(item.l2_total)} 篇 · ${lagText}`;
   }
 
+  async function renderSocialSciencesBreakdown(data) {
+    const ssb = data?.social_sciences_breakdown || {};
+    const allSubs = ssb.subfields || [];
+    const sumEl = $("frontier-ss-flow-summary");
+    if (sumEl) {
+      if (ssb.inflow_total_edges || ssb.outflow_total_works) {
+        const outPart = ssb.has_outflow_subfields
+          ? `外溢施引 ${fmt(ssb.outflow_total_works)} 篇（图书情报学占 ${pct(ssb.lis_outflow_share)}）`
+          : "外溢二级学科待采样";
+        sumEl.textContent = `社会科学内部共识别 ${fmt(ssb.subfields_total || allSubs.length)} 个二级学科：知识输入 ${fmt(ssb.inflow_total_edges)} 条引文边（图书情报学占 ${pct(ssb.lis_inflow_share)}），${outPart}。`;
+      } else {
+        sumEl.textContent = "把社会科学按 OpenAlex 二级学科拆开，分别对比各分支向出版学的知识输入与出版学向其外溢的规模。";
+      }
+    }
+
+    const displaySubs = state.ssHideLis ? allSubs.filter((x) => !x.is_lis) : allSubs;
+    $("frontier-ss-breakdown-table").innerHTML = tableShell(
+      ["社科二级学科", "输入引文边", "占社科输入", "外溢施引文献", "占社科外溢"],
+      displaySubs.slice(0, 14).map(
+        (sf) => `<tr class="border-t border-stone-100">
+          <td class="px-2.5 py-2"><div class="font-medium text-[#1c1917]">${esc(sf.label_zh)}</div><div class="text-[10px] text-stone-400">${esc(sf.subfield)}</div></td>
+          <td class="px-2.5 py-2 font-mono font-semibold text-[#bf462b]">${fmt(sf.inflow_edges)}</td>
+          <td class="px-2.5 py-2 font-mono text-stone-600">${pct(sf.inflow_share)}</td>
+          <td class="px-2.5 py-2 font-mono font-semibold text-[#1b2a4a]">${fmt(sf.outflow_works)}</td>
+          <td class="px-2.5 py-2 font-mono text-stone-600">${ssb.has_outflow_subfields ? pct(sf.outflow_share) : "—"}</td>
+        </tr>`
+      ),
+      ssb.subfields_total ?? allSubs.length
+    );
+
+    if (state.vipLocked) {
+      renderMosaicChart("frontier-ss-breakdown-chart", "bar", "社会科学内部二级学科输入与外溢对比图");
+      return;
+    }
+    const chartRows = displaySubs.slice(0, 10);
+    if (!chartRows.length) {
+      emptyChart("frontier-ss-breakdown-chart", "当前切片暂无社会科学二级学科流向数据。");
+      return;
+    }
+    await ensureEcharts();
+    const mob = isMobile();
+    mountChart("frontier-ss-breakdown-chart", {
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+      legend: { top: 0, textStyle: { fontSize: 10 } },
+      grid: { left: mob ? 82 : 108, right: 16, top: 32, bottom: 24 },
+      xAxis: { type: "value", axisLabel: { fontSize: 10, formatter: compactAxis }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+      yAxis: {
+        type: "category",
+        inverse: true,
+        data: chartRows.map((r) => (mob ? r.label_zh.slice(0, 6) : r.label_zh)),
+        axisLabel: { fontSize: 10 },
+      },
+      series: [
+        {
+          name: "知识输入（引文边）",
+          type: "bar",
+          data: chartRows.map((r) => r.inflow_edges || 0),
+          itemStyle: { color: PALETTE.accent, borderRadius: [0, 3, 3, 0] },
+          barMaxWidth: 14,
+        },
+        ...(ssb.has_outflow_subfields
+          ? [
+              {
+                name: "知识外溢（施引文献）",
+                type: "bar",
+                data: chartRows.map((r) => r.outflow_works || 0),
+                itemStyle: { color: PALETTE.teal, borderRadius: [0, 3, 3, 0] },
+                barMaxWidth: 14,
+              },
+            ]
+          : []),
+      ],
+    });
+  }
+
   async function loadFlow() {
-    const data = await api(`/api/frontier/knowledge-flow?${params()}`);
+    const data = await api(`/api/frontier/knowledge-flow?${params({ social_mode: state.flowSocialMode || "refined" })}`);
     state.flowData = data;
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
     if (!state.vipLocked) await ensureEcharts();
 
+    const modeTag = state.flowSocialMode === "macro" ? "宏观大类" : state.flowSocialMode === "refined_no_lis" ? "社科细化（不含图情）" : "社科细化";
     $("frontier-flow-meta").textContent =
-      `流入学科 ${fmt((data.inflow_fields || []).length)} 类 · 外溢采样源文献 ${fmt(data.outflow_sampled_works)} 篇`;
+      `${modeTag} · 流入 ${fmt((data.inflow_fields || []).length)} 类 · 外溢采样 ${fmt(data.outflow_sampled_works)} 篇`;
 
     const sankey = data.sankey || { nodes: [], links: [] };
     updatePrimaryChartCard("flow_sankey", data);
     if (state.vipLocked) {
-      renderMosaicChart("frontier-sankey-chart", "sankey", "宏观学科知识流入 / 外溢桑基图");
+      renderMosaicChart("frontier-sankey-chart", "sankey", "学科知识流入 / 外溢桑基图");
     } else if (!sankey.links.length) {
       emptyChart("frontier-sankey-chart", "尚未补全外部参考文献学科或施引外溢采样；请到 /admin → 出版学前沿 点击「补全外部文献与外溢采样」。");
     } else {
+      const styledNodes = (sankey.nodes || []).map((n) => {
+        const name = n.name || "";
+        let color = PALETTE.navy;
+        if (name === "国际出版学核心语料") color = "#1c1917";
+        else if (name.includes("社科·")) color = PALETTE.teal;
+        else if (name.startsWith("流入 ·")) color = PALETTE.accent;
+        return { ...n, itemStyle: { color } };
+      });
       mountChart("frontier-sankey-chart", {
         tooltip: { trigger: "item", triggerOn: "mousemove" },
         series: [
           {
             type: "sankey",
             left: 8,
-            right: 148,
+            right: 162,
             top: 12,
             bottom: 12,
             layoutIterations: 32,
             emphasis: { focus: "adjacency" },
             nodeAlign: "justify",
-            data: sankey.nodes,
+            data: styledNodes,
             links: sankey.links,
             lineStyle: { color: "gradient", curveness: 0.45, opacity: 0.45 },
-            label: { fontSize: 10, color: "#1c1917", width: 136, overflow: "truncate" },
+            label: { fontSize: 10, color: "#1c1917", width: 150, overflow: "truncate" },
           },
         ],
       });
     }
+
+    await renderSocialSciencesBreakdown(data);
 
     const ann = data.inflow_annual || { fields: [], rows: [] };
     if (state.vipLocked) {
@@ -2736,16 +2824,17 @@
     flow_sankey: {
       view: "flow",
       viewLabel: "理论与知识流动",
-      title: "宏观学科知识流入 / 外溢桑基图",
-      howToRead: "左侧连线展示出版学核心论文引用外部学科参考文献的规模（知识输入），右侧连线展示外部学科论文引用出版学核心文献的规模（知识外溢），流带宽窄对应引用边数量。",
-      limitation: "知识流向依据 OpenAlex 的文献引文边与学科概念标签聚合，属于宏观引用关联而非内容级理论吸收检验；未提供结构化参考文献的期刊会导致输入侧偏低估。",
-      defaultQuestion: "请解读「宏观学科知识流入 / 外溢桑基图」中出版学与外部学科的双向知识往来格局。",
+      title: "学科知识流入 / 外溢桑基图（含社会科学细化）",
+      howToRead: "左侧连线展示出版学核心论文引用外部学科参考文献的规模（知识输入），右侧连线展示外部学科论文引用出版学核心文献的规模（知识外溢）；青绿色节点代表由 Social Sciences 细分出的社科二级学科，可切换是否隐藏图书情报学。",
+      limitation: "知识流向依据 OpenAlex 的文献引文边与学科/二级学科标签聚合，属于宏观引用关联而非内容级理论吸收检验；未提供结构化参考文献的期刊会导致输入侧偏低估。",
+      defaultQuestion: "请解读「学科知识流入 / 外溢桑基图」中出版学与社会科学各二级学科及其他外部学科的双向知识往来格局。",
       followUps: [
-        "出版学对外部学科的吸收与外溢是否存在明显不对称？",
+        "去掉图书情报学后，出版学最依赖哪些社会科学二级学科？",
         "前三大输入学科和前三大外溢学科的重合度如何？",
       ],
       summarize(data) {
         const sankey = data?.sankey || { nodes: [], links: [] };
+        const ssb = data?.social_sciences_breakdown || {};
         const center = sankey.nodes?.[0]?.name || "出版学核心语料";
         const inflows = (sankey.links || []).filter((l) => l.target === center).sort((a, b) => (b.value || 0) - (a.value || 0));
         const outflows = (sankey.links || []).filter((l) => l.source === center).sort((a, b) => (b.value || 0) - (a.value || 0));
@@ -2754,12 +2843,13 @@
         const outTot = outflows.reduce((s, x) => s + (x.value || 0), 0);
         const topIn = inflows[0];
         const topOut = outflows[0];
+        const nonLisTop = (ssb.subfields || []).find((x) => !x.is_lis);
         return {
-          conclusion: `出版学与外部学科之间呈现明显的双向引文往来：输入侧以「${topIn?.source || "—"}」规模最大，外溢侧则以流向「${topOut?.target || "—"}」最多。`,
+          conclusion: `出版学与外部学科之间呈现明显的双向引文往来：输入侧以「${topIn?.source || "—"}」规模最大，外溢侧则以流向「${topOut?.target || "—"}」最多${nonLisTop ? `；在剔除图情后的社科二级学科中，以「${nonLisTop.label_zh}」最为活跃` : ""}。`,
           keyNumbers: [
             topIn ? `最大知识输入来源：${topIn.source}（${fmt(topIn.value)} 次，占输入侧 ${pct(topIn.value / Math.max(inTot, 1))}）` : "输入侧暂无连线",
             topOut ? `最大知识外溢去向：${topOut.target}（${fmt(topOut.value)} 次，占外溢侧 ${pct(topOut.value / Math.max(outTot, 1))}）` : "外溢侧暂无连线",
-            `桑基图汇总引文规模：输入侧 ${fmt(inTot)} 次，外溢侧 ${fmt(outTot)} 次`,
+            ssb.subfields_total ? `社会科学内部细分出 ${fmt(ssb.subfields_total)} 个二级学科，其中图书情报学占社科输入的 ${pct(ssb.lis_inflow_share)}` : `桑基图汇总引文规模：输入侧 ${fmt(inTot)} 次，外溢侧 ${fmt(outTot)} 次`,
           ],
         };
       },
@@ -2907,6 +2997,7 @@
       geography_scheme: $("frontier-ns-scheme")?.value || "china_separate",
       metric: $("frontier-cited-metric")?.value || "lcs",
       sort_by: $("frontier-author-sort")?.value || "prolific",
+      social_mode: state.flowSocialMode || "refined",
       exclude_publications: !!$("frontier-exclude-pub")?.checked,
       exclude_book_history: !!$("frontier-exclude-bh")?.checked,
       exclude_l3_comm: !!$("frontier-exclude-l3")?.checked,
@@ -3184,6 +3275,28 @@
       $("frontier-author-sort")?.addEventListener("change", loadAuthors);
       $("frontier-cited-metric")?.addEventListener("change", loadCited);
       $("frontier-diffusion-concept")?.addEventListener("change", (e) => renderDiffusionChart(e.target.value));
+      document.querySelectorAll(".frontier-flow-social-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.flowSocialMode = btn.dataset.flowSocialMode || "refined";
+          document.querySelectorAll(".frontier-flow-social-btn").forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle("bg-[#1c1917]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-stone-600", !on);
+          });
+          // Sync hide-LIS checkbox when switching to refined_no_lis
+          const chk = $("frontier-ss-hide-lis");
+          if (chk) {
+            state.ssHideLis = state.flowSocialMode === "refined_no_lis";
+            chk.checked = state.ssHideLis;
+          }
+          loadFlow();
+        });
+      });
+      $("frontier-ss-hide-lis")?.addEventListener("change", (e) => {
+        state.ssHideLis = !!e.target.checked;
+        if (state.flowData) renderSocialSciencesBreakdown(state.flowData);
+      });
       document.querySelectorAll(".frontier-quad-scale").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.quadScale = btn.dataset.quadScale || "log";

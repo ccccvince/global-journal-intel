@@ -223,17 +223,29 @@ def run_all_tests() -> None:
                     (cid, now),
                 )
             conn.execute(
+                "INSERT INTO frontier_citation_edges (citing_work_id, cited_openalex_id, cited_work_id, created_at) VALUES (?, 'W_EXT_EDU', NULL, ?)",
+                (work_ids["W1"], now),
+            )
+            conn.execute(
                 """
                 INSERT INTO frontier_external_works
                     (openalex_id, doi, title, publication_year, source_name, primary_field, primary_subfield, cited_by_count, authors_short, enriched_at)
                 VALUES ('W_EXT_OLIGOPOLY', '10.1371/journal.pone.0127502', 'The Oligopoly of Academic Publishers in the Digital Era',
-                        2015, 'PLoS ONE', 'Social Sciences', 'Library and Information Sciences', 1800, 'Larivière et al.', ?)
+                        2015, 'PLoS ONE', 'Social Sciences', 'Library and Information Sciences', 1800, 'Larivière et al.', ?),
+                       ('W_EXT_EDU', '10.1000/edu.sample', 'Open Pedagogy and Academic Book Adoption in Higher Education',
+                        2020, 'Higher Education', 'Social Sciences', 'Education', 120, 'Smith et al.', ?)
                 """,
-                (now,),
+                (now, now),
             )
             conn.execute(
-                "INSERT INTO frontier_outflow_stats (snapshot_id, target_field, target_domain, citing_works_count, sampled_source_works, created_at) VALUES (NULL, 'Computer Science', 'Physical Sciences', 420, 60, ?)",
-                (now,),
+                """
+                INSERT INTO frontier_outflow_stats (snapshot_id, target_field, target_domain, granularity, parent_field, citing_works_count, sampled_source_works, created_at)
+                VALUES (NULL, 'Social Sciences', 'Social Sciences', 'field', '', 900, 60, ?),
+                       (NULL, 'Computer Science', 'Physical Sciences', 'field', '', 420, 60, ?),
+                       (NULL, 'Library and Information Sciences', 'Social Sciences', 'subfield', 'Social Sciences', 680, 60, ?),
+                       (NULL, 'Education', 'Social Sciences', 'subfield', 'Social Sciences', 160, 60, ?)
+                """,
+                (now, now, now, now),
             )
 
         clear_analysis_cache()
@@ -476,9 +488,20 @@ def run_all_tests() -> None:
             ext_sem = client.get("/api/frontier/highly-cited?metric=external_seminal").json()
             assert ext_sem["items"][0]["openalex_id"] == "W_EXT_OLIGOPOLY" and ext_sem["items"][0]["cocite_count"] == 2, ext_sem
 
-            # Module 6: Knowledge Flow (Sankey + Theories + Diffusion Lag L2 2023 -> L1 2024 = +1 year)
+            # Module 6: Knowledge Flow (Refined Social Sciences Sankey + Theories + Diffusion Lag L2 2023 -> L1 2024 = +1 year)
             kf = client.get("/api/frontier/knowledge-flow").json()
-            assert len(kf["sankey"]["links"]) >= 2, kf["sankey"]
+            assert kf["social_mode"] == "refined"
+            assert len(kf["sankey"]["links"]) >= 4, kf["sankey"]
+            assert any("社科·图书情报学" in l["source"] for l in kf["sankey"]["links"]), kf["sankey"]
+            assert any("社科·教育学" in l["source"] for l in kf["sankey"]["links"]), kf["sankey"]
+            assert any("社科·教育学" in l["target"] for l in kf["sankey"]["links"]), kf["sankey"]
+            ssb = kf["social_sciences_breakdown"]
+            assert ssb["has_outflow_subfields"] is True and ssb["subfields_total"] >= 2, ssb
+            kf_nolis = client.get("/api/frontier/knowledge-flow?social_mode=refined_no_lis").json()
+            assert not any("图书情报学" in l["source"] or "图书情报学" in l["target"] for l in kf_nolis["sankey"]["links"]), kf_nolis["sankey"]
+            assert any("社科·教育学" in l["source"] for l in kf_nolis["sankey"]["links"]), kf_nolis["sankey"]
+            kf_macro = client.get("/api/frontier/knowledge-flow?social_mode=macro").json()
+            assert any("社会科学（合并）" in l["source"] for l in kf_macro["sankey"]["links"]), kf_macro["sankey"]
             assert any(t["theory_code"] == "TH01" for t in kf["theories"]), kf["theories"]
             gen_ai = next(d for d in kf["diffusion_lag"] if d["code"] == "C01")
             assert gen_ai["l2_first_year"] == 2023 and gen_ai["l1_first_year"] == 2024 and gen_ai["lag_years"] == 1, gen_ai

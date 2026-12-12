@@ -329,6 +329,75 @@ def get_country_analytics(
 # Module 6: Theoretical & Knowledge Flow (Sankey, Theories Ledger, L2->L1 Lag)
 # ---------------------------------------------------------------------------
 
+_MACRO_FIELD_ZH: Dict[str, str] = {
+    "Social Sciences": "社会科学（合并）",
+    "Business, Management and Accounting": "商业与管理",
+    "Computer Science": "计算机科学",
+    "Arts and Humanities": "人文与艺术",
+    "Decision Sciences": "决策科学",
+    "Economics, Econometrics and Finance": "经济学与金融",
+    "Psychology": "心理学",
+    "Medicine": "医学",
+    "Physics and Astronomy": "物理与天文",
+    "Mathematics": "数学",
+    "Environmental Science": "环境科学",
+    "Engineering": "工程学",
+    "Health Professions": "卫生健康专业",
+    "Agricultural and Biological Sciences": "农学与生命科学",
+    "Biochemistry, Genetics and Molecular Biology": "生化与分子生物学",
+    "Neuroscience": "神经科学",
+    "Nursing": "护理学",
+    "Dentistry": "口腔医学",
+    "Materials Science": "材料科学",
+    "Earth and Planetary Sciences": "地球与行星科学",
+    "Energy": "能源科学",
+    "Chemistry": "化学",
+    "Pharmacology, Toxicology and Pharmaceutics": "药学与毒理学",
+    "Immunology and Microbiology": "免疫与微生物学",
+    "Veterinary": "兽医学",
+    "Chemical Engineering": "化学工程",
+}
+
+_SS_SUBFIELD_ZH: Dict[str, str] = {
+    "Library and Information Sciences": "图书情报学",
+    "Education": "教育学",
+    "Sociology and Political Science": "社会学与政治学",
+    "Linguistics and Language": "语言学",
+    "Gender Studies": "性别研究",
+    "Political Science and International Relations": "政治与国际关系",
+    "General Social Sciences": "综合社会科学",
+    "Public Administration": "公共管理",
+    "Communication": "新闻传播学",
+    "Law": "法学",
+    "Urban Studies": "城市研究",
+    "Geography, Planning and Development": "地理规划与发展",
+    "Development": "发展研究",
+    "Demography": "人口学",
+    "Cultural Studies": "文化研究",
+    "Anthropology": "人类学",
+    "Health": "健康社会学",
+    "Health (social science)": "健康社会学",
+    "Safety Research": "安全研究",
+    "Transportation": "交通与出行",
+    "Human Factors and Ergonomics": "人因工程",
+    "Life-span and Life-course Studies": "生命历程研究",
+    "Archeology": "考古学",
+    "Architecture": "建筑与人居",
+    "E-learning": "在线教育与学习",
+}
+
+
+def _label_macro_field(raw: str) -> str:
+    clean = (raw or "").strip()
+    return _MACRO_FIELD_ZH.get(clean, clean or "未分类学科")
+
+
+def _label_ss_subfield(raw: str, *, with_prefix: bool = True) -> str:
+    clean = (raw or "").strip()
+    zh = _SS_SUBFIELD_ZH.get(clean, clean or "其他社会科学")
+    return f"社科·{zh}" if with_prefix else zh
+
+
 def get_knowledge_flow(
     scope_mode: str = "filtered",
     from_year: int = 2016,
@@ -342,8 +411,15 @@ def get_knowledge_flow(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     method_code: str = "",
+    social_mode: str = "refined",  # refined | refined_no_lis | macro
 ) -> Dict[str, Any]:
-    key = f"flow|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}|{method_code}"
+    if social_mode not in ("refined", "refined_no_lis", "macro"):
+        social_mode = "refined"
+    key = (
+        f"flow|{scope_mode}|{from_year}|{to_year}|{','.join(document_types or [])}|{orientation}|"
+        f"{int(exclude_publications)}|{int(exclude_book_history)}|{domain_code}|"
+        f"{int(exclude_l3_comm)}|{int(exclude_latam)}|{int(exclude_africa)}|{method_code}|{social_mode}"
+    )
     cached = _cache_get(key)
     if cached:
         return cached
@@ -361,10 +437,11 @@ def get_knowledge_flow(
     recent_start, recent_years, base_start, base_years = _window_splits(from_year, to_year)
 
     with get_frontier_db() as conn:
-        # 1. Macro Inflow: external references' OpenAlex primary_field
-        inflow_rows = conn.execute(
+        # 1. Inflow: external references' OpenAlex primary_field + primary_subfield
+        raw_inflow_rows = conn.execute(
             f"""
-            SELECT COALESCE(NULLIF(x.primary_field, ''), '未分类学科') AS field_name,
+            SELECT COALESCE(NULLIF(x.primary_field, ''), '未分类学科') AS ext_field,
+                   COALESCE(NULLIF(x.primary_subfield, ''), '') AS ext_subfield,
                    COUNT(*) AS ref_edges,
                    COUNT(DISTINCT e.cited_openalex_id) AS unique_ext_works,
                    COUNT(DISTINCT e.citing_work_id) AS citing_works
@@ -374,46 +451,46 @@ def get_knowledge_flow(
             LEFT JOIN frontier_journals j ON j.id = w.journal_id
             JOIN frontier_external_works x ON x.openalex_id = e.cited_openalex_id
             WHERE {where} AND e.cited_work_id IS NULL AND x.primary_field != ''
-            GROUP BY field_name
-            ORDER BY ref_edges DESC
-            LIMIT 12
+            GROUP BY ext_field, ext_subfield
             """,
             params,
         ).fetchall()
 
-        top_inflow_fields = [r["field_name"] for r in inflow_rows[:6]]
-        inflow_annual: List[Dict[str, Any]] = []
-        if top_inflow_fields:
-            ph = ",".join("?" for _ in top_inflow_fields)
-            ann_rows = conn.execute(
-                f"""
-                SELECT w.publication_year AS year, x.primary_field AS field_name, COUNT(*) AS edges
-                FROM frontier_citation_edges e
-                JOIN frontier_works w ON w.id = e.citing_work_id
-                JOIN frontier_scope_classifications s ON s.work_id = w.id
-                LEFT JOIN frontier_journals j ON j.id = w.journal_id
-                JOIN frontier_external_works x ON x.openalex_id = e.cited_openalex_id
-                WHERE {where} AND e.cited_work_id IS NULL AND x.primary_field IN ({ph})
-                GROUP BY w.publication_year, x.primary_field
-                ORDER BY w.publication_year
-                """,
-                params + top_inflow_fields,
-            ).fetchall()
-            year_map: Dict[int, Dict[str, Any]] = {}
-            for r in ann_rows:
-                yr = int(r["year"])
-                if yr not in year_map:
-                    year_map[yr] = {"year": yr}
-                year_map[yr][r["field_name"]] = int(r["edges"])
-            inflow_annual = [year_map[yr] for yr in sorted(year_map)]
+        raw_inflow_yr_rows = conn.execute(
+            f"""
+            SELECT w.publication_year AS year,
+                   COALESCE(NULLIF(x.primary_field, ''), '未分类学科') AS ext_field,
+                   COALESCE(NULLIF(x.primary_subfield, ''), '') AS ext_subfield,
+                   COUNT(*) AS edges
+            FROM frontier_citation_edges e
+            JOIN frontier_works w ON w.id = e.citing_work_id
+            JOIN frontier_scope_classifications s ON s.work_id = w.id
+            LEFT JOIN frontier_journals j ON j.id = w.journal_id
+            JOIN frontier_external_works x ON x.openalex_id = e.cited_openalex_id
+            WHERE {where} AND e.cited_work_id IS NULL AND x.primary_field != '' AND w.publication_year IS NOT NULL
+            GROUP BY w.publication_year, ext_field, ext_subfield
+            ORDER BY w.publication_year
+            """,
+            params,
+        ).fetchall()
 
-        # 2. Macro Outflow (sampled from OpenAlex cites group_by)
-        outflow_rows = conn.execute(
+        # 2. Outflow (macro fields + Social Sciences subfields sampled from OpenAlex)
+        macro_outflow_rows = conn.execute(
             """
             SELECT target_field, citing_works_count, sampled_source_works, created_at
             FROM frontier_outflow_stats
+            WHERE COALESCE(granularity, 'field') = 'field'
             ORDER BY citing_works_count DESC
-            LIMIT 12
+            LIMIT 25
+            """
+        ).fetchall()
+        ss_outflow_rows = conn.execute(
+            """
+            SELECT target_field, citing_works_count, sampled_source_works, created_at
+            FROM frontier_outflow_stats
+            WHERE granularity = 'subfield' AND parent_field = 'Social Sciences'
+            ORDER BY citing_works_count DESC
+            LIMIT 25
             """
         ).fetchall()
 
@@ -458,20 +535,148 @@ def get_knowledge_flow(
             [from_year, to_year],
         ).fetchall()
 
+    # Aggregate inflow by active social_mode & build dedicated Social Sciences subfield breakdown
+    def _inflow_bucket_label(pf: str, sf: str) -> Optional[str]:
+        if pf == "Social Sciences":
+            if social_mode == "macro":
+                return _label_macro_field(pf)
+            sf_clean = sf or "General Social Sciences"
+            if social_mode == "refined_no_lis" and sf_clean == "Library and Information Sciences":
+                return None
+            return _label_ss_subfield(sf_clean, with_prefix=True)
+        return _label_macro_field(pf)
+
+    inflow_agg: Dict[str, Dict[str, Any]] = {}
+    ss_inflow_map: Dict[str, Dict[str, int]] = {}
+    ss_inflow_total = 0
+
+    for r in raw_inflow_rows:
+        pf = r["ext_field"]
+        sf = r["ext_subfield"]
+        edges = int(r["ref_edges"])
+        u_ext = int(r["unique_ext_works"])
+        c_wks = int(r["citing_works"])
+        if pf == "Social Sciences":
+            sf_key = sf or "General Social Sciences"
+            ss_inflow_total += edges
+            slot = ss_inflow_map.setdefault(sf_key, {"inflow_edges": 0, "unique_ext_works": 0, "citing_works": 0})
+            slot["inflow_edges"] += edges
+            slot["unique_ext_works"] += u_ext
+            slot["citing_works"] += c_wks
+        lbl = _inflow_bucket_label(pf, sf)
+        if not lbl:
+            continue
+        b = inflow_agg.setdefault(
+            lbl,
+            {"field_name": lbl, "raw_field": sf if (pf == "Social Sciences" and social_mode != "macro") else pf, "is_social_subfield": pf == "Social Sciences" and social_mode != "macro", "ref_edges": 0, "unique_ext_works": 0, "citing_works": 0},
+        )
+        b["ref_edges"] += edges
+        b["unique_ext_works"] += u_ext
+        b["citing_works"] += c_wks
+
+    inflow_list = sorted(inflow_agg.values(), key=lambda x: x["ref_edges"], reverse=True)
+    top_inflow_fields = [r["field_name"] for r in inflow_list[:6]]
+    top_inflow_set = set(top_inflow_fields)
+    year_map: Dict[int, Dict[str, Any]] = {}
+    for r in raw_inflow_yr_rows:
+        lbl = _inflow_bucket_label(r["ext_field"], r["ext_subfield"])
+        if not lbl or lbl not in top_inflow_set:
+            continue
+        yr = int(r["year"])
+        row_d = year_map.setdefault(yr, {"year": yr})
+        row_d[lbl] = int(row_d.get(lbl, 0)) + int(r["edges"])
+    inflow_annual = [year_map[yr] for yr in sorted(year_map)]
+
+    # Aggregate outflow by active social_mode & build Social Sciences subfield outflow map
+    ss_outflow_map: Dict[str, int] = {}
+    ss_outflow_total = 0
+    for r in ss_outflow_rows:
+        sf_key = (r["target_field"] or "").strip() or "General Social Sciences"
+        cnt = int(r["citing_works_count"] or 0)
+        ss_outflow_map[sf_key] = ss_outflow_map.get(sf_key, 0) + cnt
+        ss_outflow_total += cnt
+
+    has_ss_outflow = bool(ss_outflow_rows)
+    outflow_list: List[Dict[str, Any]] = []
+    sampled_source_works = int(macro_outflow_rows[0]["sampled_source_works"]) if macro_outflow_rows else 0
+    if social_mode in ("refined", "refined_no_lis") and has_ss_outflow:
+        for r in macro_outflow_rows:
+            tf = r["target_field"]
+            if tf == "Social Sciences":
+                continue
+            outflow_list.append(
+                {
+                    "target_field": _label_macro_field(tf),
+                    "raw_field": tf,
+                    "is_social_subfield": False,
+                    "citing_works_count": int(r["citing_works_count"]),
+                    "sampled_source_works": int(r["sampled_source_works"]),
+                }
+            )
+        for sf_key, cnt in ss_outflow_map.items():
+            if social_mode == "refined_no_lis" and sf_key == "Library and Information Sciences":
+                continue
+            outflow_list.append(
+                {
+                    "target_field": _label_ss_subfield(sf_key, with_prefix=True),
+                    "raw_field": sf_key,
+                    "is_social_subfield": True,
+                    "citing_works_count": cnt,
+                    "sampled_source_works": sampled_source_works,
+                }
+            )
+        outflow_list.sort(key=lambda x: x["citing_works_count"], reverse=True)
+    else:
+        for r in macro_outflow_rows:
+            tf = r["target_field"]
+            outflow_list.append(
+                {
+                    "target_field": _label_macro_field(tf),
+                    "raw_field": tf,
+                    "is_social_subfield": False,
+                    "citing_works_count": int(r["citing_works_count"]),
+                    "sampled_source_works": int(r["sampled_source_works"]),
+                }
+            )
+
+    # Combined Social Sciences internal subfield breakdown (Inflow vs Outflow)
+    all_ss_keys = set(ss_inflow_map.keys()) | set(ss_outflow_map.keys())
+    ss_subfields: List[Dict[str, Any]] = []
+    for sf_key in all_ss_keys:
+        inf = ss_inflow_map.get(sf_key, {})
+        inf_edges = int(inf.get("inflow_edges", 0))
+        out_wks = int(ss_outflow_map.get(sf_key, 0))
+        ss_subfields.append(
+            {
+                "subfield": sf_key,
+                "label_zh": _label_ss_subfield(sf_key, with_prefix=False),
+                "is_lis": sf_key == "Library and Information Sciences",
+                "inflow_edges": inf_edges,
+                "inflow_share": round(inf_edges / ss_inflow_total, 4) if ss_inflow_total else 0.0,
+                "unique_ext_works": int(inf.get("unique_ext_works", 0)),
+                "citing_works": int(inf.get("citing_works", 0)),
+                "outflow_works": out_wks,
+                "outflow_share": round(out_wks / ss_outflow_total, 4) if ss_outflow_total else 0.0,
+            }
+        )
+    ss_subfields.sort(key=lambda x: (x["inflow_edges"] + x["outflow_works"], x["inflow_edges"]), reverse=True)
+    lis_in_edges = ss_inflow_map.get("Library and Information Sciences", {}).get("inflow_edges", 0)
+    lis_out_wks = ss_outflow_map.get("Library and Information Sciences", 0)
+
     # Build Sankey nodes & links
     center_node = "国际出版学核心语料"
     sankey_nodes: List[Dict[str, str]] = [{"name": center_node}]
     sankey_links: List[Dict[str, Any]] = []
     seen_nodes = {center_node}
 
-    for r in inflow_rows[:10]:
+    for r in inflow_list[:12]:
         src_name = f"流入 · {r['field_name']}"
         if src_name not in seen_nodes:
             sankey_nodes.append({"name": src_name})
             seen_nodes.add(src_name)
         sankey_links.append({"source": src_name, "target": center_node, "value": int(r["ref_edges"])})
 
-    for r in outflow_rows[:10]:
+    for r in outflow_list[:12]:
         tgt_name = f"外溢 · {r['target_field']}"
         if tgt_name not in seen_nodes:
             sankey_nodes.append({"name": tgt_name})
@@ -582,11 +787,21 @@ def get_knowledge_flow(
         )
 
     payload = {
+        "social_mode": social_mode,
         "sankey": {"nodes": sankey_nodes, "links": sankey_links},
-        "inflow_fields": [dict(r) for r in inflow_rows],
+        "inflow_fields": inflow_list[:20],
         "inflow_annual": {"fields": top_inflow_fields, "rows": inflow_annual},
-        "outflow_fields": [dict(r) for r in outflow_rows],
-        "outflow_sampled_works": int(outflow_rows[0]["sampled_source_works"]) if outflow_rows else 0,
+        "outflow_fields": outflow_list[:20],
+        "outflow_sampled_works": sampled_source_works,
+        "social_sciences_breakdown": {
+            "inflow_total_edges": ss_inflow_total,
+            "outflow_total_works": ss_outflow_total,
+            "has_outflow_subfields": has_ss_outflow,
+            "lis_inflow_share": round(lis_in_edges / ss_inflow_total, 4) if ss_inflow_total else 0.0,
+            "lis_outflow_share": round(lis_out_wks / ss_outflow_total, 4) if ss_outflow_total else 0.0,
+            "subfields": ss_subfields,
+            "subfields_total": len(ss_subfields),
+        },
         "theories": theories_out,
         "theory_timeline": theory_timeline,
         "diffusion_lag": diffusion_out,

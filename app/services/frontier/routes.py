@@ -252,9 +252,17 @@ def _sanitize_flow_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     out["vip_locked"] = True
     out["preview_limit"] = PREVIEW_TOP_LIMIT
     out["sankey"] = {"nodes": [], "links": []}
+    out["inflow_fields"] = []
+    out["outflow_fields"] = []
     out["inflow_annual"] = {"fields": [], "rows": []}
     out["diffusion_lag"] = []
     out["theory_timeline"] = []
+    ssb = dict(data.get("social_sciences_breakdown") or {})
+    if ssb:
+        sliced_sf, total_sf = _preview_slice(ssb.get("subfields", []))
+        ssb["subfields"] = sliced_sf
+        ssb["subfields_total"] = ssb.get("subfields_total") or total_sf
+        out["social_sciences_breakdown"] = ssb
     out["theories"], out["theories_total"] = _preview_slice(data.get("theories", []))
     return out
 
@@ -584,6 +592,7 @@ def frontier_knowledge_flow(
     orientation: str = Query(""),
     domain_code: str = Query(""),
     method_code: str = Query(""),
+    social_mode: str = Query("refined", pattern="^(refined|refined_no_lis|macro)$"),
     exclude_publications: bool = Query(False),
     exclude_book_history: bool = Query(False),
     exclude_l3_comm: bool = Query(False),
@@ -592,7 +601,7 @@ def frontier_knowledge_flow(
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ) -> Dict[str, Any]:
     _validate_slice(scope_mode, from_year, to_year, orientation)
-    data = get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code)
+    data = get_knowledge_flow(scope_mode, from_year, to_year, _parse_types(types), orientation, exclude_publications, exclude_book_history, domain_code, exclude_l3_comm=exclude_l3_comm, exclude_latam=exclude_latam, exclude_africa=exclude_africa, method_code=method_code, social_mode=social_mode)
     if not access["is_vip"]:
         return _sanitize_flow_preview(data)
     return {**data, "vip_locked": False}
@@ -691,6 +700,7 @@ class FrontierAiAskRequest(BaseModel):
     geography_scheme: str = "china_separate"
     metric: str = "lcs"
     sort_by: str = "prolific"
+    social_mode: str = "refined"
     exclude_publications: bool = False
     exclude_book_history: bool = False
     exclude_l3_comm: bool = False
@@ -717,6 +727,8 @@ async def frontier_section_ai_ask(
         raise HTTPException(status_code=400, detail="未知高被引口径")
     if payload.sort_by not in ("prolific", "local_impact", "bridging"):
         raise HTTPException(status_code=400, detail="未知作者排序口径")
+    if payload.social_mode not in ("refined", "refined_no_lis", "macro"):
+        raise HTTPException(status_code=400, detail="未知社科细化口径")
     doc_types = _parse_types(payload.types)
     cached_hit = check_ai_cache_hit(
         chart_id=cid,
@@ -734,6 +746,7 @@ async def frontier_section_ai_ask(
         geography_scheme=payload.geography_scheme,
         metric=payload.metric,
         sort_by=payload.sort_by,
+        social_mode=payload.social_mode,
         exclude_publications=payload.exclude_publications,
         exclude_book_history=payload.exclude_book_history,
         exclude_l3_comm=payload.exclude_l3_comm,
@@ -761,6 +774,7 @@ async def frontier_section_ai_ask(
             geography_scheme=payload.geography_scheme,
             metric=payload.metric,
             sort_by=payload.sort_by,
+            social_mode=payload.social_mode,
             exclude_publications=payload.exclude_publications,
             exclude_book_history=payload.exclude_book_history,
             exclude_l3_comm=payload.exclude_l3_comm,
