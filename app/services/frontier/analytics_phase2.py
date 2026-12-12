@@ -558,6 +558,8 @@ def get_knowledge_flow(
         c_wks = int(r["citing_works"])
         if pf == "Social Sciences":
             sf_key = sf or "General Social Sciences"
+            if social_mode == "refined_no_lis" and sf_key == "Library and Information Sciences":
+                continue
             ss_inflow_total += edges
             slot = ss_inflow_map.setdefault(sf_key, {"inflow_edges": 0, "unique_ext_works": 0, "citing_works": 0})
             slot["inflow_edges"] += edges
@@ -592,11 +594,13 @@ def get_knowledge_flow(
     ss_outflow_total = 0
     for r in ss_outflow_rows:
         sf_key = (r["target_field"] or "").strip() or "General Social Sciences"
+        if social_mode == "refined_no_lis" and sf_key == "Library and Information Sciences":
+            continue
         cnt = int(r["citing_works_count"] or 0)
         ss_outflow_map[sf_key] = ss_outflow_map.get(sf_key, 0) + cnt
         ss_outflow_total += cnt
 
-    has_ss_outflow = bool(ss_outflow_rows)
+    has_ss_outflow = bool(ss_outflow_map)
     outflow_list: List[Dict[str, Any]] = []
     sampled_source_works = int(macro_outflow_rows[0]["sampled_source_works"]) if macro_outflow_rows else 0
     if social_mode in ("refined", "refined_no_lis") and has_ss_outflow:
@@ -659,9 +663,11 @@ def get_knowledge_flow(
                 "outflow_share": round(out_wks / ss_outflow_total, 4) if ss_outflow_total else 0.0,
             }
         )
-    ss_subfields.sort(key=lambda x: (x["inflow_edges"] + x["outflow_works"], x["inflow_edges"]), reverse=True)
+    # Input edges and outflow works are different units; never add their raw values.
+    ss_subfields.sort(key=lambda x: max(x["inflow_share"], x["outflow_share"]), reverse=True)
     lis_in_edges = ss_inflow_map.get("Library and Information Sciences", {}).get("inflow_edges", 0)
     lis_out_wks = ss_outflow_map.get("Library and Information Sciences", 0)
+    lis_excluded = social_mode == "refined_no_lis"
 
     # Build Sankey nodes & links
     center_node = "国际出版学核心语料"
@@ -799,6 +805,8 @@ def get_knowledge_flow(
             "has_outflow_subfields": has_ss_outflow,
             "lis_inflow_share": round(lis_in_edges / ss_inflow_total, 4) if ss_inflow_total else 0.0,
             "lis_outflow_share": round(lis_out_wks / ss_outflow_total, 4) if ss_outflow_total else 0.0,
+            "lis_excluded": lis_excluded,
+            "share_basis": "non_lis_social_sciences" if lis_excluded else "all_social_sciences",
             "subfields": ss_subfields,
             "subfields_total": len(ss_subfields),
         },

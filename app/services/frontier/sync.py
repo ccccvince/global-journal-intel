@@ -7,7 +7,7 @@ import gzip
 import json
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import httpx
 
@@ -49,6 +49,8 @@ RUNTIME_SYNC_STATE: Dict[str, Any] = {
     "sources_done": 0,
     "sources_total": 0,
     "fetched_total": 0,
+    "outflow_sampled_source_works": 0,
+    "outflow_unique_citing_works": 0,
     "started_at": "",
     "finished_at": "",
     "last_error": "",
@@ -863,8 +865,35 @@ async def enrich_external_references(min_cocite: int = 2, max_works: int = 1000)
     return {"enriched": enriched, "candidates": len(target_ids)}
 
 
+def _aggregate_outflow_works(works: Iterable[Dict[str, Any]]) -> Tuple[Dict[str, int], Dict[str, int], int]:
+    """Aggregate unique citing works by primary field and Social Sciences subfield.
+
+    OpenAlex batch queries can return the same citing work in multiple batches when
+    it cites several sampled source works. Deduplicate globally by work ID before
+    counting so outflow totals represent unique citing documents.
+    """
+    field_totals: Dict[str, int] = {}
+    ss_subfield_totals: Dict[str, int] = {}
+    seen: set[str] = set()
+    for work in works:
+        wid = _short_id(work.get("id") or "")
+        if not wid or wid in seen:
+            continue
+        seen.add(wid)
+        topic = work.get("primary_topic") or {}
+        field = (topic.get("field") or {}).get("display_name") or ""
+        subfield = (topic.get("subfield") or {}).get("display_name") or ""
+        field = field.strip()
+        subfield = subfield.strip()
+        if field and field.lower() != "unknown":
+            field_totals[field] = field_totals.get(field, 0) + 1
+            if field == "Social Sciences" and subfield and subfield.lower() != "unknown":
+                ss_subfield_totals[subfield] = ss_subfield_totals.get(subfield, 0) + 1
+    return field_totals, ss_subfield_totals, len(seen)
+
+
 async def sample_knowledge_outflow(sample_size: int = 60) -> Dict[str, Any]:
-    """Query OpenAlex grouped citing disciplines for top core publishing works (3 batched API calls)."""
+    """Sample citing disciplines for top core works and deduplicate citing documents globally."""
     from .analytics import clear_analysis_cache
 
     with get_frontier_db() as conn:
@@ -886,54 +915,57 @@ async def sample_knowledge_outflow(sample_size: int = 60) -> Dict[str, Any]:
         ).fetchall()
     work_ids = [r["openalex_id"] for r in rows]
     if not work_ids:
-        return {"sampled_works": 0, "fields": 0}
+        return {"sampled_works": 0, "unique_citing_works": 0, "fields": 0, "social_sciences_subfields": 0}
 
-    field_totals: Dict[str, int] = {}
-    ss_subfield_totals: Dict[str, int] = {}
+    citing_work_rows: List[Dict[str, Any]] = []
     async with httpx.AsyncClient(headers=_openalex_headers(), timeout=45.0) as client:
         for i in range(0, len(work_ids), 20):
             batch = work_ids[i : i + 20]
             batch_filter = f"cites:{'|'.join(batch)}"
+            use_cursor = bool(_get_openalex_api_key())
+            position: Any = "*" if use_cursor else 1
+            seen_positions: set[str] = set()
             try:
-                resp = await _get_with_retry(
-                    client,
-                    f"{OPENALEX_BASE}/works",
-                    params={
+                while True:
+                    page_params: Dict[str, Any] = {
                         "filter": batch_filter,
-                        "group_by": "primary_topic.field.id",
-                    },
-                )
-                groups = resp.json()["group_by"]
-                if not isinstance(groups, list):
-                    raise ValueError("Expected OpenAlex group_by list")
-                for g in groups:
-                    name = (g.get("key_display_name") or "").strip()
-                    cnt = int(g.get("count") or 0)
-                    if name and name.lower() != "unknown" and cnt > 0:
-                        field_totals[name] = field_totals.get(name, 0) + cnt
-                await asyncio.sleep(0.12)
-                # Also break down Social Sciences (OpenAlex fields/33) into fine-grained subfields
-                resp_ss = await _get_with_retry(
-                    client,
-                    f"{OPENALEX_BASE}/works",
-                    params={
-                        "filter": f"{batch_filter},primary_topic.field.id:fields/33",
-                        "group_by": "primary_topic.subfield.id",
-                    },
-                )
-                ss_groups = resp_ss.json().get("group_by") or []
-                if isinstance(ss_groups, list):
-                    for g in ss_groups:
-                        name = (g.get("key_display_name") or "").strip()
-                        cnt = int(g.get("count") or 0)
-                        if name and name.lower() != "unknown" and cnt > 0:
-                            ss_subfield_totals[name] = ss_subfield_totals.get(name, 0) + cnt
+                        "select": "id,primary_topic",
+                        "per-page": 200,
+                    }
+                    if use_cursor:
+                        page_params["cursor"] = position
+                    else:
+                        page_params["page"] = position
+                    resp = await _get_with_retry(
+                        client,
+                        f"{OPENALEX_BASE}/works",
+                        params=page_params,
+                    )
+                    payload = resp.json()
+                    rows = payload.get("results") or []
+                    if not isinstance(rows, list):
+                        raise ValueError("Expected OpenAlex results list")
+                    citing_work_rows.extend(rows)
+                    if use_cursor:
+                        next_position = (payload.get("meta") or {}).get("next_cursor")
+                        if not next_position or str(next_position) in seen_positions:
+                            break
+                        seen_positions.add(str(next_position))
+                        position = next_position
+                    else:
+                        if len(rows) < 200 or int(position) >= 50:
+                            break
+                        position = int(position) + 1
+                    await asyncio.sleep(0.05)
             except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError) as exc:
                 error = f"知识外溢抽样未完成，已保留上次统计（第 {i // 20 + 1} 批，{type(exc).__name__}）"
                 RUNTIME_SYNC_STATE["last_error"] = error
                 return {"sampled_works": 0, "fields": 0, "error": error}
-            await asyncio.sleep(0.15)
+            await asyncio.sleep(0.12)
 
+    field_totals, ss_subfield_totals, unique_citing_works = _aggregate_outflow_works(citing_work_rows)
+    RUNTIME_SYNC_STATE["outflow_sampled_source_works"] = len(work_ids)
+    RUNTIME_SYNC_STATE["outflow_unique_citing_works"] = unique_citing_works
     now = _now()
     with get_frontier_db() as conn:
         conn.execute("DELETE FROM frontier_outflow_stats")
@@ -956,7 +988,12 @@ async def sample_knowledge_outflow(sample_size: int = 60) -> Dict[str, Any]:
                 (snapshot_id, sf_name, cnt, len(work_ids), now),
             )
     clear_analysis_cache()
-    return {"sampled_works": len(work_ids), "fields": len(field_totals), "social_sciences_subfields": len(ss_subfield_totals)}
+    return {
+        "sampled_works": len(work_ids),
+        "unique_citing_works": unique_citing_works,
+        "fields": len(field_totals),
+        "social_sciences_subfields": len(ss_subfield_totals),
+    }
 
 
 async def sync_frontier(

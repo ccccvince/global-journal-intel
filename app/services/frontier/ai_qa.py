@@ -87,8 +87,8 @@ PRIMARY_CHARTS: Dict[str, Dict[str, str]] = {
         "view_label": "理论与知识流动",
         "title": "宏观学科知识流入 / 外溢桑基图",
         "default_question": "请解读「宏观学科知识流入 / 外溢桑基图」中出版学与外部学科的双向知识往来格局。",
-        "how_to_read": "左侧连线展示出版学核心论文引用外部学科参考文献的规模（知识输入），右侧连线展示外部学科论文引用出版学核心文献的规模（知识外溢），流带宽窄对应引用边数量。",
-        "limitation": "知识流向依据 OpenAlex 的文献引文边与学科概念标签聚合，属于宏观引用关联而非内容级理论吸收检验；未提供结构化参考文献的期刊会导致输入侧偏低估。",
+        "how_to_read": "左侧连线展示出版学核心论文引用外部学科参考文献的引文边（引用流入），右侧连线展示外部学科论文引用出版学核心文献的施引文献（施引外溢）。两侧单位与样本范围不同，只比较各侧内部占比，不直接比较绝对量。",
+        "limitation": "知识流向依据 OpenAlex 的文献引文边与学科概念标签聚合，属于宏观引用关联而非内容级理论吸收检验；输入侧受结构化参考文献覆盖影响，外溢侧来自高被引核心样本且已按施引文献 ID 全局去重，仍不能代表全语料。",
     },
     "ns_divergence": {
         "chart_id": "ns_divergence",
@@ -512,10 +512,10 @@ def _extract_chart_series_and_card(
         }
         meta_stats = {"inflow_links": len(inflows), "outflow_links": len(outflows), "in_total": in_tot, "out_total": out_tot, "social_mode": social_mode}
         series_lines.append(f"【主图序列：学科知识流入 / 外溢桑基图（口径：{mode_labels.get(social_mode, social_mode)}；中心节点：{center}）】")
-        series_lines.append(f"知识输入（外部学科 → 出版学，展示前12条，合计 {in_tot} 次引文边）：")
+        series_lines.append(f"引用流入（外部学科 → 出版学，展示前12条，合计 {in_tot} 条引文边）：")
         for l in inflows[:12]:
             series_lines.append(f"- {l['source']} → {center}：{l['value']} 次")
-        series_lines.append(f"知识外溢（出版学 → 外部学科，展示前12条，合计 {out_tot} 次施引文献）：")
+        series_lines.append(f"施引外溢（出版学 → 外部学科，展示前12条，合计 {out_tot} 篇去重施引文献）：")
         for l in outflows[:12]:
             series_lines.append(f"- {center} → {l['target']}：{l['value']} 次")
         if ssb.get("subfields"):
@@ -533,8 +533,8 @@ def _extract_chart_series_and_card(
             out_str = f"外溢侧流向「{top_out['target']}」最多（{top_out['value']} 次）" if top_out else "外溢侧暂无显著连线"
             conclusion = f"按{mode_labels.get(social_mode, social_mode)}口径观察，出版学与外部学科呈现清晰的双向引文往来：{in_str}，{out_str}。"
             key_numbers = [
-                f"最大知识输入来源：{top_in['source']}（{top_in['value']} 次，占输入侧 {_PCT(top_in['value'] / max(in_tot, 1))}）" if top_in else "知识输入总量：0",
-                f"最大知识外溢去向：{top_out['target']}（{top_out['value']} 次，占外溢侧 {_PCT(top_out['value'] / max(out_tot, 1))}）" if top_out else "知识外溢总量：0",
+                f"最大引用流入来源：{top_in['source']}（{top_in['value']} 条引文边，占输入侧 {_PCT(top_in['value'] / max(in_tot, 1))}）" if top_in else "引用流入总量：0",
+                f"最大施引外溢去向：{top_out['target']}（{top_out['value']} 篇去重施引文献，占外溢侧 {_PCT(top_out['value'] / max(out_tot, 1))}）" if top_out else "施引外溢总量：0",
                 f"社科内部图情占比：输入 {_PCT(ssb.get('lis_inflow_share'))} / 外溢 {_PCT(ssb.get('lis_outflow_share'))}（二级学科共 {ssb.get('subfields_total', 0)} 类）",
             ]
 
@@ -754,6 +754,7 @@ async def ask_frontier_section_ai(
         "4. 最后补一句局限：结尾单独用一句话交代本图在统计口径、覆盖率、样本量或观测窗口上的主要局限。\n"
         "5. 严禁编造：不得提及序列数据中未出现的国家、作者、期刊、议题或任何数值。\n"
         "6. 严禁强因果词：本图属于观察性文献计量数据，没有因果识别设计，禁止使用「导致」「造成」「引发」「决定」「驱动……产生」等强因果词，改用「伴随」「同步出现」「在结构上对应」「相关」「与……并存」等审慎表达。\n"
+        "7. 若序列中同时出现「输入引文边」与「外溢施引文献」，必须说明两者单位、样本范围和统计方式不同，不得比较绝对量、计算净差、净外溢或倍数关系，只能分别解释各侧内部占比与排序。\n"
         "写作风格：用自然克制的 2 到 3 个中文短段落完成（约 280–450 字），首次提到方法或领域代码时带出中文全称；不要使用破折号「——」，不要用「直接判断：」「值得注意的是」「总而言之」「不仅……更……」「这充分说明」等常见套话，也不要给每一行硬加粗小标题。"
     )
     user_prompt = (
