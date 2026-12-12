@@ -11,7 +11,7 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3" />
   <link rel="icon" type="image/png" sizes="96x96" href="/static/favicon.png?v=3" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261212_01" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261212_02" />
   <style>
     :root {
       --oxford: #002147;
@@ -1457,8 +1457,8 @@
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">学科知识流入 / 外溢桑基图（支持社会科学二级学科细化）</h3>
                 <p class="text-xs text-stone-500 mt-0.5">左侧为出版学参考文献的外部学科来源（知识输入），右侧为引用出版学的外部学科分布（知识外溢）。默认将庞大的 Social Sciences 拆解为图书情报、教育、社会学、语言学、新闻传播等二级学科。</p>
               </div>
-              <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <div class="inline-flex rounded border border-stone-300 overflow-hidden bg-white text-[11px]">
+              <div class="flex flex-wrap items-center gap-2 max-w-full min-w-0">
+                <div class="inline-flex flex-wrap sm:flex-nowrap rounded border border-stone-300 overflow-hidden bg-white text-[11px] max-w-full">
                   <button type="button" data-flow-social-mode="refined" class="frontier-flow-social-btn px-2.5 py-1 bg-[#1c1917] text-white whitespace-nowrap">细化社科（含图情）</button>
                   <button type="button" data-flow-social-mode="refined_no_lis" class="frontier-flow-social-btn px-2.5 py-1 text-stone-600 whitespace-nowrap">细化社科（不含图情）</button>
                   <button type="button" data-flow-social-mode="macro" class="frontier-flow-social-btn px-2.5 py-1 text-stone-600 whitespace-nowrap">宏观合并</button>
@@ -2273,6 +2273,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261212_01"></script>
+  <script src="/static/app.js?v=20261212_02"></script>
 </body>
 </html>

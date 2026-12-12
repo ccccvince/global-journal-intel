@@ -1563,8 +1563,9 @@
     if (!state.vipLocked) await ensureEcharts();
 
     const modeTag = state.flowSocialMode === "macro" ? "宏观大类" : state.flowSocialMode === "refined_no_lis" ? "社科细化（不含图情）" : "社科细化";
+    const inflowCnt = data.inflow_fields_total ?? (data.inflow_fields || []).length;
     $("frontier-flow-meta").textContent =
-      `${modeTag} · 流入 ${fmt((data.inflow_fields || []).length)} 类 · 外溢采样 ${fmt(data.outflow_sampled_works)} 篇`;
+      `${modeTag} · 流入 ${fmt(inflowCnt)} 类 · 外溢采样 ${fmt(data.outflow_sampled_works)} 篇`;
 
     const sankey = data.sankey || { nodes: [], links: [] };
     updatePrimaryChartCard("flow_sankey", data);

@@ -252,6 +252,7 @@ def _sanitize_flow_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     out["vip_locked"] = True
     out["preview_limit"] = PREVIEW_TOP_LIMIT
     out["sankey"] = {"nodes": [], "links": []}
+    out["inflow_fields_total"] = len(data.get("inflow_fields", []))
     out["inflow_fields"] = []
     out["outflow_fields"] = []
     out["inflow_annual"] = {"fields": [], "rows": []}
