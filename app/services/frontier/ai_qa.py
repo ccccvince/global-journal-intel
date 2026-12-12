@@ -112,7 +112,7 @@ PRIMARY_CHARTS: Dict[str, Dict[str, str]] = {
 
 VIEW_DEFAULT_CHART: Dict[str, str] = {spec["view"]: cid for cid, spec in PRIMARY_CHARTS.items()}
 
-_AI_CACHE_NAMESPACE = "ai_chart_v2:"
+_AI_CACHE_NAMESPACE = "ai_chart_v3:"
 _PCT = lambda v: f"{float(v or 0) * 100:.1f}%"
 _SPCT = lambda v: f"{float(v or 0) * 100:+.1f}%"
 
