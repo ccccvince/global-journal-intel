@@ -9,6 +9,11 @@ if [ -z "${GJI_LOCK_HELD:-}" ] && command -v flock >/dev/null 2>&1; then
   exec flock -w 600 /tmp/gji_deploy.lock bash "$0" "$@"
 fi
 
+echo "=== Removing accidental personal site from Lightsail ==="
+sudo docker rm -f phd_personal_site >/dev/null 2>&1 || true
+rm -rf "${HOME}/phd-personal-site"
+echo "✅ Lightsail personal site cleanup complete"
+
 mkdir -p data/pdfs data/router
 
 UPSTREAM_FILE="data/router/active_upstream.inc"
@@ -249,30 +254,3 @@ for ref in $(sudo docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '(
 done
 
 echo "✅ Zero-downtime cloud-image deployment complete! Active: ${NEXT} (${NEW_IMAGE}), Rollback ready: ${ACTIVE_IMAGE}"
-
-# Deploy the lightweight personal site after the main application is healthy.
-PERSONAL_SITE_SRC="${PWD}/personal-site"
-PERSONAL_SITE_DIR="${HOME}/phd-personal-site"
-if [ -d "${PERSONAL_SITE_SRC}" ]; then
-  echo "=== Deploying personal site ==="
-  mkdir -p "${PERSONAL_SITE_DIR}"
-  cp -a "${PERSONAL_SITE_SRC}/." "${PERSONAL_SITE_DIR}/"
-  (
-    cd "${PERSONAL_SITE_DIR}"
-    sudo docker compose pull web
-    sudo docker compose up -d --force-recreate web
-  )
-  for i in $(seq 1 20); do
-    if curl -fsS --max-time 5 http://127.0.0.1/healthz 2>/dev/null | grep -qx 'ok'; then
-      echo "✅ Personal site is live at http://127.0.0.1/ (container: phd_personal_site)"
-      if [ -f "${PERSONAL_SITE_DIR}/open_lightsail_port.py" ]; then
-        python3 "${PERSONAL_SITE_DIR}/open_lightsail_port.py"
-      fi
-      exit 0
-    fi
-    sleep 1
-  done
-  echo "❌ Personal site health check failed"
-  sudo docker logs --tail 40 phd_personal_site || true
-  exit 1
-fi
