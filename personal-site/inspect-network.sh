@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-METADATA="http://metadata.google.internal/computeMetadata/v1"
+METADATA="http://169.254.169.254/computeMetadata/v1"
 HEADERS=(-H "Metadata-Flavor: Google")
 
 PROJECT_ID=$(curl -fsS "${HEADERS[@]}" "${METADATA}/project/project-id")
