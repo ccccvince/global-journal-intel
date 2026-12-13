@@ -1,23 +1,28 @@
 #!/usr/bin/env bash
 set -u
 
-METADATA="http://169.254.169.254/computeMetadata/v1"
+IMDS="http://169.254.169.254/latest"
+TOKEN=$(curl --noproxy '*' -sS -X PUT \
+  -H "X-aws-ec2-metadata-token-ttl-seconds: 21600" \
+  "${IMDS}/api/token" || true)
 
-for path in \
-  project/project-id \
-  instance/network-interfaces/0/access-configs/0/external-ip \
-  instance/network-interfaces/0/network \
-  instance/tags; do
-  echo "=== ${path} ==="
-  curl --noproxy '*' -sS -i \
-    -H "Metadata-Flavor: Google" \
-    "${METADATA}/${path}" || true
+echo "imds_token_length=${#TOKEN}"
+if [ -n "$TOKEN" ]; then
+  echo "=== instance identity ==="
+  curl --noproxy '*' -fsS \
+    -H "X-aws-ec2-metadata-token: ${TOKEN}" \
+    "${IMDS}/dynamic/instance-identity/document" || true
   echo
-done
+  echo "=== iam role ==="
+  curl --noproxy '*' -fsS \
+    -H "X-aws-ec2-metadata-token: ${TOKEN}" \
+    "${IMDS}/meta-data/iam/info" || true
+  echo
+fi
 
+echo "=== aws cli ==="
+command -v aws || true
 echo "=== host firewall ==="
 sudo ufw status || true
-echo "=== gcloud ==="
-command -v gcloud || true
 echo "=== listeners ==="
 sudo ss -ltnp | grep ':80' || true
