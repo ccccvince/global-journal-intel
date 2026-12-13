@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="phd 的个人主页，记录研究、项目、工具与写作。">
+  <meta name="theme-color" content="#f6f4ef">
+  <title>phd — 个人主页</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#top" aria-label="返回首页">
+        <span class="brand-mark">p.</span>
+        <span class="brand-name">phd</span>
+      </a>
+      <nav class="nav" aria-label="主导航">
+        <a href="#about">关于</a>
+        <a href="#experience">经历</a>
+        <a href="#projects">项目</a>
+        <a href="#contact">联系</a>
+      </nav>
+      <button class="theme-toggle" type="button" aria-label="切换深色模式" aria-pressed="false">
+        <span class="theme-icon" aria-hidden="true">◐</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span>PERSONAL SPACE</p>
+          <h1>你好，我是 <span class="accent">phd</span>。</h1>
+          <p class="lead">在研究、写作与构建之间，持续探索值得追问的问题。</p>
+          <p class="hero-description">这里是我的个人主页。我记录研究项目、工具实践和阶段性思考，也尝试把复杂问题整理成清晰、可复用的方法。</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#projects">查看项目 <span aria-hidden="true">↗</span></a>
+            <a class="button button-ghost" href="#contact">联系我</a>
+          </div>
+          <div class="hero-meta" aria-label="个人信息">
+            <span>研究 / 写作 / 工具</span>
+            <span class="meta-divider" aria-hidden="true"></span>
+            <span>China · UTC+8</span>
+          </div>
+        </div>
+
+        <aside class="profile-card" aria-label="个人简介卡">
+          <div class="profile-top">
+            <div class="avatar" aria-hidden="true">p.</div>
+            <div>
+              <p class="profile-name">phd</p>
+              <p class="profile-role">保持好奇，持续构建</p>
+            </div>
+          </div>
+          <div class="profile-rule"></div>
+          <dl class="profile-list">
+            <div>
+              <dt>关注</dt>
+              <dd>信息组织 · 研究工具 · 数据验证</dd>
+            </div>
+            <div>
+              <dt>方法</dt>
+              <dd>先问对问题，再寻找证据</dd>
+            </div>
+            <div>
+              <dt>状态</dt>
+              <dd><span class="status-dot" aria-hidden="true"></span>开放交流</dd>
+            </div>
+          </dl>
+          <a class="profile-link" href="https://github.com/ccccvince" target="_blank" rel="noreferrer">
+            <span>GitHub</span><span aria-hidden="true">↗</span>
+          </a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section" id="about">
+      <div class="shell">
+        <div class="section-heading">
+          <p class="section-index">01 / ABOUT</p>
+          <h2>关于我</h2>
+        </div>
+        <div class="about-grid">
+          <div class="about-statement">
+            <p>我相信，好的研究不止于结论，更在于问题是否被准确提出、证据是否被诚实对待、方法是否可以被重复。</p>
+          </div>
+          <div class="about-cards">
+            <article class="info-card">
+              <span class="card-number">01</span>
+              <h3>研究</h3>
+              <p>从文献检索到证据综合，关注信息的真实性、可追溯性与结构化表达。</p>
+            </article>
+            <article class="info-card">
+              <span class="card-number">02</span>
+              <h3>构建</h3>
+              <p>用脚本、数据工具和轻量产品，把重复劳动变成可复用的工作流。</p>
+            </article>
+            <article class="info-card">
+              <span class="card-number">03</span>
+              <h3>分享</h3>
+              <p>通过写作、报告和开源实践，把零散的信息沉淀为清晰的理解。</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-muted" id="experience">
+      <div class="shell">
+        <div class="section-heading">
+          <p class="section-index">02 / EXPERIENCE</p>
+          <h2>近期经历</h2>
+        </div>
+        <div class="timeline">
+          <article class="timeline-item">
+            <div class="timeline-period">PRODUCT · 独立开发</div>
+            <div class="timeline-body">
+              <h3>全球期刊情报库</h3>
+              <p>设计并上线面向出版与科研评价研究的资讯平台，涵盖期刊检索、出版商监测、文献拆解与数据导出。</p>
+              <div class="tags">
+                <span>FastAPI</span><span>SQLite</span><span>Docker</span><span>数据产品</span>
+              </div>
+            </div>
+          </article>
+          <article class="timeline-item">
+            <div class="timeline-period">RESEARCH · 研究实践</div>
+            <div class="timeline-body">
+              <h3>文献综述与证据审计</h3>
+              <p>建立从检索、筛选、核验到结构化写作的流程，重点关注来源真实性与结论可追溯性。</p>
+              <div class="tags">
+                <span>文献检索</span><span>证据综合</span><span>质量控制</span>
+              </div>
+            </div>
+          </article>
+          <article class="timeline-item">
+            <div class="timeline-period">TOOLS · 持续实践</div>
+            <div class="timeline-body">
+              <h3>自动化与数据工具</h3>
+              <p>使用 Python 与工作流工具处理批量数据、文档和重复性任务，让过程更透明、结果更可靠。</p>
+              <div class="tags">
+                <span>Python</span><span>自动化</span><span>数据清洗</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="projects">
+      <div class="shell">
+        <div class="section-heading section-heading-row">
+          <div>
+            <p class="section-index">03 / SELECTED WORK</p>
+            <h2>精选项目</h2>
+          </div>
+          <p class="section-note">一些正在做或已经完成的项目。</p>
+        </div>
+        <div class="project-grid">
+          <a class="project-card project-featured" href="https://qikanpublishing.bond" target="_blank" rel="noreferrer">
+            <div class="project-top">
+              <span class="project-kicker">FEATURED</span>
+              <span class="project-arrow" aria-hidden="true">↗</span>
+            </div>
+            <h3>全球期刊情报库</h3>
+            <p>面向出版、新闻传播与科研评价研究的全球期刊检索、出版商情报监测和文献拆解平台。</p>
+            <div class="tags">
+              <span>Web App</span><span>OpenAlex</span><span>AI</span>
+            </div>
+          </a>
+          <article class="project-card">
+            <div class="project-top">
+              <span class="project-kicker">WORKFLOW</span>
+              <span class="project-arrow" aria-hidden="true">◇</span>
+            </div>
+            <h3>文献综述工作流</h3>
+            <p>把检索、筛选、真实性核验、结构设计与长文写作连接成可重复的研究流程。</p>
+            <div class="tags">
+              <span>Research</span><span>Writing</span><span>Verification</span>
+            </div>
+          </article>
+          <article class="project-card">
+            <div class="project-top">
+              <span class="project-kicker">TOOLING</span>
+              <span class="project-arrow" aria-hidden="true">◇</span>
+            </div>
+            <h3>数据核验与审计</h3>
+            <p>面向表格、文献与批量数据的一致性检查，减少人工遗漏，保留可复查的过程记录。</p>
+            <div class="tags">
+              <span>Python</span><span>Audit</span><span>Data Quality</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-muted" id="skills">
+      <div class="shell skills-layout">
+        <div>
+          <p class="section-index">04 / TOOLBOX</p>
+          <h2>常用工具与方法</h2>
+        </div>
+        <div class="skill-groups">
+          <div class="skill-group">
+            <h3>研究</h3>
+            <div class="tags tags-large">
+              <span>文献检索</span><span>证据综合</span><span>来源核验</span><span>结构化写作</span>
+            </div>
+          </div>
+          <div class="skill-group">
+            <h3>构建</h3>
+            <div class="tags tags-large">
+              <span>Python</span><span>FastAPI</span><span>SQLite</span><span>Docker</span><span>自动化</span>
+            </div>
+          </div>
+          <div class="skill-group">
+            <h3>表达</h3>
+            <div class="tags tags-large">
+              <span>长文写作</span><span>报告</span><span>知识管理</span><span>数据可视化</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="contact" id="contact">
+      <div class="shell contact-inner">
+        <p class="section-index">05 / CONTACT</p>
+        <h2>有想交流的问题？</h2>
+        <p>欢迎聊聊研究、写作、数据工具，或者一个值得做的新想法。</p>
+        <a class="button button-primary button-large" href="https://github.com/ccccvince" target="_blank" rel="noreferrer">
+          在 GitHub 联系我 <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <p>© <span id="year">2026</span> phd</p>
+      <p>Built with curiosity.</p>
+      <a href="#top">回到顶部 ↑</a>
+    </div>
+  </footer>
+
+  <script src="./script.js" defer></script>
+</body>
+</html>

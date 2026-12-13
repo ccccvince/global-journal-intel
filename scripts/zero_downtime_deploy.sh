@@ -9,22 +9,6 @@ if [ -z "${GJI_LOCK_HELD:-}" ] && command -v flock >/dev/null 2>&1; then
   exec flock -w 600 /tmp/gji_deploy.lock bash "$0" "$@"
 fi
 
-echo "=== Personal site VM probe ==="
-id
-hostname
-cat /etc/os-release
-free -h
-df -h /
-sudo ss -ltnp
-if command -v docker >/dev/null 2>&1; then
-  sudo docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Status}}'
-fi
-if command -v caddy >/dev/null 2>&1; then caddy version; else echo 'caddy not installed'; fi
-if command -v nginx >/dev/null 2>&1; then nginx -v; else echo 'nginx not installed'; fi
-ls -la ~
-systemctl list-units --type=service --state=running | grep -E 'caddy|nginx|cloudflared|docker' || true
-echo "=== End personal site VM probe ==="
-
 mkdir -p data/pdfs data/router
 
 UPSTREAM_FILE="data/router/active_upstream.inc"
@@ -265,3 +249,27 @@ for ref in $(sudo docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '(
 done
 
 echo "✅ Zero-downtime cloud-image deployment complete! Active: ${NEXT} (${NEW_IMAGE}), Rollback ready: ${ACTIVE_IMAGE}"
+
+# Deploy the lightweight personal site after the main application is healthy.
+PERSONAL_SITE_SRC="${PWD}/personal-site"
+PERSONAL_SITE_DIR="${HOME}/phd-personal-site"
+if [ -d "${PERSONAL_SITE_SRC}" ]; then
+  echo "=== Deploying personal site ==="
+  mkdir -p "${PERSONAL_SITE_DIR}"
+  cp -a "${PERSONAL_SITE_SRC}/." "${PERSONAL_SITE_DIR}/"
+  (
+    cd "${PERSONAL_SITE_DIR}"
+    sudo docker compose pull web
+    sudo docker compose up -d --force-recreate web
+  )
+  for i in $(seq 1 20); do
+    if curl -fsS --max-time 5 http://127.0.0.1/healthz 2>/dev/null | grep -qx 'ok'; then
+      echo "✅ Personal site is live at http://127.0.0.1/ (container: phd_personal_site)"
+      exit 0
+    fi
+    sleep 1
+  done
+  echo "❌ Personal site health check failed"
+  sudo docker logs --tail 40 phd_personal_site || true
+  exit 1
+fi
