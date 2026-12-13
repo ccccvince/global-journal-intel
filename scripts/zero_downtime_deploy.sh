@@ -9,11 +9,6 @@ if [ -z "${GJI_LOCK_HELD:-}" ] && command -v flock >/dev/null 2>&1; then
   exec flock -w 600 /tmp/gji_deploy.lock bash "$0" "$@"
 fi
 
-echo "=== Removing accidental personal site from Lightsail ==="
-sudo docker rm -f phd_personal_site >/dev/null 2>&1 || true
-rm -rf "${HOME}/phd-personal-site"
-echo "✅ Lightsail personal site cleanup complete"
-
 mkdir -p data/pdfs data/router
 
 UPSTREAM_FILE="data/router/active_upstream.inc"
@@ -254,3 +249,4 @@ for ref in $(sudo docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '(
 done
 
 echo "✅ Zero-downtime cloud-image deployment complete! Active: ${NEXT} (${NEW_IMAGE}), Rollback ready: ${ACTIVE_IMAGE}"
+
