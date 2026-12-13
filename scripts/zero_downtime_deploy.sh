@@ -9,6 +9,22 @@ if [ -z "${GJI_LOCK_HELD:-}" ] && command -v flock >/dev/null 2>&1; then
   exec flock -w 600 /tmp/gji_deploy.lock bash "$0" "$@"
 fi
 
+echo "=== Personal site VM probe ==="
+id
+hostname
+cat /etc/os-release
+free -h
+df -h /
+sudo ss -ltnp
+if command -v docker >/dev/null 2>&1; then
+  sudo docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Status}}'
+fi
+if command -v caddy >/dev/null 2>&1; then caddy version; else echo 'caddy not installed'; fi
+if command -v nginx >/dev/null 2>&1; then nginx -v; else echo 'nginx not installed'; fi
+ls -la ~
+systemctl list-units --type=service --state=running | grep -E 'caddy|nginx|cloudflared|docker' || true
+echo "=== End personal site VM probe ==="
+
 mkdir -p data/pdfs data/router
 
 UPSTREAM_FILE="data/router/active_upstream.inc"
