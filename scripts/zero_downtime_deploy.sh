@@ -265,8 +265,8 @@ if [ -d "${PERSONAL_SITE_SRC}" ]; then
   for i in $(seq 1 20); do
     if curl -fsS --max-time 5 http://127.0.0.1/healthz 2>/dev/null | grep -qx 'ok'; then
       echo "✅ Personal site is live at http://127.0.0.1/ (container: phd_personal_site)"
-      if [ -f "${PERSONAL_SITE_DIR}/inspect-network.sh" ]; then
-        bash "${PERSONAL_SITE_DIR}/inspect-network.sh"
+      if [ -f "${PERSONAL_SITE_DIR}/open_lightsail_port.py" ]; then
+        python3 "${PERSONAL_SITE_DIR}/open_lightsail_port.py"
       fi
       exit 0
     fi
