@@ -43,7 +43,7 @@ PRIMARY_CHARTS: Dict[str, Dict[str, str]] = {
         "title": "年度发文量与全局被引演进",
         "default_question": "请解读「年度发文量与全局被引演进」这张主图呈現的阶段变化、体量与被引节奏。",
         "how_to_read": "柱状系列为各年入选核心语料的论文数（左轴），折线为对应发表年份论文截至当前的累计全局被引（右轴）。对比两条曲线时，应注意早年论文累积被引时间更长。",
-        "limitation": "最新一至两年受期刊出版排期、索引入库延迟及引文窗口偏短影响，发文量与被引均存在天然截断，不宜直接按同比骤降解读。",
+        "limitation": "最新一至两年受出版排期、索引延迟及引文窗口偏短影响存在天然截断；另据 240 篇分层双盲人工核查（双人 κ=0.842），全库规则加权精确率 79.3%、召回率 69.6%，商业订阅交叉刊因 OpenAlex 缺摘要存在一定局部低估，少数书评/通告存在错标。",
     },
     "journals_quadrant": {
         "chart_id": "journals_quadrant",
@@ -61,7 +61,7 @@ PRIMARY_CHARTS: Dict[str, Dict[str, str]] = {
         "title": "国家 × 出版议题 RCA 比较优势热力图",
         "default_question": "请解读「国家 × 出版议题 RCA 比较优势热力图」中主要国家在议题专长上的分化。",
         "how_to_read": "RCA（显性比较优势）等于某国在某议题的占比除以全球该议题占比。RCA 大于 1 说明该国在该议题上的相对投入高于全球均值，颜色越深相对专长越突出。",
-        "limitation": "RCA 属于相对比值指标，当某国总发文量或某单元格篇数较少时，单篇增减就会显著放大比值波动；分析时应结合国家篇数与当前计数口径（全计数/分数计数）一并判断。",
+        "limitation": "RCA 属于相对比值指标，单国或单格篇数偏少时波动较大；跨国影响力比较应结合同年标准化被引（MNCS）并留意单篇极端高引文（如 2019 年 SANRA 量表论文）的拉动效应。",
     },
     "authors_graph": {
         "chart_id": "authors_graph",
@@ -79,7 +79,7 @@ PRIMARY_CHARTS: Dict[str, Dict[str, str]] = {
         "title": "GCS vs LCS 定位散点图",
         "default_question": "请解读「GCS vs LCS 定位散点图」中学科内奠基文献与跨学科出圈文献的分布差异。",
         "how_to_read": "横轴为全库总被引（GCS，反映跨学科传播度），纵轴为语料内互引（LCS，反映出版学同行内部的直接引用共识）。越靠右上方越具双口径影响力，右下偏外溢，左上偏学科内核心。",
-        "limitation": "LCS 仅统计本观测库 L1–L5 入选论文内部的互相引用，受语料边界与参考文献解析完整度约束；发表越早的论文在两个轴向上通常都拥有更长的累计窗口。",
+        "limitation": "LCS 仅统计本观测库 L1+L2 入选论文内部的互相引用，受语料边界与参考文献解析完整度约束；发表越早的论文在两个轴向上通常都拥有更长的累计窗口。",
     },
     "flow_sankey": {
         "chart_id": "flow_sankey",
@@ -97,7 +97,7 @@ PRIMARY_CHARTS: Dict[str, Dict[str, str]] = {
         "title": "议题偏好镜像差（南方占比 − 北方占比）",
         "default_question": "请解读「议题偏好镜像差」中全球南方与全球北方在研究关注点上的结构性差异。",
         "how_to_read": "横轴为全球南方议题占比减去全球北方议题占比的百分点差值。条形向右延伸表示南方研究在该议题的相对比重更高，向左延伸表示北方研究相对更集中。",
-        "limitation": "结果高度依赖当前所选地理分组口径（例如中国是否单列）以及 L1–L5 语料对非英语期刊的覆盖度；占比差反映相对侧重，不直接等同于绝对发文篇数高低。",
+        "limitation": "结果高度依赖当前所选地理分组口径（例如中国是否单列）以及 L1+L2 英文主流出版期刊的覆盖范围；占比差反映相对侧重，不直接等同于绝对发文篇数高低。",
     },
     "methods_country": {
         "chart_id": "methods_country",
@@ -106,13 +106,13 @@ PRIMARY_CHARTS: Dict[str, Dict[str, str]] = {
         "title": "国家 × 研究方法分布（Top 15 发文国）",
         "default_question": "请解读「国家 × 研究方法分布」中主要发文国的研究方法偏好与结构差异。",
         "how_to_read": "热力格数值表示某国在已识别研究方法的论文中采用该类方法（M01–M08）的占比。因混合方法论文会同时计入多类方法，同一国家各列占比之和可以超过 100%。",
-        "limitation": "方法识别基于标题与摘要的规则匹配，各国摘要规范度不同导致方法识别率存在明显差异，且未写明方法的实证或综述文章未纳入分母，跨国对比需结合识别率审慎解读。",
+        "limitation": "方法识别基于标题与摘要规则匹配。240 篇双盲审计中的 110 篇人工共识核心论文同步核查显示，自动方法标签仅覆盖 40.9%（45/110），且与单人人工编码重合率仅 57.8%–62.2%，因此当前图表仅作探索性分布参考，不宜直接支撑细粒度研究方法演变推断。",
     },
 }
 
 VIEW_DEFAULT_CHART: Dict[str, str] = {spec["view"]: cid for cid, spec in PRIMARY_CHARTS.items()}
 
-_AI_CACHE_NAMESPACE = "ai_chart_v3:"
+_AI_CACHE_NAMESPACE = "ai_chart_v4:"
 _PCT = lambda v: f"{float(v or 0) * 100:.1f}%"
 _SPCT = lambda v: f"{float(v or 0) * 100:+.1f}%"
 
@@ -151,7 +151,7 @@ def _build_slice_summary(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
 ) -> str:
-    scope_zh = {"filtered": "L1–L5 过滤核心口径", "strict": "严格 L1 核心刊", "reference": "全量 L1–L5 参照"}.get(scope_mode, scope_mode)
+    scope_zh = {"filtered": "L1+L2 过滤核心口径", "strict": "严格 L1 核心刊", "reference": "全量 L1+L2 参照"}.get(scope_mode, scope_mode)
     parts = [f"{from_year}–{to_year}", scope_zh]
     if domain_code:
         parts.append(f"领域={domain_code}")
@@ -321,6 +321,9 @@ def _extract_chart_series_and_card(
         series_lines.append(
             f"窗口合计：发文 {totals.get('works', 0)} 篇，总被引 {totals.get('citations', 0)} 次，篇均被引 {totals.get('mean_citations', 0)}。"
         )
+        series_lines.append(
+            "【L1+L2 主体样本双盲人工效度基准】在 240 篇分层双盲审计（双人一致率 92.1%，Cohen's κ=0.842）中，L1+L2 主体 16 刊（N=150）抽样精确率 78.8%、召回率 85.9%、F1=82.2%、准确率 80.7%；四条负向学科边界门漏检率 0.0%。"
+        )
         if annual:
             peak_w = max(annual, key=lambda x: x["works"])
             peak_c = max(annual, key=lambda x: x["citations"])
@@ -380,23 +383,41 @@ def _extract_chart_series_and_card(
         )
         qualified = sorted([x for x in cells if x.get("works", 0) >= 3], key=lambda x: x.get("rca", 0), reverse=True)
         for x in qualified[:24]:
+            cname = x.get("country_zh") or x.get("country_name_zh") or x.get("country")
             series_lines.append(
-                f"- {x.get('country_name_zh') or x.get('country')} × {x.get('topic_name')}：RCA={x.get('rca')}，文献 {x.get('works')} 篇"
+                f"- {cname} × {x.get('topic_name')}：RCA={x.get('rca')}，文献 {x.get('works')} 篇"
             )
-        top_c = (c.get("top_countries") or [])[:5]
+        top_c = (c.get("top_countries") or [])[:8]
         if top_c:
-            series_lines.append("发文规模前5国：" + "；".join(f"{r['name_zh']} {r['works']} 篇" for r in top_c))
+            series_lines.append(
+                "发文规模前8国（含同年标准化被引 MNCS）："
+                + "；".join(
+                    f"{r['name_zh']} {r['works']} 篇（篇均被引 {r.get('mean_citations', 0)}，MNCS {r.get('mncs', 0)}）"
+                    for r in top_c
+                )
+            )
+        outlier = c.get("mncs_outlier")
+        if outlier:
+            shifts = "；".join(
+                f"{s['name_zh']} MNCS {s['mncs']}→{s['mncs_ex_outlier']}"
+                for s in (outlier.get("country_shifts") or [])
+            )
+            series_lines.append(
+                f"【极端值稳健性提示】当前切片包含高被引极端论文《{outlier.get('title', '')[:70]}》（{outlier.get('year')}，{outlier.get('journal_name')}，被引 {outlier.get('cited_by_count')} 次）；剔除该单篇后：{shifts or '高被引国均值显著回落'}。"
+            )
         if qualified:
             first_q = qualified[0]
             second_q = qualified[1] if len(qualified) > 1 else qualified[0]
+            first_name = first_q.get("country_zh") or first_q.get("country_name_zh") or first_q.get("country")
+            second_name = second_q.get("country_zh") or second_q.get("country_name_zh") or second_q.get("country")
             above_one = sum(1 for x in qualified if (x.get("rca") or 0) > 1.0)
             conclusion = (
-                f"在「{p_lbl}」口径下，不同国家在议题投入上呈现明显专业化分工，其中{first_q.get('country_name_zh') or first_q.get('country')}"
+                f"在「{p_lbl}」口径下，不同国家在议题投入上呈现明显专业化分工，其中{first_name}"
                 f"在「{first_q.get('topic_name')}」的相对专长最为突出（RCA={first_q.get('rca')}）。"
             )
             key_numbers = [
-                f"最高相对专长（≥3篇）：{first_q.get('country_name_zh') or first_q.get('country')} × {first_q.get('topic_name')}，RCA={first_q.get('rca')}（{first_q.get('works')} 篇）",
-                f"次高相对专长：{second_q.get('country_name_zh') or second_q.get('country')} × {second_q.get('topic_name')}，RCA={second_q.get('rca')}（{second_q.get('works')} 篇）",
+                f"最高相对专长（≥3篇）：{first_name} × {first_q.get('topic_name')}，RCA={first_q.get('rca')}（{first_q.get('works')} 篇）",
+                f"次高相对专长：{second_name} × {second_q.get('topic_name')}，RCA={second_q.get('rca')}（{second_q.get('works')} 篇）",
                 f"当前切片国家标注覆盖率 {_PCT(c.get('coverage_rate'))}，共 {above_one} 个国家×议题格点高于全球均值（RCA > 1）",
             ]
 
@@ -587,6 +608,9 @@ def _extract_chart_series_and_card(
         meta_stats = {"countries": len(cm), "works": t.get("works", 0), "tagged_works": t.get("tagged_works", 0)}
         series_lines.append(
             f"【主图序列：国家 × 研究方法分布（Top 15 发文国；总论文 {t.get('works', 0)} 篇，方法识别 {t.get('tagged_works', 0)} 篇，覆盖率 {_PCT(t.get('coverage_rate'))}，混合方法占比 {_PCT(t.get('mixed_rate'))}）】"
+        )
+        series_lines.append(
+            "【人工效度核查约束】240 篇双盲审计中的 110 篇人工共识核心论文同步检验显示，自动方法标签覆盖率仅 40.9%（45/110），与单人人工编码重合率 57.8%–62.2%；解读时必须强调当前结果仅作探索性分布参考，不得用于细粒度方法演变推断。"
         )
         series_lines.append("方法代码对照：" + "；".join(f"{k}={v}" for k, v in _METHOD_NAMES.items()))
         for c in cm:

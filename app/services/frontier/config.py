@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Tuple
 WORKSPACE_VERSION = "0.6.0"
 BOUNDARY_RULES_VERSION = "0.6.0"
 QUERY_PACK_VERSION = "0.6.0"
+ACTIVE_LAYERS: Tuple[str, ...] = ("core_seed", "adjacent_filtered")
 
 # Targeted OpenAlex title_and_abstract queries for L3 Communication & Cultural Sociology SSCI journals.
 # Split into 2 clean batches so OpenAlex never truncates long OR queries.
@@ -181,7 +182,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "New Media & Society",
         "name_zh": "新媒体与社会",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "SAGE，定向检索电子书、有声书订阅、数字阅读与平台出版",
     },
     {
@@ -190,7 +191,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Media, Culture & Society",
         "name_zh": "媒介、文化与社会",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "SAGE，定向检索出版政治经济、网络文学与出版集团",
     },
     {
@@ -199,7 +200,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Convergence",
         "name_zh": "媒介融合",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "SAGE，定向检索社交作者、跨媒介出版与数字阅读平台",
     },
     {
@@ -208,7 +209,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Information, Communication & Society",
         "name_zh": "信息、传播与社会",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "Routledge，定向检索数字阅读平台、开放知识与出版治理",
     },
     {
@@ -217,7 +218,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Social Media + Society",
         "name_zh": "社交媒体与社会",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "SAGE，定向检索 BookTok、BookTube 图书营销与读者社群",
     },
     {
@@ -226,7 +227,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "International Journal of Communication",
         "name_zh": "国际传播杂志",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "南加州大学安嫩伯格学院主办，定向检索学术出版与跨国图书市场",
     },
     {
@@ -235,7 +236,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Poetics",
         "name_zh": "诗学",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "Elsevier，定向检索出版场域、图书市场与文学奖项",
     },
     {
@@ -244,7 +245,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Cultural Sociology",
         "name_zh": "文化社会学",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "SAGE，定向检索自助出版、翻译流通与独立出版社",
     },
     {
@@ -253,7 +254,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "European Journal of Cultural Studies",
         "name_zh": "欧洲文化研究杂志",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "SAGE，定向检索 BookTok、电子书消费与阅读文化",
     },
     {
@@ -262,7 +263,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Chinese Journal of Communication",
         "name_zh": "中国传播学刊",
         "layer": "comm_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "Taylor & Francis，定向检索中国数字出版、网络文学与版权史",
     },
     # ---- L4: Latin American Diamond-OA Publishing & Scholarly Communication (ES/PT Targeted + Audited) ----
@@ -272,7 +273,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Transinformação",
         "name_zh": "信息转化（巴西）",
         "layer": "latam_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "巴西坎皮纳斯天主教大学主办，SciELO 收录，关注开放科学与葡语学术传播",
     },
     {
@@ -281,7 +282,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Em Questão",
         "name_zh": "问题研究（巴西）",
         "layer": "latam_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "巴西南里奥格兰德联邦大学主办，涉及公共资助出版、APC 与期刊管理",
     },
     {
@@ -290,7 +291,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Encontros Bibli",
         "name_zh": "文献会刊（巴西）",
         "layer": "latam_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "巴西圣卡塔琳娜联邦大学主办，关注开放获取平台、同行评审与科学出版",
     },
     {
@@ -299,7 +300,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Ciência da Informação",
         "name_zh": "信息科学（巴西）",
         "layer": "latam_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "巴西 IBICT 主办，SciELO 收录，侧重拉美开放获取与学术期刊政策",
     },
     {
@@ -308,7 +309,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Información, cultura y sociedad",
         "name_zh": "信息、文化与社会（阿根廷）",
         "layer": "latam_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "布宜诺斯艾利斯大学主办，涵盖拉美书籍史、出版研究与开放仓储",
     },
     {
@@ -317,7 +318,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Revista Interamericana de Bibliotecología",
         "name_zh": "泛美图书情报评论（哥伦比亚）",
         "layer": "latam_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "哥伦比亚安蒂奥基亚大学主办，讨论拉美与加勒比学术期刊质量与可见度",
     },
     {
@@ -326,7 +327,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Investigación Bibliotecológica",
         "name_zh": "图书情报研究（墨西哥）",
         "layer": "latam_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "墨西哥国立自治大学主办，涉及西语学术出版、编辑透明度与开放获取",
     },
     {
@@ -335,7 +336,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "e-Ciencias de la Información",
         "name_zh": "信息科学电子刊（哥斯达黎加）",
         "layer": "latam_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "哥斯达黎加大学主办，刊载中美洲学术期刊编辑管理与开放科学研究",
     },
     # ---- L5: African Publishing & Scholarly Communication Journals (AJOL / SciELO SA / Targeted + Audited) ----
@@ -345,7 +346,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "South African Journal of Libraries and Information Science",
         "name_zh": "南非图书馆与信息科学杂志（SAJLIS）",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "南非图书馆与信息协会主办，SciELO SA 收录，关注开放获取与电子书",
     },
     {
@@ -354,7 +355,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "African Journal of Library, Archives and Information Science",
         "name_zh": "非洲图书馆、档案与信息科学杂志（AJLAIS）",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "尼日利亚伊巴丹大学主办，AJOL 收录，关注非洲学术出版与知识可见度",
     },
     {
@@ -363,7 +364,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Mousaion: South African Journal of Information Studies",
         "name_zh": "南非信息研究（Mousaion）",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "南非大学出版社（Unisa Press）出版，涉及非洲图书出版与机构知识库",
     },
     {
@@ -372,7 +373,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "South African Journal of Information Management",
         "name_zh": "南非信息管理杂志（SAJIM）",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "南非 AOSIS 出版，SciELO SA 收录，定向提取开放获取与书业相关研究",
     },
     {
@@ -381,7 +382,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "The African Journal of Information and Communication (AJIC)",
         "name_zh": "非洲信息与传播杂志（AJIC）",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "南非金山大学主办的钻石 OA 刊，涉及版权法、学术出版与开放知识",
     },
     {
@@ -390,7 +391,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "University of Dar es Salaam Library Journal",
         "name_zh": "达累斯萨拉姆大学图书馆学刊（坦桑尼亚）",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "坦桑尼亚达累斯萨拉姆大学主办，AJOL 收录，侧重东非机构库与期刊出版",
     },
     {
@@ -399,7 +400,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Information Impact: Journal of Information and Knowledge Management",
         "name_zh": "信息影响学刊（尼日利亚）",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "AJOL 收录，提取尼日利亚机构库建设与图书生产相关文章",
     },
     {
@@ -408,7 +409,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "Ghana Library Journal",
         "name_zh": "加纳图书馆杂志",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "加纳图书馆协会主办，AJOL 收录，涉及西非开放获取与反盗版立法",
     },
     {
@@ -417,7 +418,7 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "South African Journal of Science",
         "name_zh": "南非科学杂志",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "南非科学院（ASSAf）主办，定向提取掠夺性期刊、期刊经费与 OA 专题",
     },
     {
@@ -426,15 +427,15 @@ JOURNALS: List[Dict[str, Any]] = [
         "name": "African Research & Documentation",
         "name_zh": "非洲研究与文献",
         "layer": "africa_ssci_targeted",
-        "enabled": 1,
+        "enabled": 0,
         "note": "剑桥大学出版社代发、SCOLMA 主办，关注非洲本土语言与图书发行",
     },
 ]
 
 SCOPE_MODES = {
-    "filtered": "L1–L5 过滤（含新传/拉美/非洲）",
+    "filtered": "L1+L2 过滤（推荐）",
     "strict": "严格 L1 核心刊",
-    "reference": "全量 L1–L5 参照",
+    "reference": "全量 L1+L2 参照",
 }
 
 DOCUMENT_TYPES = {
@@ -1047,4 +1048,54 @@ PUBLISHER_GROUP_LABELS = {
     "society_nonprofit": "学会/非营利平台",
     "other_commercial": "其他商业/OA 出版商",
     "other": "其他/未标注",
+}
+
+# Independent double-blind manual validity audit — L1+L2 main corpus (16 journals, N=150 stratified sample within 240-paper audit)
+VALIDITY_AUDIT_SUMMARY = {
+    "audit_date": "2026-12-13",
+    "random_seed": 20261212,
+    "population_eligible": 15859,
+    "sample_size": 150,
+    "full_audit_sample_size": 240,
+    "coder_agreement_rate": 0.921,
+    "coder_agreed_count": 221,
+    "coder_kappa": 0.842,
+    "coder_kappa_ci95": [0.773, 0.910],
+    "adjudicated_disagreements": 19,
+    "sample_metrics": {
+        "precision": 0.788,
+        "recall": 0.859,
+        "f1": 0.822,
+        "npv": 0.831,
+        "accuracy": 0.807,
+        "system_human_kappa": 0.611,
+    },
+    "population_weighted_metrics": {
+        "method": "Horvitz–Thompson 逆概率子层加权（全库参照）",
+        "precision": 0.793,
+        "recall": 0.696,
+        "f1": 0.741,
+        "npv": 0.846,
+        "accuracy": 0.830,
+    },
+    "negative_gate_fn_rate": 0.0,
+    "negative_gate_pool": 1426,
+    "strata": [
+        {"code": "L1", "label": "L1 出版学专业刊（6 刊）", "n": 30, "precision": 0.800, "recall": 0.952, "f1": 0.870, "accuracy": 0.800},
+        {"code": "L2", "label": "L2 信息计量与编辑治理交叉刊（10 刊）", "n": 120, "precision": 0.783, "recall": 0.825, "f1": 0.803, "accuracy": 0.808},
+        {"code": "L1+L2", "label": "主体样本合计（L1+L2，16 刊）", "n": 150, "precision": 0.788, "recall": 0.859, "f1": 0.822, "accuracy": 0.807},
+    ],
+    "methods_audit": {
+        "consensus_core_n": 110,
+        "auto_tagged_n": 45,
+        "coverage_rate": 0.409,
+        "single_coder_match_min": 0.578,
+        "single_coder_match_max": 0.622,
+        "either_coder_match": 0.711,
+        "guidance": "自动规则方法标签仅覆盖 40.9%（45/110）的人工共识核心论文，与单人人工方法编码重合率为 57.8%–62.2%；当前结果适合作为探索性分布参考，不宜直接支撑细粒度研究方法演变的因果推断。",
+    },
+    "error_notes": [
+        "误收（FP）主要源于 OpenAlex 将部分书评、获奖通告与会议纪要错标为 article，以及少数图情馆藏/科研评价词表重叠。",
+        "漏检（FN）主要集中在 OpenAlex 缺失摘要的商业订阅交叉刊论文（L2 排除池漏检中 71.4% 缺摘要）；四条负向学科边界门（1,426 篇排除池）抽检漏检率为 0.0%。",
+    ],
 }

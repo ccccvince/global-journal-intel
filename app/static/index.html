@@ -7,11 +7,22 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="全球期刊情报库" />
-  <title>全球期刊情报库</title>
+  <meta name="description" content="全球期刊情报库（Global Journal Intelligence Hub）：面向出版学、新闻传播学、图书情报与科研评价治理的全球学术期刊检索、文献结构拆解、国际出版商与短剧/网文/游戏跨媒介情报监测，以及 L1+L2（16 刊）国际出版学研究前沿可视化工作区。" />
+  <link rel="canonical" href="https://qikanpublishing.bond/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="全球期刊情报库" />
+  <meta property="og:title" content="全球期刊情报库 · 学术出版与科研评价研究数据库" />
+  <meta property="og:description" content="全球学术期刊目录与 OpenAlex 检索、前沿论文拆解、国际出版商情报监测与 L1+L2（16 刊）国际出版学研究前沿计量可视化平台。" />
+  <meta property="og:url" content="https://qikanpublishing.bond/" />
+  <meta property="og:image" content="https://qikanpublishing.bond/apple-touch-icon.png" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="全球期刊情报库 · 学术出版与科研评价研究数据库" />
+  <meta name="twitter:description" content="全球学术期刊检索、国际出版商情报监测与 L1+L2（16 刊）国际出版学研究前沿计量工作区。" />
+  <title>全球期刊情报库 · 学术出版与科研评价研究数据库</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=3" />
   <link rel="icon" type="image/png" sizes="96x96" href="/static/favicon.png?v=3" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3" />
-  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261212_02" />
+  <link rel="stylesheet" href="/static/tailwind.min.css?v=20261216_02" />
   <style>
     :root {
       --oxford: #002147;
@@ -299,6 +310,16 @@
     .nav-badge-bump {
       display: inline-block;
       animation: badgeBump 460ms cubic-bezier(0.22, 1.35, 0.36, 1);
+    }
+    .frontier-view {
+      transition: opacity 160ms ease;
+    }
+    .frontier-view.frontier-view-loading {
+      opacity: 0.58;
+      pointer-events: none;
+    }
+    .frontier-caveat-banner {
+      border-left: 3px solid #b45309;
     }
     @keyframes starPop {
       0% { transform: scale(1) rotate(0deg); }
@@ -913,9 +934,12 @@
           <div class="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
             <div class="min-w-0">
               <h2 class="inst-heading text-2xl sm:text-3xl">全球出版学研究前沿工作区</h2>
-              <p class="hidden sm:block text-sm text-[#4b5563] mt-3 max-w-3xl leading-relaxed">收录 44 种期刊、五层结构的出版学文献，涵盖期刊前沿、国家分布、作者合作、高被引论文、知识流动、南北对比与研究方法。点击图表或列表条目可查看对应论文。</p>
+              <p class="hidden sm:block text-sm text-[#4b5563] mt-3 max-w-3xl leading-relaxed">收录 16 种核心与交叉期刊（L1 出版学专业刊 6 种 + L2 邻近交叉刊 10 种），全面开放期刊前沿、国家分布、作者合作、高被引论文、知识流动、南北对比与研究方法分析。点击图表或列表条目可直接下钻论文与导出数据。</p>
             </div>
-            <div class="text-[11px] sm:text-xs text-[#4b5563] font-mono truncate max-w-full" id="frontier-snapshot-label">尚未同步文献</div>
+            <div class="flex items-center gap-2 max-w-full">
+              <span id="frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">数据加载中…</span>
+              <div class="text-[11px] sm:text-xs text-[#4b5563] font-mono truncate max-w-full" id="frontier-snapshot-label">尚未同步文献</div>
+            </div>
           </div>
         </div>
       </div>
@@ -940,9 +964,9 @@
             <div class="mt-3 sm:mt-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 items-end" id="frontier-filters">
               <label class="text-[11px] font-medium text-[#374151]">语料口径
                 <select id="frontier-scope" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="filtered">L1–L5 过滤（含新传/拉美/非洲，推荐）</option>
+                  <option value="filtered">L1+L2 过滤（推荐）</option>
                   <option value="strict">严格 L1 核心刊</option>
-                  <option value="reference">全量 L1–L5 参照</option>
+                  <option value="reference">全量 L1+L2 参照</option>
                 </select>
               </label>
               <label class="text-[11px] font-medium text-[#374151]">起始年
@@ -986,18 +1010,6 @@
                 <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
                   <input id="frontier-exclude-bh" type="checkbox" class="accent-[#002147]" />
                   <span>排除书籍史（仅看当代）</span>
-                </label>
-                <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
-                  <input id="frontier-exclude-l3" type="checkbox" class="accent-[#002147]" />
-                  <span>排除 L3 新传 SSCI</span>
-                </label>
-                <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
-                  <input id="frontier-exclude-l4" type="checkbox" class="accent-[#002147]" />
-                  <span>排除 L4 拉美刊</span>
-                </label>
-                <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
-                  <input id="frontier-exclude-l5" type="checkbox" class="accent-[#002147]" />
-                  <span>排除 L5 非洲刊</span>
                 </label>
               </div>
               <div class="pt-2.5 border-t border-[#d1d5db]/80 flex flex-wrap items-center justify-between gap-2">
@@ -1054,15 +1066,6 @@
       </div>
 
       <div class="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 space-y-5">
-        <!-- Non-Plus Preview Status Banner (IET Mist-Blue Callout Style) -->
-        <div id="frontier-vip-banner" class="hidden inst-callout px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div class="flex items-start sm:items-center gap-2.5 min-w-0">
-            <span class="px-2 py-0.5 bg-[#002147] text-white font-semibold tracking-wide shrink-0">Plus 试看</span>
-            <span id="frontier-vip-banner-text" class="text-[#111827] leading-relaxed">当前为访客试看模式：图表已打码保护，榜单开放前 3 项试看；完整图表、全量榜单、论文下钻与数据导出仅限管理员授予的 Plus 账号。</span>
-          </div>
-          <button type="button" id="frontier-vip-login-btn" onclick="openAuthModal()" class="hidden px-4 py-1.5 bg-[#111827] hover:bg-[#002147] text-white font-semibold whitespace-nowrap shrink-0 self-start sm:self-center transition">登录 Plus 账号</button>
-        </div>
-
         <!-- View 1: Overview & PRISMA -->
         <div id="frontier-view-overview" class="frontier-view space-y-4 sm:space-y-5">
           <div id="frontier-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3"></div>
@@ -1070,23 +1073,23 @@
             <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">可审计 PRISMA 筛库漏斗</h3>
-                <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1–L5 期刊与标准 ↓</a>
+                <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1+L2 期刊与标准 ↓</a>
               </div>
               <div id="frontier-prisma" class="mt-3 sm:mt-4 space-y-3"></div>
-              <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs"></div>
+              <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
             </div>
             <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5" data-chart-id="overview_annual">
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">年度发文量与全局被引演进</h3>
               <div id="frontier-annual-chart" class="h-64 sm:h-72 mt-3 w-full"></div>
             </div>
           </div>
-          <!-- Methodological Transparency: L1–L5 Journal Catalog, Selection Criteria & Concept Boundary -->
+          <!-- Methodological Transparency: L1+L2 Journal Catalog, Selection Criteria & Concept Boundary -->
           <div id="frontier-l1-l2-standards" class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 space-y-4">
             <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#e5e2dc] pb-3">
               <div>
                 <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CORPUS METHODOLOGY</div>
-                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">期刊范围与筛选标准（L1–L5）</h3>
-                <p class="text-xs text-stone-500 mt-1">统计前先划定学科范围。本库共收 44 种期刊，按相关性与地区分为五层：L1 是 6 种出版学专业刊，L2 是 10 种经筛选的邻近交叉刊，L3 是 10 种新传与文化社会学 SSCI 刊，L4 是 8 种拉美西葡语期刊，L5 是 10 种非洲期刊。</p>
+                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">期刊范围与筛选标准（L1 + L2）</h3>
+                <p class="text-xs text-stone-500 mt-1">统计前先划定学科范围。本工作区聚焦全量采集主体集共 16 种国际期刊：L1 为 6 种出版学专业期刊，L2 为 10 种经 A×B−C 边界规则筛选的信息计量与编辑治理邻近交叉刊。</p>
               </div>
               <span id="frontier-rules-badge" class="px-2 py-0.5 rounded bg-stone-100 text-stone-600 text-[11px] font-mono shrink-0">规则 v0.6.0</span>
             </div>
@@ -1162,64 +1165,21 @@
               </div>
             </div>
 
-            <!-- L3 Communication & Cultural Sociology SSCI Targeted Layer -->
-            <div class="rounded border border-teal-200 bg-[#f4f9f8] p-3.5 sm:p-4">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span class="px-1.5 py-0.5 rounded bg-[#2d6a6a] text-white text-[10px] font-semibold tracking-wide">L3 新传/文化 SSCI</span>
-                  <h4 class="font-editorial text-sm font-bold text-[#1c1917] inline ml-1.5">新闻传播与文化社会学 SSCI 期刊（定向检索与逐篇核查）</h4>
-                </div>
-                <span id="frontier-l3-count" class="text-[11px] font-mono text-[#2d6a6a] font-semibold">10 种</span>
-              </div>
-              <p class="text-[11px] text-stone-600 mt-2 leading-relaxed">
-                这些期刊总量大，出版学论文占比不到 1%，但电子书与有声书订阅、BookTok 图书营销、网络文学平台、自助出版、文学场域与翻译流通等题目多发表在这里，刚好补足 L1、L2 偏重学术出版的局限。抓取时只按标题和摘要中的出版词定向检索，入库后再人工剔除影视推荐、政治传播、社媒舆情和一般新闻采写文章。上方可勾选「排除 L3 新传 SSCI」作对照。
-              </p>
-              <div id="frontier-l3-journal-list" class="mt-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs"></div>
-            </div>
-
-            <!-- L4 Latin America & L5 Africa Global South Targeted Layers -->
-            <div class="grid lg:grid-cols-2 gap-4">
-              <div class="rounded border border-amber-200 bg-[#fdfaf3] p-3.5 sm:p-4 flex flex-col">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span class="px-1.5 py-0.5 rounded bg-[#b87a24] text-white text-[10px] font-semibold tracking-wide">L4 拉美西葡语刊</span>
-                    <h4 class="font-editorial text-sm font-bold text-[#1c1917] inline ml-1.5">拉美 SciELO 钻石 OA 期刊</h4>
-                  </div>
-                  <span id="frontier-l4-count" class="text-[11px] font-mono text-[#b87a24] font-semibold">8 种</span>
-                </div>
-                <p class="text-[11px] text-stone-600 mt-2 leading-relaxed">
-                  来自巴西、阿根廷、哥伦比亚、墨西哥和哥斯达黎加的 8 种 SciELO 钻石 OA 刊，用西语和葡语检索学术期刊、钻石 OA、公共资助出版、SciELO/Redalyc/AmeliCA 与书籍史论文。入库后已人工剔除 OpenAlex 双语重复条目、公开审稿意见（Parecer）及纯馆藏、他学科计量文。上方可勾选「排除 L4 拉美刊」对照。
-                </p>
-                <div id="frontier-l4-journal-list" class="mt-3 space-y-2 text-xs flex-1"></div>
-              </div>
-
-              <div class="rounded border border-purple-200 bg-[#faf7fc] p-3.5 sm:p-4 flex flex-col">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span class="px-1.5 py-0.5 rounded bg-[#5b3e7a] text-white text-[10px] font-semibold tracking-wide">L5 非洲出版刊</span>
-                    <h4 class="font-editorial text-sm font-bold text-[#1c1917] inline ml-1.5">非洲 AJOL / SciELO SA 期刊</h4>
-                  </div>
-                  <span id="frontier-l5-count" class="text-[11px] font-mono text-[#5b3e7a] font-semibold">10 种</span>
-                </div>
-                <p class="text-[11px] text-stone-600 mt-2 leading-relaxed">
-                  覆盖南非、尼日利亚、坦桑尼亚、加纳及泛非书业刊（收录于 AJOL、SciELO SA、Unisa Press 或 SCOLMA），定向检索非洲开放获取、掠夺性期刊、机构知识库、期刊经费与本土语言图书出版文献，并逐篇核查排除了纯馆员服务、电子政务、生物/地质数据库等无关记录。上方可勾选「排除 L5 非洲刊」对照。
-                </p>
-                <div id="frontier-l5-journal-list" class="mt-3 space-y-2 text-xs flex-1"></div>
-              </div>
-            </div>
-
             <!-- Publisher Grouping Note (Big Five definition & standard) -->
             <div id="frontier-publisher-group-note" class="rounded bg-[#faf9f6] border border-[#e5e2dc] px-3.5 py-3 text-[11px] text-stone-600 leading-relaxed space-y-1">
               <div class="font-semibold text-[#1c1917]">注：出版商阵营与「五大商业出版集团」归类口径</div>
               <p>五大商业出版集团沿用 Larivière、Haustein 与 Mongeon（2015，<i>PLOS ONE</i>）的常用口径，指 <strong>Elsevier（RELX 集团）</strong>、<strong>Springer Nature（含 BioMed Central）</strong>、<strong>Wiley</strong>、<strong>Taylor &amp; Francis（Informa 集团，含 Routledge）</strong> 和 <strong>SAGE Publishing</strong>。程序按 OpenAlex 登记的出版/发行机构字段（<code class="px-1 bg-white rounded border border-stone-200">host_organization_name</code>）做整词匹配，不匹配期刊名。</p>
-              <p>其余三类分别为：大学出版社/高校出版（牛津、剑桥、MIT、多伦多、约翰斯·霍普金斯、密歇根、Unisa 及拉美/非洲/美国高校自办刊）、学会/非营利平台（UKSG、EASE、KCSE、ASSAf、LIASA 及 SciELO、AJOL 托管期刊）、其他商业/OA 出版商（Brill、MDPI、AOSIS 等）。说明：归类看的是出版发行平台，不等于版权归属，例如 <i>Learned Publishing</i> 由学会 ALPSP 主办、委托 Wiley 出版发行，OpenAlex 登记为 Wiley，因此统计归入五大商业集团。</p>
+              <p>其余三类分别为：大学出版社/高校出版（牛津、剑桥、MIT、多伦多、约翰斯·霍普金斯、密歇根、爱荷华州立等高校自办刊）、学会/非营利平台（UKSG、EASE、KCSE 等学会主办刊）、其他商业/OA 出版商（Brill、MDPI 等）。说明：归类看的是出版发行平台，不等于版权归属，例如 <i>Learned Publishing</i> 由学会 ALPSP 主办、委托 Wiley 出版发行，OpenAlex 登记为 Wiley，因此统计归入五大商业集团。</p>
             </div>
+
+            <!-- Double-Blind Validity Audit Card -->
+            <div id="frontier-validity-audit" class="border border-[#cbd5e1] border-l-[3px] border-l-[#002147] bg-[#f8fafc] p-3.5 sm:p-4"></div>
 
             <!-- 3 Scope Modes Comparison -->
             <div class="grid sm:grid-cols-3 gap-2 pt-1 text-[11px] text-stone-600">
-              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><span class="font-semibold text-[#bf462b]">L1–L5 过滤（默认）：</span>6 种 L1 专业刊，加上 L2、L3、L4、L5 中通过筛选和核查的论文。</div>
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><span class="font-semibold text-[#bf462b]">L1+L2 过滤（默认）：</span>6 种 L1 专业刊，加上 10 种 L2 交叉刊中通过 A×B−C 边界规则与复核的论文。</div>
               <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><span class="font-semibold text-[#1c1917]">严格 L1 核心刊：</span>只统计 6 种国际出版学专业期刊，用来检验结论是否稳健。</div>
-              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><span class="font-semibold text-[#1b2a4a]">全量 L1–L5 参照：</span>包含 44 种期刊入库的全部文献，便于对比筛选前后的数量变化。</div>
+              <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><span class="font-semibold text-[#1b2a4a]">全量 L1+L2 参照：</span>包含 16 种期刊入库的全部文献，便于对比筛选前后的数量变化。</div>
             </div>
           </div>
 
@@ -1381,7 +1341,8 @@
                 <h4 class="font-editorial text-sm font-bold text-[#1c1917]">国家 / 区域排行 Top 25</h4>
                 <span class="sm:hidden text-[10px] text-stone-400">左右滑动 →</span>
               </div>
-              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[520px] text-xs" id="frontier-countries-table"></table></div>
+              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[580px] text-xs" id="frontier-countries-table"></table></div>
+              <div id="frontier-mncs-note" class="mt-2.5 px-3 py-2 bg-[#f8fafc] border border-[#cbd5e1] text-[11px] text-[#4b5563] leading-relaxed"></div>
             </div>
             <div class="lg:col-span-5 space-y-4">
               <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
@@ -1585,7 +1546,7 @@
               <h4 class="font-editorial text-sm font-bold text-[#1c1917] mt-5 mb-2">出版商阵营分布</h4>
               <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[420px] text-xs" id="frontier-ns-pub-table"></table></div>
               <p class="text-[11px] text-stone-500 mt-2 leading-relaxed">
-                注：五大商业出版集团沿用 Larivière 等（2015，<i>PLOS ONE</i>）口径，指 Elsevier（RELX）、Springer Nature（含 BMC）、Wiley、Taylor &amp; Francis（Informa，含 Routledge）和 SAGE。系统按 OpenAlex 的发行机构字段（<code class="px-1 bg-stone-100 rounded">host_organization_name</code>）整词匹配：例如 <i>Learned Publishing</i> 由学会 ALPSP 主办、Wiley 出版发行，归入五大集团；MDPI 与 Brill、AOSIS 归入「其他商业/OA」；拉美、非洲及欧美高校自办刊归入「大学社/高校」；SciELO、AJOL、UKSG 等归入「学会/非营利」。
+                注：五大商业出版集团沿用 Larivière 等（2015，<i>PLOS ONE</i>）口径，指 Elsevier（RELX）、Springer Nature（含 BMC）、Wiley、Taylor &amp; Francis（Informa，含 Routledge）和 SAGE。系统按 OpenAlex 的发行机构字段（<code class="px-1 bg-stone-100 rounded">host_organization_name</code>）整词匹配：例如 <i>Learned Publishing</i> 由学会 ALPSP 主办、Wiley 出版发行，归入五大集团；MDPI 与 Brill 归入「其他商业/OA」；MIT、多伦多、约翰斯·霍普金斯、密歇根、爱荷华州立等高校出版归入「大学社/高校」；UKSG、EASE、KCSE 等归入「学会/非营利」。
               </p>
             </div>
           </div>
@@ -1615,6 +1576,12 @@
 
         <!-- View 8: Research Methods (M01-M08, Country Preference, Domain Matrix, Camp/Layer Comparison) -->
         <div id="frontier-view-methods" class="frontier-view hidden space-y-4 sm:space-y-5">
+          <!-- Methods Auto-Classification Validity Caveat -->
+          <div class="frontier-caveat-banner bg-[#fffbeb] border border-amber-200 px-3.5 py-3 text-xs text-stone-800 leading-relaxed">
+            <span class="font-bold text-[#92400e]">方法效度提示（240 篇双盲人工核查结果）：</span>
+            在 110 篇双人共识核心论文的同步人工检验中，基于标题与摘要规则的自动方法标签仅覆盖 <strong>40.9%</strong>（45/110），且与单人人工编码重合率为 <strong>57.8%–62.2%</strong>（与任一编码员重合 71.1%）。因此本页各图表适合作为<strong>探索性分布与粗粒度结构参考</strong>，不宜直接据此作细粒度研究方法演变的因果推断；严谨的方法论专题研究建议结合全文人工编码。
+          </div>
+
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4">
               <div class="text-[11px] text-stone-500">当前切片论文</div>
@@ -1688,7 +1655,7 @@
                 </div>
                 <div class="inline-flex rounded border border-stone-300 overflow-hidden bg-white text-[11px] shrink-0">
                   <button type="button" data-m-compare="group" class="frontier-m-compare-btn px-2.5 py-1 bg-[#1c1917] text-white">南北阵营</button>
-                  <button type="button" data-m-compare="layer" class="frontier-m-compare-btn px-2.5 py-1 text-stone-600">L1–L5 层级</button>
+                  <button type="button" data-m-compare="layer" class="frontier-m-compare-btn px-2.5 py-1 text-stone-600">L1 / L2 层级</button>
                 </div>
               </div>
               <div id="frontier-m-compare-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
@@ -1994,6 +1961,15 @@
     </div>
   </footer>
 
+  <!-- Mobile Compact Footer (Visible on < lg, sits above mobile bottom bar) -->
+  <div class="lg:hidden bg-[#f8fafc] border-t border-[#d1d5db] px-4 py-4 pb-24 text-[11px] text-[#4b5563] space-y-1">
+    <div class="font-semibold text-[#002147]">全球期刊情报库 · 学术出版与科研评价研究数据库</div>
+    <div>数据来源：OpenAlex / 国际出版商公开信息 · 规则效度经 240 篇双盲人工抽检</div>
+  </div>
+
+  <!-- Floating Back-to-Top Button -->
+  <button type="button" id="btn-back-to-top" aria-label="返回顶部" title="返回顶部" class="hidden fixed right-4 bottom-20 lg:bottom-6 z-30 w-10 h-10 bg-[#002147] hover:bg-[#0c3c78] text-white shadow-lg border border-[#001633] flex items-center justify-center text-sm font-bold transition">↑</button>
+
   <!-- Mobile Bottom Bar (Clean Chinese, 0 Emoji; always shows 5 tabs including Frontier) -->
   <nav id="mobile-bottom-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#d1d5db] grid grid-cols-5 text-[11px] text-[#4b5563] pb-safe">
     <button data-mob-tab="journals" class="mob-nav-btn mob-tab-active py-3 px-1 text-center whitespace-nowrap">期刊库</button>
@@ -2005,7 +1981,7 @@
 
   <!-- Slide-over Drawer: 文献与情报研判 (Restrained Editorial Style) -->
   <div id="ai-drawer-backdrop" class="hidden fixed inset-0 bg-black/40 z-40"></div>
-  <aside id="ai-drawer" class="fixed top-0 right-0 h-screen w-full max-w-xl bg-white shadow-2xl z-50 transform translate-x-full transition-transform duration-200 flex flex-col border-l border-[#e5e2dc]">
+  <aside id="ai-drawer" role="dialog" aria-modal="true" aria-label="文献与情报综合研判" class="fixed top-0 right-0 h-screen w-full max-w-xl bg-white shadow-2xl z-50 transform translate-x-full transition-transform duration-200 flex flex-col border-l border-[#e5e2dc]">
     <div class="px-5 py-4 border-b border-[#e5e2dc] flex items-center justify-between bg-[#f8f7f4]">
       <div>
         <div class="flex items-center gap-2">
@@ -2038,7 +2014,7 @@
   </aside>
 
   <!-- Modal: Email Login / Register -->
-  <div id="modal-auth" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+  <div id="modal-auth" role="dialog" aria-modal="true" aria-label="登录与注册" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-lg max-w-md w-full p-6 shadow-2xl border border-stone-200">
       <div class="flex items-center justify-between mb-4">
         <div>
@@ -2085,7 +2061,7 @@
   </div>
 
   <!-- Modal: User Translation Engine Settings -->
-  <div id="modal-translate-cfg" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+  <div id="modal-translate-cfg" role="dialog" aria-modal="true" aria-label="翻译引擎设置" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-lg max-w-lg w-full p-6 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between mb-3">
         <div>
@@ -2179,7 +2155,7 @@
   </div>
 
   <!-- ==================== MODAL: 站内全文阅读器 ==================== -->
-  <div id="modal-article-reader" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-2 sm:p-4">
+  <div id="modal-article-reader" role="dialog" aria-modal="true" aria-labelledby="reader-title" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-2 sm:p-4">
     <div class="bg-white rounded-lg border border-[#e5e2dc] shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
       <div class="px-4 sm:px-6 py-3.5 bg-[#faf9f6] border-b border-[#e5e2dc] flex items-start justify-between gap-3 shrink-0">
         <div class="min-w-0">
@@ -2274,6 +2250,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261212_03"></script>
+  <script src="/static/app.js?v=20261216_02"></script>
 </body>
 </html>

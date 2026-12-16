@@ -82,7 +82,8 @@ def get_country_analytics(
     with get_frontier_db() as conn:
         works_rows = conn.execute(
             f"""
-            SELECT w.id, w.cited_by_count, w.local_citation_count, w.is_oa
+            SELECT w.id, w.publication_year, w.title, w.journal_name,
+                   w.cited_by_count, w.local_citation_count, w.is_oa
             {_base_joins()}
             WHERE {where}
             """,
@@ -101,6 +102,7 @@ def get_country_analytics(
                 "coverage_works": 0,
                 "coverage_rate": 0.0,
                 "top_countries": [],
+                "mncs_outlier": None,
                 "rca_heatmap": {"countries": [], "topics": [], "cells": []},
                 "self_vs_external": [],
                 "coauthorship_pairs": [],
@@ -150,9 +152,57 @@ def get_country_analytics(
     active_map = prod_by_work if perspective == "producer" else subj_by_work
     coverage_works = len(active_map)
 
+    # Year-normalized citation baselines (MNCS = 1.00 is slice publication-year mean)
+    year_cites: Dict[int, float] = defaultdict(float)
+    year_counts: Counter = Counter()
+    max_cite_row: Optional[Dict[str, Any]] = None
+    for meta in work_meta.values():
+        yr = int(meta.get("publication_year") or 0)
+        ct = float(meta.get("cited_by_count") or 0)
+        year_cites[yr] += ct
+        year_counts[yr] += 1
+        if max_cite_row is None or ct > float(max_cite_row.get("cited_by_count") or 0):
+            max_cite_row = meta
+    year_mean: Dict[int, float] = {
+        yr: (year_cites[yr] / year_counts[yr]) if year_counts[yr] > 0 else 0.0
+        for yr in year_counts
+    }
+
+    # Detect extreme single-paper citation outlier (e.g., SANRA 2019 in RIPR, 5,889 cites)
+    outlier_id: Optional[int] = None
+    mncs_outlier: Optional[Dict[str, Any]] = None
+    year_mean_ex: Dict[int, float] = {}
+    if max_cite_row is not None:
+        top_ct = float(max_cite_row.get("cited_by_count") or 0)
+        top_yr = int(max_cite_row.get("publication_year") or 0)
+        top_yr_mean = year_mean.get(top_yr, 0.0)
+        if top_ct >= 1500 and year_counts[top_yr] >= 5 and top_yr_mean > 0 and top_ct >= 15.0 * top_yr_mean:
+            outlier_id = int(max_cite_row["id"])
+            for yr, cnt in year_counts.items():
+                if yr == top_yr:
+                    rem_cnt = cnt - 1
+                    year_mean_ex[yr] = ((year_cites[yr] - top_ct) / rem_cnt) if rem_cnt > 0 else 0.0
+                else:
+                    year_mean_ex[yr] = year_mean[yr]
+            outlier_codes = sorted(active_map.get(outlier_id, set()))
+            mncs_outlier = {
+                "work_id": outlier_id,
+                "title": str(max_cite_row.get("title") or ""),
+                "year": top_yr,
+                "journal_name": str(max_cite_row.get("journal_name") or ""),
+                "cited_by_count": int(top_ct),
+                "countries": [
+                    {"code": c, "name_zh": get_country_info(c)["name_zh"]}
+                    for c in outlier_codes
+                ],
+            }
+
     country_works: Dict[str, float] = defaultdict(float)
     country_raw_works: Counter = Counter()
     country_cites: Dict[str, float] = defaultdict(float)
+    country_mncs_sum: Dict[str, float] = defaultdict(float)
+    country_mncs_ex_sum: Dict[str, float] = defaultdict(float)
+    country_works_ex: Dict[str, float] = defaultdict(float)
     country_oa: Dict[str, float] = defaultdict(float)
     country_topic: Dict[Tuple[str, str], float] = defaultdict(float)
     topic_totals: Dict[str, float] = defaultdict(float)
@@ -162,11 +212,23 @@ def get_country_analytics(
             continue
         weight = (1.0 / len(codes)) if counting == "fractional" else 1.0
         meta = work_meta[wid]
+        yr = int(meta.get("publication_year") or 0)
+        ct = float(meta.get("cited_by_count") or 0)
+        ym = year_mean.get(yr, 0.0)
+        ncs = (ct / ym) if ym > 0 else 0.0
+        ncs_ex = None
+        if outlier_id is not None and wid != outlier_id:
+            ym_ex = year_mean_ex.get(yr, 0.0)
+            ncs_ex = (ct / ym_ex) if ym_ex > 0 else 0.0
         w_topics = topics_by_work.get(wid, [])
         for c in codes:
             country_works[c] += weight
             country_raw_works[c] += 1
-            country_cites[c] += float(meta["cited_by_count"]) * weight
+            country_cites[c] += ct * weight
+            country_mncs_sum[c] += ncs * weight
+            if ncs_ex is not None:
+                country_mncs_ex_sum[c] += ncs_ex * weight
+                country_works_ex[c] += weight
             country_oa[c] += float(meta["is_oa"]) * weight
             for tc, _ in w_topics:
                 country_topic[(c, tc)] += weight
@@ -177,23 +239,45 @@ def get_country_analytics(
     for code, val in sorted_countries:
         info = get_country_info(code)
         grp = classify_analytical_group(code, geography_scheme)
-        all_countries_out.append(
-            {
-                "code": code,
-                "name_zh": info["name_zh"],
-                "name_en": info["name_en"],
-                "m49_region": info["m49_region"],
-                "m49_label": info["m49_label"],
-                "group": grp,
-                "group_label": ANALYTICAL_GROUPS.get(grp, grp),
-                "works": round(val, 2) if counting == "fractional" else int(round(val)),
-                "raw_works": country_raw_works[code],
-                "share": round(val / max(coverage_works, 1), 4),
-                "mean_citations": round(country_cites[code] / val, 2) if val > 0 else 0.0,
-                "oa_share": round(country_oa[code] / val, 4) if val > 0 else 0.0,
-            }
-        )
+        entry: Dict[str, Any] = {
+            "code": code,
+            "name_zh": info["name_zh"],
+            "name_en": info["name_en"],
+            "m49_region": info["m49_region"],
+            "m49_label": info["m49_label"],
+            "group": grp,
+            "group_label": ANALYTICAL_GROUPS.get(grp, grp),
+            "works": round(val, 2) if counting == "fractional" else int(round(val)),
+            "raw_works": country_raw_works[code],
+            "share": round(val / max(coverage_works, 1), 4),
+            "mean_citations": round(country_cites[code] / val, 2) if val > 0 else 0.0,
+            "mncs": round(country_mncs_sum[code] / val, 2) if val > 0 else 0.0,
+            "oa_share": round(country_oa[code] / val, 4) if val > 0 else 0.0,
+        }
+        if outlier_id is not None:
+            ex_w = country_works_ex.get(code, 0.0)
+            entry["mncs_ex_outlier"] = round(country_mncs_ex_sum[code] / ex_w, 2) if ex_w > 0 else 0.0
+        all_countries_out.append(entry)
     top_countries = all_countries_out[:25]
+    if mncs_outlier is not None:
+        affected_codes = {x["code"] for x in mncs_outlier["countries"]}
+        mncs_outlier["country_shifts"] = [
+            {
+                "code": c["code"],
+                "name_zh": c["name_zh"],
+                "mncs": c["mncs"],
+                "mncs_ex_outlier": c.get("mncs_ex_outlier", c["mncs"]),
+            }
+            for c in top_countries
+            if c["code"] in affected_codes
+        ]
+        if top_countries:
+            ex_leader = max(top_countries[:15], key=lambda c: c.get("mncs_ex_outlier", 0.0))
+            mncs_outlier["top15_ex_leader"] = {
+                "code": ex_leader["code"],
+                "name_zh": ex_leader["name_zh"],
+                "mncs_ex_outlier": ex_leader.get("mncs_ex_outlier", 0.0),
+            }
     map_countries = [c for c in all_countries_out if not str(c["code"]).startswith("REG_")]
 
     # RCA (Revealed Comparative Advantage) Heatmap: Top 12 countries × Top 12 topics
@@ -311,6 +395,7 @@ def get_country_analytics(
         "coverage_works": coverage_works,
         "coverage_rate": round(coverage_works / max(total_works, 1), 4),
         "top_countries": top_countries,
+        "mncs_outlier": mncs_outlier,
         "map_countries": map_countries,
         "rca_heatmap": {
             "countries": [{"code": c, "name_zh": get_country_info(c)["name_zh"]} for c in hm_countries],

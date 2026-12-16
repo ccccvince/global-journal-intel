@@ -278,7 +278,7 @@ window.isUserLoggedIn = function isUserLoggedIn() {
 };
 
 window.isFrontierVip = function isFrontierVip() {
-  return !!state.canAccessFrontier;
+  return true;
 };
 
 window.openFrontierView = function openFrontierView(view) {
@@ -315,7 +315,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261212_03";
+      script.src = "/static/frontier.js?v=20261216_02";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -3093,7 +3093,11 @@ function ensureChartJs() {
       const s = document.createElement("script");
       s.src = "/static/chart.umd.min.js?v=4.4.3";
       s.onload = () => resolve();
-      s.onerror = () => reject(new Error("Chart.js 加载失败"));
+      s.onerror = () => {
+        chartJsPromise = null;
+        s.remove();
+        reject(new Error("Chart.js 加载失败"));
+      };
       document.head.appendChild(s);
     });
   }
@@ -3776,7 +3780,7 @@ function syncFrontierNavUI() {
 function applyAuthData(res) {
   state.currentUser = res.user;
   state.isAdmin = !!res.is_admin;
-  state.canAccessFrontier = !!res.is_vip || !!res.can_access_frontier;
+  state.canAccessFrontier = true;
   const adminLink = document.getElementById("nav-admin-link");
   if (adminLink) {
     adminLink.classList.toggle("hidden", !state.isAdmin);
@@ -3785,12 +3789,9 @@ function applyAuthData(res) {
   const slot = document.getElementById("user-auth-slot");
   if (res.user) {
     const display = esc(res.user.nickname || res.user.email);
-    const vipTag = state.canAccessFrontier
-      ? `<span class="px-1.5 py-0.5 bg-[#002147] text-white text-[10px] font-semibold tracking-wider leading-none shrink-0">Plus</span>`
-      : "";
     slot.innerHTML = `
       <span class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 bg-[#3f3f3f] border border-gray-600 text-white text-xs max-w-[108px] sm:max-w-[150px]">
-        ${vipTag}<span class="truncate">${display}</span>
+        <span class="truncate">${display}</span>
       </span>
       <button onclick="logoutUser()" class="text-gray-300 hover:text-white text-xs whitespace-nowrap">退出</button>
     `;
@@ -4354,10 +4355,61 @@ function bindEvents() {
     });
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !document.getElementById("modal-article-reader")?.classList.contains("hidden")) {
+    if (e.key !== "Escape") return;
+    if (!document.getElementById("modal-translate-cfg")?.classList.contains("hidden")) {
+      closeTranslateModal();
+      return;
+    }
+    if (!document.getElementById("modal-auth")?.classList.contains("hidden")) {
+      closeAuthModal();
+      return;
+    }
+    if (!document.getElementById("modal-article-reader")?.classList.contains("hidden")) {
       closeArticleReader();
+      return;
+    }
+    if (window.FrontierWorkspace?.closeDrawers?.()) {
+      return;
+    }
+    const aiDrawer = document.getElementById("ai-drawer");
+    if (aiDrawer && !aiDrawer.classList.contains("translate-x-full")) {
+      closeAiDrawer();
     }
   });
+
+  // Hover prefetch for Frontier bundle to shorten first entry latency
+  let frontierPrefetched = false;
+  const prefetchFrontierAssets = () => {
+    if (frontierPrefetched || window.FrontierWorkspace) return;
+    frontierPrefetched = true;
+    ["/static/frontier.js?v=20261216_02", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+      const link = document.createElement("link");
+      link.rel = "prefetch";
+      link.as = "script";
+      link.href = href;
+      document.head.appendChild(link);
+    });
+  };
+  document.querySelectorAll('[data-main-tab="frontier"], [data-mob-tab="frontier"], #frontier-nav-wrap').forEach((el) => {
+    el.addEventListener("pointerenter", prefetchFrontierAssets, { once: true, passive: true });
+  });
+
+  // Floating back-to-top button
+  const backTopBtn = document.getElementById("btn-back-to-top");
+  if (backTopBtn) {
+    let scrollTicking = false;
+    window.addEventListener("scroll", () => {
+      if (scrollTicking) return;
+      scrollTicking = true;
+      requestAnimationFrame(() => {
+        backTopBtn.classList.toggle("hidden", window.scrollY < 420);
+        scrollTicking = false;
+      });
+    }, { passive: true });
+    backTopBtn.addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
   document.getElementById("form-ai-ask").addEventListener("submit", (e) => {
     e.preventDefault();
     const q = document.getElementById("ai-question-input").value.trim();

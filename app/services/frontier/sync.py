@@ -540,19 +540,19 @@ def _refresh_local_citation_counts() -> None:
 
 
 def compute_prisma_live(conn) -> List[Dict[str, Any]]:
-    """Compute conservative, side-effect-free PRISMA funnel stages (input == output + excluded)."""
+    """Compute conservative, side-effect-free PRISMA funnel stages for active L1+L2 layers."""
     total = conn.execute(
         """
         SELECT COUNT(*) FROM frontier_works w
         JOIN frontier_journals j ON j.id = w.journal_id
-        WHERE j.enabled = 1
+        WHERE j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered')
         """
     ).fetchone()[0]
     eligible = conn.execute(
         """
         SELECT COUNT(*) FROM frontier_works w
         JOIN frontier_journals j ON j.id = w.journal_id
-        WHERE j.enabled = 1 AND w.type IN ('article', 'review')
+        WHERE j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered') AND w.type IN ('article', 'review')
         """
     ).fetchone()[0]
     non_research = max(total - eligible, 0)
@@ -569,7 +569,7 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         FROM frontier_works w
         JOIN frontier_journals j ON j.id = w.journal_id
         JOIN frontier_scope_classifications s ON s.work_id = w.id
-        WHERE j.enabled = 1 AND w.type IN ('article', 'review')
+        WHERE j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered') AND w.type IN ('article', 'review')
         GROUP BY j.layer, eff
         """
     ).fetchall()
@@ -578,12 +578,6 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
     l1_in = 0
     l2_total = 0
     l2_in = 0
-    l3_total = 0
-    l3_in = 0
-    l4_total = 0
-    l4_in = 0
-    l5_total = 0
-    l5_in = 0
     borderline = 0
     adj_excluded = 0
     for r in layer_rows:
@@ -593,18 +587,6 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
             l1_total += cnt
             if eff == "core_publishing":
                 l1_in += cnt
-        elif r["layer"] == "comm_ssci_targeted":
-            l3_total += cnt
-            if eff == "core_publishing":
-                l3_in += cnt
-        elif r["layer"] == "latam_ssci_targeted":
-            l4_total += cnt
-            if eff == "core_publishing":
-                l4_in += cnt
-        elif r["layer"] == "africa_ssci_targeted":
-            l5_total += cnt
-            if eff == "core_publishing":
-                l5_in += cnt
         else:
             l2_total += cnt
             if eff == "core_publishing":
@@ -614,17 +596,17 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         elif eff != "core_publishing":
             adj_excluded += cnt
 
-    core_total = l1_in + l2_in + l3_in + l4_in + l5_in
+    core_total = l1_in + l2_in
     boundary_excluded = max(eligible - core_total, 0)
 
     stages = [
         (
             1,
-            "原始拉取（L1/L2 全量 + L3/L4/L5 定向）",
+            "原始拉取（L1/L2 共 16 刊全量）",
             total,
             0,
             total,
-            {"l1_raw": l1_total, "l2_raw": l2_total, "l3_raw": l3_total, "l4_raw": l4_total, "l5_raw": l5_total},
+            {"l1_raw": l1_total, "l2_raw": l2_total},
         ),
         (
             2,
@@ -636,7 +618,7 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         ),
         (
             3,
-            "L1 核心实践刊纳入",
+            "L1 核心专业刊纳入（6 刊）",
             l1_total,
             max(l1_total - l1_in, 0),
             l1_in,
@@ -644,7 +626,7 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         ),
         (
             4,
-            "L2 交叉刊 A×B−C 过滤纳入",
+            "L2 邻近交叉刊 A×B−C 过滤纳入（10 刊）",
             l2_total,
             max(l2_total - l2_in, 0),
             l2_in,
@@ -652,30 +634,6 @@ def compute_prisma_live(conn) -> List[Dict[str, Any]]:
         ),
         (
             5,
-            "L3 新传/文化 SSCI 定向核查纳入",
-            l3_total,
-            max(l3_total - l3_in, 0),
-            l3_in,
-            {"l3_filtered_out": max(l3_total - l3_in, 0)},
-        ),
-        (
-            6,
-            "L4 拉美西葡语钻石 OA 刊定向核查纳入",
-            l4_total,
-            max(l4_total - l4_in, 0),
-            l4_in,
-            {"l4_filtered_out": max(l4_total - l4_in, 0)},
-        ),
-        (
-            7,
-            "L5 非洲出版与学术交流刊定向核查纳入",
-            l5_total,
-            max(l5_total - l5_in, 0),
-            l5_in,
-            {"l5_filtered_out": max(l5_total - l5_in, 0)},
-        ),
-        (
-            8,
             "最终核心出版学分析集（含人工复核）",
             eligible,
             boundary_excluded,

@@ -851,6 +851,18 @@ def admin_page():
     return FileResponse(STATIC_DIR / "admin.html", headers={"Cache-Control": "no-store, must-revalidate"})
 
 
+@app.get("/robots.txt", include_in_schema=False)
+def robots_txt():
+    content = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /admin\n"
+        "Disallow: /api/admin/\n"
+        "Disallow: /api/auth/\n"
+    )
+    return PlainTextResponse(content=content, headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/{verify_file}.txt", include_in_schema=False)
 def root_txt_verification(verify_file: str):
     if verify_file == "security":
@@ -882,7 +894,7 @@ def auth_me(request: Request):
         "is_vip": bool(vip["is_vip"]),
         "vip_expires_at": vip["expires_at"],
         "vip_source": vip["source"],
-        "can_access_frontier": bool(vip["is_vip"]),
+        "can_access_frontier": True,
         "email_configured": is_email_configured(),
     }
 

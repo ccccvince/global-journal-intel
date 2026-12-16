@@ -400,6 +400,7 @@ def init_frontier_db() -> None:
                     name = excluded.name,
                     name_zh = excluded.name_zh,
                     layer = excluded.layer,
+                    enabled = excluded.enabled,
                     note = excluded.note,
                     updated_at = excluded.updated_at
                 """,

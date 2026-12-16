@@ -286,101 +286,73 @@ def run_all_tests() -> None:
         alice_cookie = {"gji_user_token": create_signed_token({"role": "user", "uid": alice_uid, "email": "alice@example.com"})}
 
         with TestClient(app) as client:
-            # Verify VIP status in /api/auth/me: guest/alice -> False, owner/admin -> True
-            assert client.get("/api/auth/me").json()["is_vip"] is False
-            assert client.get("/api/auth/me").json()["can_access_frontier"] is False
-            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is False
+            # Verify Frontier workspace is fully open to guests and regular users (Plus gate removed)
+            assert client.get("/api/auth/me").json()["can_access_frontier"] is True
+            assert client.get("/api/auth/me", cookies=alice_cookie).json()["can_access_frontier"] is True
             assert client.get("/api/auth/me", cookies=owner_cookie).json()["is_vip"] is True
             assert client.get("/api/auth/me", cookies=admin_cookie).json()["is_vip"] is True
 
-            # Verify strictly VIP-only endpoints (drill-down & exports) reject guests (401) & non-VIP users (403)
+            # Verify L1+L2-only active catalog (6 L1 + 10 L2 = 16 journals) and validity_audit metadata
+            meta_guest = client.get("/api/frontier/meta").json()
+            assert meta_guest["vip_locked"] is False
+            assert meta_guest["counts"]["enabled_journals"] == 16, meta_guest["counts"]
+            assert len(meta_guest["journals"]) == 16
+            assert {j["layer"] for j in meta_guest["journals"]} == {"core_seed", "adjacent_filtered"}
+            assert meta_guest["validity_audit"]["coder_kappa"] == 0.842
+            assert meta_guest["validity_audit"]["methods_audit"]["coverage_rate"] == 0.409
+
+            # Verify drill-down, exports & AI deep-read are open to guests and regular users (200)
             for path in (
                 "/api/frontier/works?scope_mode=filtered",
                 "/api/frontier/export/works.csv",
                 "/api/frontier/export/bibtex",
                 "/api/frontier/export/prisma.csv",
             ):
-                assert client.get(path).status_code == 401, f"Guest should get 401 on {path}"
-                assert client.get(path, cookies=alice_cookie).status_code == 403, f"Non-VIP should get 403 on {path}"
+                assert client.get(path).status_code == 200, f"Guest should get 200 on {path}"
+                assert client.get(path, cookies=alice_cookie).status_code == 200, f"User should get 200 on {path}"
                 assert client.get(path, cookies=owner_cookie).status_code == 200, f"Owner should get 200 on {path}"
 
-            # Verify previewable endpoints return 200 with server-side mosaic sanitization (no chart data, Top-3 lists only!)
+            # Verify all 8 Frontier analytics endpoints return full unlocked data (vip_locked=False) for guests
             guest_ov = client.get("/api/frontier/overview?scope_mode=filtered").json()
-            assert guest_ov["vip_locked"] is True
-            assert guest_ov["annual"] == [], "Annual chart series must be stripped for non-VIP"
-            assert guest_ov["orientation_annual"] == [] and guest_ov["method_annual"] == [] and guest_ov["domain_orientation_matrix"]["cells"] == []
-            assert len(guest_ov["domains"]) <= 3 and guest_ov["domains_total"] == 9
-            assert len(guest_ov["methods"]) <= 3 and guest_ov["methods_total"] == 8
+            assert guest_ov["vip_locked"] is False
+            assert len(guest_ov["annual"]) > 0 and len(guest_ov["domains"]) == 9 and len(guest_ov["methods"]) == 8
+            assert len(guest_ov["prisma"]) == 5
             guest_j = client.get("/api/frontier/journals").json()
-            assert guest_j["vip_locked"] is True and guest_j["citation_matrix"]["cells"] == []
+            assert guest_j["vip_locked"] is False and "citation_matrix" in guest_j
             guest_t = client.get("/api/frontier/topics").json()
-            assert guest_t["vip_locked"] is True and guest_t["evolution"]["rows"] == [] and guest_t["bursts"] == []
+            assert guest_t["vip_locked"] is False and "evolution" in guest_t and "bursts" in guest_t
             guest_a = client.get("/api/frontier/authors").json()
-            assert guest_a["vip_locked"] is True and guest_a["coauthorship_graph"]["nodes"] == []
+            assert guest_a["vip_locked"] is False and len(guest_a["coauthorship_graph"]["nodes"]) >= 1
             guest_ctry = client.get("/api/frontier/countries").json()
-            assert guest_ctry["vip_locked"] is True and guest_ctry["rca_heatmap"]["cells"] == []
-            assert guest_ctry["map_countries"] == [] and guest_ctry["coauthorship_graph"]["nodes"] == []
-            assert len(guest_ctry["top_countries"]) <= 3
+            assert guest_ctry["vip_locked"] is False and len(guest_ctry["map_countries"]) >= 1
+            assert "mncs" in guest_ctry["top_countries"][0] and "mncs_outlier" in guest_ctry
             guest_flow = client.get("/api/frontier/knowledge-flow").json()
-            assert guest_flow["vip_locked"] is True and guest_flow["sankey"]["links"] == [] and guest_flow["theory_timeline"] == []
-            assert len(guest_flow["theories"]) <= 3
+            assert guest_flow["vip_locked"] is False
             guest_ns = client.get("/api/frontier/north-south").json()
-            assert guest_ns["vip_locked"] is True and guest_ns["topic_divergence"] == [] and guest_ns["oa_breakdown"] == []
-            assert guest_ns["oa_apc_annual"] == [] and guest_ns["publisher_annual"] == []
+            assert guest_ns["vip_locked"] is False and len(guest_ns["oa_apc_annual"]) >= 1
             guest_cited = client.get("/api/frontier/highly-cited").json()
-            assert guest_cited["vip_locked"] is True and guest_cited["scatter"] == [] and len(guest_cited["items"]) <= 3
+            assert guest_cited["vip_locked"] is False
             guest_methods = client.get("/api/frontier/methods").json()
-            assert guest_methods["vip_locked"] is True
-            assert guest_methods["annual"] == [] and guest_methods["domain_method_matrix"]["cells"] == []
-            assert guest_methods["country_method_matrix"]["cells"] == []
-            assert guest_methods["group_comparison"] == [] and guest_methods["layer_comparison"] == []
-            assert len(guest_methods["items"]) <= 3 and guest_methods["items_total"] == 8
-            assert len(guest_methods["country_methods"]) <= 3
+            assert guest_methods["vip_locked"] is False and len(guest_methods["items"]) == 8
+            assert all(x["layer"] in ("core_seed", "adjacent_filtered") for x in guest_methods["layer_comparison"])
 
-            # Verify admin manual VIP grant unlocks full charts, lists & exports for Alice, and revocation/expiry re-locks!
-            assert client.post(
-                f"/api/admin/users/{alice_uid}/vip",
-                json={"is_vip": 1, "vip_expires_at": "", "vip_note": "Partner scholar"},
-                cookies=admin_cookie,
-            ).status_code == 200
-            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is True
-            alice_ov = client.get("/api/frontier/overview?scope_mode=filtered", cookies=alice_cookie).json()
-            assert alice_ov["vip_locked"] is False and len(alice_ov["annual"]) > 0 and len(alice_ov["domains"]) == 9
-            assert client.get("/api/frontier/works?scope_mode=filtered", cookies=alice_cookie).status_code == 200
-            assert client.get("/api/frontier/export/works.csv", cookies=alice_cookie).status_code == 200
+            # Verify guests can call /api/frontier/ai-ask (returns 200 with structured fallback when no API key)
+            assert client.post("/api/frontier/ai-ask", json={"view": "methods", "question": "解读方法分布"}).status_code == 200
+            assert client.post("/api/frontier/ai-ask", json={"view": "methods", "question": "解读方法分布"}, cookies=alice_cookie).status_code == 200
 
-            # Expired VIP automatically loses access
-            assert client.post(
-                f"/api/admin/users/{alice_uid}/vip",
-                json={"is_vip": 1, "vip_expires_at": "2020-01-01", "vip_note": "Expired"},
-                cookies=admin_cookie,
-            ).status_code == 200
-            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is False
-            assert client.get("/api/frontier/export/works.csv", cookies=alice_cookie).status_code == 403
-
-            # Pre-grant by email + revoke
-            assert client.post(
-                "/api/admin/vip-grants",
-                json={"email": "alice@example.com", "expires_at": "2099-12-31", "note": "Pre-grant"},
-                cookies=admin_cookie,
-            ).status_code == 200
-            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is True
-            assert client.delete("/api/admin/vip-grants/alice@example.com", cookies=admin_cookie).status_code == 200
-            assert client.get("/api/auth/me", cookies=alice_cookie).json()["is_vip"] is False
-            assert client.get("/api/frontier/works?scope_mode=filtered", cookies=alice_cookie).status_code == 403
-
-            # Verify non-Plus cannot call /api/frontier/ai-ask (401 guest / 403 non-VIP)
-            assert client.post("/api/frontier/ai-ask", json={"view": "methods", "question": "解读方法分布"}).status_code == 401
-            assert client.post("/api/frontier/ai-ask", json={"view": "methods", "question": "解读方法分布"}, cookies=alice_cookie).status_code == 403
-
-            # HTML & static checks (always-visible Frontier entry + mosaic lock classes + admin VIP UI)
+            # Verify /robots.txt & HTML SEO/open-access/L1+L2 checks
+            robots = client.get("/robots.txt")
+            assert robots.status_code == 200 and "Disallow: /admin" in robots.text
             home = client.get("/")
             assert home.status_code == 200 and 'id="panel-frontier"' in home.text and "frontier-view-north_south" in home.text
             assert 'data-frontier-view="methods"' in home.text and 'id="frontier-view-methods"' in home.text
             assert 'data-main-tab="frontier" class="main-nav-btn py-3.5' in home.text
-            assert "frontier-mosaic-stage" in home.text
+            assert 'id="frontier-vip-banner"' not in home.text
+            assert 'id="frontier-exclude-l3"' not in home.text and 'id="frontier-exclude-l4"' not in home.text and 'id="frontier-exclude-l5"' not in home.text
+            assert 'id="frontier-validity-audit"' in home.text and 'id="frontier-mncs-note"' in home.text
+            assert 'meta name="description"' in home.text and 'id="btn-back-to-top"' in home.text
             fjs = client.get("/static/frontier.js")
-            assert fjs.status_code == 200 and "paper-zh-" in fjs.text and "paper-struct-" in fjs.text and "renderMosaicChart" in fjs.text
+            assert fjs.status_code == 200 and "paper-zh-" in fjs.text and "paper-struct-" in fjs.text
             assert "renderAiIdleState" in fjs.text and 'runChartDeepRead(chartId, "")' not in fjs.text
             assert client.get("/static/echarts.min.js").status_code == 200
             wmap = client.get("/static/world.geojson")

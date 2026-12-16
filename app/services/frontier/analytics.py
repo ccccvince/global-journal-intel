@@ -19,6 +19,7 @@ from .config import (
     RESEARCH_ORIENTATIONS,
     SCOPE_MODES,
     TOPICS,
+    VALIDITY_AUDIT_SUMMARY,
 )
 from .db import get_frontier_db
 from .geography import M49_REGION_LABELS, classify_analytical_group, get_country_info
@@ -37,7 +38,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-CACHE_NAMESPACE = "v11:"
+CACHE_NAMESPACE = "v13:"
 
 
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
@@ -105,7 +106,7 @@ def _filters(
     params: List[Any] = [from_year, to_year]
 
     if not include_disabled:
-        clauses.append("(j.id IS NULL OR j.enabled = 1)")
+        clauses.append("(j.id IS NULL OR (j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered')))")
 
     if exclude_publications:
         clauses.append("w.source_id != 'S2738007992'")
@@ -188,21 +189,21 @@ def get_meta() -> Dict[str, Any]:
         counts = conn.execute(
             """
             SELECT
-                (SELECT COUNT(*) FROM frontier_works w LEFT JOIN frontier_journals j ON j.id = w.journal_id WHERE j.id IS NULL OR j.enabled = 1) AS total_works,
-                (SELECT COUNT(*) FROM frontier_works w LEFT JOIN frontier_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.type IN ('article','review')) AS eligible_works,
+                (SELECT COUNT(*) FROM frontier_works w LEFT JOIN frontier_journals j ON j.id = w.journal_id WHERE j.id IS NULL OR (j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered'))) AS total_works,
+                (SELECT COUNT(*) FROM frontier_works w LEFT JOIN frontier_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR (j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered'))) AND w.type IN ('article','review')) AS eligible_works,
                 (SELECT COUNT(*) FROM frontier_scope_classifications s JOIN frontier_works w ON w.id = s.work_id LEFT JOIN frontier_journals j ON j.id = w.journal_id
-                  WHERE (j.id IS NULL OR j.enabled = 1)
+                  WHERE (j.id IS NULL OR (j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered')))
                     AND COALESCE(NULLIF(s.human_final_scope, ''), CASE WHEN s.rule_suggested_scope = 'core_candidate' THEN 'core_publishing' ELSE s.rule_suggested_scope END) = 'core_publishing') AS core_candidates,
                 (SELECT COUNT(*) FROM frontier_scope_classifications s JOIN frontier_works w ON w.id = s.work_id LEFT JOIN frontier_journals j ON j.id = w.journal_id
-                  WHERE (j.id IS NULL OR j.enabled = 1)
+                  WHERE (j.id IS NULL OR (j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered')))
                     AND COALESCE(NULLIF(s.human_final_scope, ''), s.rule_suggested_scope) = 'borderline') AS borderline,
-                (SELECT COUNT(*) FROM frontier_journals WHERE enabled = 1) AS enabled_journals,
+                (SELECT COUNT(*) FROM frontier_journals WHERE enabled = 1 AND layer IN ('core_seed', 'adjacent_filtered')) AS enabled_journals,
                 (SELECT COUNT(*) FROM frontier_external_works) AS external_works_enriched,
                 (SELECT COUNT(*) FROM frontier_outflow_stats) AS outflow_fields_sampled
             """
         ).fetchone()
         snapshot = conn.execute("SELECT * FROM frontier_snapshots ORDER BY id DESC LIMIT 1").fetchone()
-        journals = conn.execute("SELECT * FROM frontier_journals WHERE enabled = 1 ORDER BY layer, name").fetchall()
+        journals = conn.execute("SELECT * FROM frontier_journals WHERE enabled = 1 AND layer IN ('core_seed', 'adjacent_filtered') ORDER BY layer, name").fetchall()
     return {
         "boundary_rules_version": BOUNDARY_RULES_VERSION,
         "counts": dict(counts),
@@ -217,6 +218,7 @@ def get_meta() -> Dict[str, Any]:
         "analytical_groups": ANALYTICAL_GROUPS,
         "m49_regions": M49_REGION_LABELS,
         "publisher_groups": PUBLISHER_GROUP_LABELS,
+        "validity_audit": VALIDITY_AUDIT_SUMMARY,
         "defaults": {
             "scope_mode": "filtered",
             "from_year": 2016,
@@ -404,7 +406,7 @@ def get_overview(
             f"""
             SELECT ({_EFFECTIVE_SCOPE_SQL}) AS effective_scope, COUNT(*) AS count
             {_base_joins()}
-            WHERE w.publication_year BETWEEN ? AND ? AND (j.id IS NULL OR j.enabled = 1)
+            WHERE w.publication_year BETWEEN ? AND ? AND (j.id IS NULL OR (j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered')))
             GROUP BY effective_scope
             """,
             [from_year, to_year],
@@ -415,9 +417,9 @@ def get_overview(
                    COUNT(*) AS raw_eligible,
                    SUM(CASE WHEN ({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing' THEN 1 ELSE 0 END) AS included
             {_base_joins()}
-            WHERE w.publication_year BETWEEN ? AND ? AND j.enabled = 1 AND w.type IN ('article', 'review')
+            WHERE w.publication_year BETWEEN ? AND ? AND j.enabled = 1 AND j.layer IN ('core_seed', 'adjacent_filtered') AND w.type IN ('article', 'review')
             GROUP BY j.layer
-            ORDER BY CASE j.layer WHEN 'core_seed' THEN 0 WHEN 'adjacent_filtered' THEN 1 WHEN 'comm_ssci_targeted' THEN 2 WHEN 'latam_ssci_targeted' THEN 3 ELSE 4 END
+            ORDER BY CASE j.layer WHEN 'core_seed' THEN 0 ELSE 1 END
             """,
             [from_year, to_year],
         ).fetchall()
@@ -1413,7 +1415,7 @@ _LAYER_LABELS = {
     "latam_ssci_targeted": "L4 拉美 SSCI/SciELO",
     "africa_ssci_targeted": "L5 非洲核心刊",
 }
-_LAYER_ORDER = ["core_seed", "adjacent_filtered", "comm_ssci_targeted", "latam_ssci_targeted", "africa_ssci_targeted"]
+_LAYER_ORDER = ["core_seed", "adjacent_filtered"]
 
 
 def get_methods_analytics(

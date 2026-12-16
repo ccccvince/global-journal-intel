@@ -6,7 +6,7 @@
     mounted: false,
     view: "overview",
     meta: null,
-    vipLocked: true,
+    vipLocked: false,
     charts: {},
     chartObservers: {},
     echartsLoading: null,
@@ -23,6 +23,8 @@
     methodsData: null,
     aiDrawerReturnFocus: null,
     aiDrawerScrollLocked: false,
+    viewReqSeq: {},
+    viewControllers: {},
   };
 
   const $ = (id) => document.getElementById(id);
@@ -82,7 +84,11 @@
         const script = document.createElement("script");
         script.src = "/static/echarts.min.js?v=20261209_06";
         script.onload = resolve;
-        script.onerror = reject;
+        script.onerror = (err) => {
+          state.echartsLoading = null;
+          script.remove();
+          reject(err || new Error("ECharts 加载失败"));
+        };
         document.body.appendChild(script);
       });
     }
@@ -100,9 +106,40 @@
         })
         .then((geo) => {
           window.echarts.registerMap("world", geo);
+        })
+        .catch((err) => {
+          state.worldMapLoading = null;
+          throw err;
         });
     }
     await state.worldMapLoading;
+  }
+
+  async function runViewLoad(viewName, loader) {
+    if (state.viewControllers[viewName]) {
+      try { state.viewControllers[viewName].abort(); } catch (_) {}
+    }
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    state.viewControllers[viewName] = ctrl;
+    const seq = (state.viewReqSeq[viewName] || 0) + 1;
+    state.viewReqSeq[viewName] = seq;
+    const viewEl = $(`frontier-view-${viewName}`);
+    const badge = $("frontier-loading-indicator");
+    viewEl?.classList.add("frontier-view-loading");
+    badge?.classList.remove("hidden");
+    const isStale = () => state.viewReqSeq[viewName] !== seq;
+    try {
+      await loader({ signal: ctrl?.signal, isStale });
+    } catch (err) {
+      if (err?.name === "AbortError" || isStale()) return;
+      if (typeof showToast === "function") showToast(err?.message || "前沿数据加载失败，请稍后重试", true);
+    } finally {
+      if (!isStale()) {
+        viewEl?.classList.remove("frontier-view-loading");
+        if (state.viewControllers[viewName] === ctrl) delete state.viewControllers[viewName];
+        if (!Object.keys(state.viewControllers).length) badge?.classList.add("hidden");
+      }
+    }
   }
 
   function disposeChart(domId) {
@@ -165,24 +202,13 @@
   }
 
   function syncVipBanner() {
-    const locked = !!state.vipLocked;
-    const banner = $("frontier-vip-banner");
-    const txt = $("frontier-vip-banner-text");
-    const loginBtn = $("frontier-vip-login-btn");
-    const loggedIn = typeof window.isUserLoggedIn === "function" ? window.isUserLoggedIn() : false;
-    if (banner) banner.classList.toggle("hidden", !locked);
-    if (txt) {
-      txt.textContent = loggedIn
-        ? "当前账号为普通试看权限：图表已打码保护，榜单开放前 3 项试看；完整图表、全量榜单、论文下钻与数据导出仅限管理员授予的 Plus 账号。"
-        : "当前为试看模式：图表已打码保护，榜单开放前 3 项试看；完整图表、全量榜单、论文下钻与数据导出仅限管理员授予的 Plus 账号。";
-    }
-    if (loginBtn) loginBtn.classList.toggle("hidden", !locked || loggedIn);
+    state.vipLocked = false;
+    $("frontier-vip-banner")?.classList.add("hidden");
+    $("frontier-vip-login-btn")?.classList.add("hidden");
     ["frontier-export-csv", "frontier-export-bib", "frontier-export-prisma"].forEach((id) => {
-      const btn = $(id);
-      if (!btn) return;
-      btn.classList.toggle("opacity-60", locked);
+      $(id)?.classList.remove("opacity-60");
     });
-    document.querySelectorAll(".frontier-ai-vip-pill").forEach((el) => el.classList.toggle("hidden", !locked));
+    document.querySelectorAll(".frontier-ai-vip-pill").forEach((el) => el.classList.add("hidden"));
   }
 
   function renderMosaicChart(domId, variant, title) {
@@ -297,22 +323,18 @@
   }
 
   function renderL1L2Standards() {
-    const journals = (state.meta?.journals || []).filter((j) => Number(j.enabled ?? 1) === 1);
+    const journals = (state.meta?.journals || []).filter(
+      (j) => Number(j.enabled ?? 1) === 1 && (j.layer === "core_seed" || j.layer === "adjacent_filtered")
+    );
     const l1 = journals.filter((j) => j.layer === "core_seed");
     const l2 = journals.filter((j) => j.layer === "adjacent_filtered");
-    const l3 = journals.filter((j) => j.layer === "comm_ssci_targeted");
-    const l4 = journals.filter((j) => j.layer === "latam_ssci_targeted");
-    const l5 = journals.filter((j) => j.layer === "africa_ssci_targeted");
 
     const rulesBadge = $("frontier-rules-badge");
     if (rulesBadge && state.meta?.boundary_rules_version) {
-      rulesBadge.textContent = `边界规则 v${state.meta.boundary_rules_version} · 共 ${journals.length} 种来源刊`;
+      rulesBadge.textContent = `边界规则 v${state.meta.boundary_rules_version} · L1+L2 共 ${journals.length} 种来源刊`;
     }
     if ($("frontier-l1-count")) $("frontier-l1-count").textContent = `${l1.length} 种`;
     if ($("frontier-l2-count")) $("frontier-l2-count").textContent = `${l2.length} 种`;
-    if ($("frontier-l3-count")) $("frontier-l3-count").textContent = `${l3.length} 种`;
-    if ($("frontier-l4-count")) $("frontier-l4-count").textContent = `${l4.length} 种`;
-    if ($("frontier-l5-count")) $("frontier-l5-count").textContent = `${l5.length} 种`;
 
     const cardHtml = (j, accentCls) => `
       <button type="button" class="w-full text-left rounded bg-white border border-stone-200 hover:border-[#bf462b] px-3 py-2 transition group" data-drill-source="${esc(j.openalex_source_id)}" data-drill-title="期刊：${esc(j.name)}">
@@ -331,23 +353,76 @@
     if (l2Box) {
       l2Box.innerHTML = l2.map((j) => cardHtml(j, "text-stone-400")).join("") || `<div class="text-stone-400">暂无启用的 L2 交叉刊</div>`;
     }
-    const l3Box = $("frontier-l3-journal-list");
-    if (l3Box) {
-      l3Box.innerHTML = l3.map((j) => cardHtml(j, "text-[#2d6a6a]")).join("") || `<div class="text-stone-400">暂无启用的 L3 新传 SSCI 刊</div>`;
-    }
-    const l4Box = $("frontier-l4-journal-list");
-    if (l4Box) {
-      l4Box.innerHTML = l4.map((j) => cardHtml(j, "text-[#b87a24]")).join("") || `<div class="text-stone-400">暂无启用的 L4 拉美刊</div>`;
-    }
-    const l5Box = $("frontier-l5-journal-list");
-    if (l5Box) {
-      l5Box.innerHTML = l5.map((j) => cardHtml(j, "text-[#5b3e7a]")).join("") || `<div class="text-stone-400">暂无启用的 L5 非洲刊</div>`;
-    }
+    renderValidityAudit();
+  }
+
+  function renderValidityAudit() {
+    const box = $("frontier-validity-audit");
+    if (!box) return;
+    const va = state.meta?.validity_audit;
+    if (!va) return;
+    const sm = va.sample_metrics || {};
+    const pm = va.population_weighted_metrics || {};
+    const ci = va.coder_kappa_ci95 || [0.773, 0.910];
+    const strata = va.strata || [];
+    const notes = va.error_notes || [];
+    box.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="px-1.5 py-0.5 bg-[#002147] text-white text-[10px] font-semibold tracking-wide">双盲人工审计</span>
+          <h4 class="font-editorial text-sm font-bold text-[#111827] inline ml-1.5">L1+L2 分类规则独立双盲人工效度检验（Seed ${esc(va.random_seed)}）</h4>
+        </div>
+        <span class="text-[11px] font-mono text-[#4b5563]">主体抽样 N=${fmt(va.sample_size)}（全批 ${fmt(va.full_audit_sample_size || 240)} 篇）· ${esc(va.audit_date)}</span>
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mt-3 text-xs">
+        <div class="bg-white border border-[#cbd5e1] px-3 py-2">
+          <div class="text-[11px] text-stone-500">双人盲审一致性</div>
+          <div class="font-mono text-base font-bold text-[#002147] mt-0.5">κ = ${Number(va.coder_kappa || 0).toFixed(3)}</div>
+          <div class="text-[10px] text-stone-500">一致率 ${pct(va.coder_agreement_rate)}（${fmt(va.coder_agreed_count)}/${fmt(va.full_audit_sample_size || 240)}），95% CI ${ci[0]}–${ci[1]}</div>
+        </div>
+        <div class="bg-white border border-[#cbd5e1] px-3 py-2">
+          <div class="text-[11px] text-stone-500">L1+L2 抽样表现（N=${fmt(va.sample_size)}）</div>
+          <div class="font-mono text-base font-bold text-[#2d6a6a] mt-0.5">F1 ${pct(sm.f1)}</div>
+          <div class="text-[10px] text-stone-500">准确 ${pct(sm.accuracy)} · 精确 ${pct(sm.precision)} · 召回 ${pct(sm.recall)}</div>
+        </div>
+        <div class="bg-white border border-[#cbd5e1] px-3 py-2">
+          <div class="text-[11px] text-stone-500">全库逆概率加权推算</div>
+          <div class="font-mono text-base font-bold text-[#111827] mt-0.5">精确 ${pct(pm.precision)}</div>
+          <div class="text-[10px] text-stone-500">准确 ${pct(pm.accuracy)} · 召回 ${pct(pm.recall)} · F1 ${pct(pm.f1)}</div>
+        </div>
+        <div class="bg-white border border-[#cbd5e1] px-3 py-2">
+          <div class="text-[11px] text-stone-500">四条负向边界门特异性</div>
+          <div class="font-mono text-base font-bold text-[#002147] mt-0.5">漏检 ${pct(va.negative_gate_fn_rate)}</div>
+          <div class="text-[10px] text-stone-500">排除池 ${fmt(va.negative_gate_pool)} 篇抽检未见误杀</div>
+        </div>
+      </div>
+      ${strata.length ? `<div class="mt-3 overflow-x-auto"><table class="w-full min-w-[520px] text-[11px] bg-white border border-[#cbd5e1]">
+        <thead><tr class="bg-[#eef3f8] text-[#374151] border-b border-[#cbd5e1]">
+          <th class="px-2.5 py-1.5 text-left font-semibold">分层口径</th>
+          <th class="px-2.5 py-1.5 text-right font-semibold">抽样</th>
+          <th class="px-2.5 py-1.5 text-right font-semibold">精确率</th>
+          <th class="px-2.5 py-1.5 text-right font-semibold">召回率</th>
+          <th class="px-2.5 py-1.5 text-right font-semibold">F1</th>
+          <th class="px-2.5 py-1.5 text-right font-semibold">准确率</th>
+        </tr></thead>
+        <tbody>${strata.map((s) => `<tr class="border-t border-stone-100">
+          <td class="px-2.5 py-1.5 text-[#111827] font-medium">${esc(s.label)}</td>
+          <td class="px-2.5 py-1.5 text-right font-mono">${fmt(s.n)}</td>
+          <td class="px-2.5 py-1.5 text-right font-mono">${pct(s.precision)}</td>
+          <td class="px-2.5 py-1.5 text-right font-mono">${pct(s.recall)}</td>
+          <td class="px-2.5 py-1.5 text-right font-mono font-semibold text-[#002147]">${pct(s.f1)}</td>
+          <td class="px-2.5 py-1.5 text-right font-mono">${pct(s.accuracy)}</td>
+        </tr>`).join("")}</tbody>
+      </table></div>` : ""}
+      ${notes.length ? `<ul class="mt-2.5 space-y-1 text-[11px] text-[#4b5563] leading-relaxed">${notes.map((n) => `<li>· ${esc(n)}</li>`).join("")}</ul>` : ""}
+    `;
   }
 
   // ==================== View 1: Overview & PRISMA ====================
   async function loadOverview() {
-    const data = await api(`/api/frontier/overview?${params()}`);
+    return runViewLoad("overview", async ({ signal, isStale }) => {
+    const data = await api(`/api/frontier/overview?${params()}`, { signal });
+    if (isStale()) return;
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
     updatePrimaryChartCard("overview_annual", data);
@@ -595,6 +670,7 @@
         })),
       });
     }
+    });
   }
 
   // ==================== View 2: Journals & Topic Momentum ====================
@@ -919,10 +995,12 @@
   }
 
   async function loadJournals() {
+    return runViewLoad("journals", async ({ signal, isStale }) => {
     const [jRes, tRes] = await Promise.all([
-      api(`/api/frontier/journals?${params()}`),
-      api(`/api/frontier/topics?${params()}`),
+      api(`/api/frontier/journals?${params()}`, { signal }),
+      api(`/api/frontier/topics?${params()}`, { signal }),
     ]);
+    if (isStale()) return;
     state.vipLocked = !!(jRes.vip_locked || tRes.vip_locked);
     state.lastTopicsRes = tRes;
     syncVipBanner();
@@ -996,13 +1074,16 @@
       ),
       tRes.total_count ?? tItems.length
     );
+    });
   }
 
   // ==================== View 3: Countries & Topics (RCA + Dual Perspective) ====================
   async function loadCountries() {
+    return runViewLoad("countries", async ({ signal, isStale }) => {
     const perspective = $("frontier-country-perspective")?.value || "producer";
     const counting = $("frontier-country-counting")?.value || "full";
-    const data = await api(`/api/frontier/countries?${params({ perspective, counting })}`);
+    const data = await api(`/api/frontier/countries?${params({ perspective, counting })}`, { signal });
+    if (isStale()) return;
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
     updatePrimaryChartCard("countries_rca", { data, perspective, counting });
@@ -1208,19 +1289,39 @@
     }
 
     const attrKey = perspective === "producer" ? "data-drill-country" : "data-drill-study-country";
+    const mncsNoteEl = $("frontier-mncs-note");
+    if (mncsNoteEl) {
+      const out = data.mncs_outlier;
+      if (out) {
+        const shifts = (out.country_shifts || [])
+          .map((s) => `${esc(s.name_zh)} MNCS 由 <b>${Number(s.mncs).toFixed(2)}</b> 降至 <b>${Number(s.mncs_ex_outlier).toFixed(2)}</b>`)
+          .join("；");
+        const leader = out.top15_ex_leader
+          ? `；剔除后前 15 发文国中 <b>${esc(out.top15_ex_leader.name_zh)}</b> 居首（${Number(out.top15_ex_leader.mncs_ex_outlier).toFixed(2)}）`
+          : "";
+        mncsNoteEl.innerHTML = `<span class="font-semibold text-[#002147]">MNCS 口径与极端值稳健性：</span>MNCS 以同年切片论文均值为 1.00。当前切片包含单篇极端高引文《${esc((out.title || "").slice(0, 64))}》（${esc(out.year)}，<i>${esc(out.journal_name)}</i>，被引 ${fmt(out.cited_by_count)} 次）${shifts ? `，剔除该篇后 ${shifts}` : ""}${leader}。`;
+      } else {
+        mncsNoteEl.innerHTML = `<span class="font-semibold text-[#002147]">MNCS 口径说明：</span>MNCS（年份标准化被引）以同年切片核心论文平均被引为 1.00，&gt; 1.00 表示高于同期全球均值，便于跨年代公平对比。`;
+      }
+    }
     $("frontier-countries-table").innerHTML = tableShell(
-      ["国家/区域", "M49 区域", "分析阵营", counting === "fractional" ? "分数篇数" : "论文数", "占比", "篇均被引", "OA 占比"],
-      (data.top_countries || []).map(
-        (c) => `<tr class="border-t border-stone-100 hover:bg-stone-50 cursor-pointer" ${attrKey}="${esc(c.code)}" data-drill-title="${perspective === "producer" ? "作者国" : "研究对象国"}：${esc(c.name_zh)}">
+      ["国家/区域", "M49 区域", "分析阵营", counting === "fractional" ? "分数篇数" : "论文数", "占比", "篇均被引", "MNCS", "OA 占比"],
+      (data.top_countries || []).map((c) => {
+        const mncsVal = Number(c.mncs || 0);
+        const mncsEx = c.mncs_ex_outlier !== undefined && c.mncs_ex_outlier !== null && Math.abs(Number(c.mncs_ex_outlier) - mncsVal) >= 0.05
+          ? ` <span class="text-[10px] text-stone-400" title="剔除单篇极端高引文后的 MNCS">(${Number(c.mncs_ex_outlier).toFixed(2)})</span>`
+          : "";
+        return `<tr class="border-t border-stone-100 hover:bg-stone-50 cursor-pointer" ${attrKey}="${esc(c.code)}" data-drill-title="${perspective === "producer" ? "作者国" : "研究对象国"}：${esc(c.name_zh)}">
           <td class="px-3 py-2 font-medium text-[#1c1917]">${esc(c.name_zh)} <span class="text-stone-400 font-normal">(${esc(c.code)})</span></td>
           <td class="px-3 py-2 text-stone-500">${esc(c.m49_label)}</td>
           <td class="px-3 py-2 text-stone-500">${esc(c.group_label)}</td>
           <td class="px-3 py-2 font-mono font-semibold text-[#bf462b]">${c.works}</td>
           <td class="px-3 py-2 font-mono">${pct(c.share)}</td>
           <td class="px-3 py-2 font-mono">${Number(c.mean_citations || 0).toFixed(1)}</td>
+          <td class="px-3 py-2 font-mono ${mncsVal >= 1 ? "font-semibold text-[#002147]" : "text-stone-600"}">${mncsVal.toFixed(2)}${mncsEx}</td>
           <td class="px-3 py-2 font-mono">${pct(c.oa_share)}</td>
-        </tr>`
-      ),
+        </tr>`;
+      }),
       data.top_countries_total ?? (data.top_countries || []).length
     );
 
@@ -1250,12 +1351,15 @@
         )
         .join("") || `<div class="text-stone-400">暂无跨国合著样本。</div>`) +
       vipListTail(pairs.length, data.coauthorship_pairs_total || pairs.length, "组连线");
+    });
   }
 
   // ==================== View 4: Authors & Community ====================
   async function loadAuthors() {
+    return runViewLoad("authors", async ({ signal, isStale }) => {
     const sortBy = $("frontier-author-sort")?.value || "prolific";
-    const data = await api(`/api/frontier/authors?${params({ sort_by: sortBy, limit: 100 })}`);
+    const data = await api(`/api/frontier/authors?${params({ sort_by: sortBy, limit: 100 })}`, { signal });
+    if (isStale()) return;
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
 
@@ -1350,12 +1454,15 @@
       ),
       data.total_count ?? (data.items || []).length
     );
+    });
   }
 
   // ==================== View 5: Dual-Metric Highly Cited ====================
   async function loadCited() {
+    return runViewLoad("cited", async ({ signal, isStale }) => {
     const metric = $("frontier-cited-metric")?.value || "lcs";
-    const data = await api(`/api/frontier/highly-cited?${params({ metric, limit: 100 })}`);
+    const data = await api(`/api/frontier/highly-cited?${params({ metric, limit: 100 })}`, { signal });
+    if (isStale()) return;
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
     const items = data.items || [];
@@ -1442,6 +1549,7 @@
       ),
       data.total_count ?? items.length
     );
+    });
   }
 
   // ==================== View 6: Knowledge Flow & Theories ====================
@@ -1562,7 +1670,9 @@
   }
 
   async function loadFlow() {
-    const data = await api(`/api/frontier/knowledge-flow?${params({ social_mode: state.flowSocialMode || "refined" })}`);
+    return runViewLoad("flow", async ({ signal, isStale }) => {
+    const data = await api(`/api/frontier/knowledge-flow?${params({ social_mode: state.flowSocialMode || "refined" })}`, { signal });
+    if (isStale()) return;
     state.flowData = data;
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
@@ -1746,16 +1856,20 @@
       ),
       data.theories_total ?? (data.theories || []).length
     );
+    });
   }
 
   // ==================== View 7: Global South vs Global North ====================
   async function loadNorthSouth() {
+    return runViewLoad("north_south", async ({ signal, isStale }) => {
     const scheme = $("frontier-ns-scheme")?.value || "china_separate";
-    const data = await api(`/api/frontier/north-south?${params({ geography_scheme: scheme })}`);
+    const data = await api(`/api/frontier/north-south?${params({ geography_scheme: scheme })}`, { signal });
+    if (isStale()) return;
     state.nsData = data;
     state.vipLocked = !!data.vip_locked;
     syncVipBanner();
     await renderNorthSouth(data, scheme);
+    });
   }
 
   async function renderNorthSouth(data, scheme) {
@@ -2062,8 +2176,10 @@
   }
 
   async function loadMethods() {
+    return runViewLoad("methods", async ({ signal, isStale }) => {
     const scheme = $("frontier-ns-scheme")?.value || "china_separate";
-    const data = await api(`/api/frontier/methods?${params({ geography_scheme: scheme })}`);
+    const data = await api(`/api/frontier/methods?${params({ geography_scheme: scheme })}`, { signal });
+    if (isStale()) return;
     state.vipLocked = !!data.vip_locked;
     state.methodsData = data;
     syncVipBanner();
@@ -2328,6 +2444,7 @@
 
     // Chart D: North/South or L1-L5 Layer Comparison
     await renderMethodComparison(data, state.methodCompareMode || "group");
+    });
   }
 
   // ==================== View Switcher ====================
@@ -2365,6 +2482,9 @@
 
     const drawer = document.createElement("aside");
     drawer.id = "frontier-drawer";
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    drawer.setAttribute("aria-labelledby", "frontier-drawer-heading");
     drawer.className = "hidden fixed top-0 right-0 h-full w-full sm:w-[540px] bg-white border-l border-[#e5e2dc] z-50 shadow-2xl overflow-y-auto overflow-x-hidden";
     drawer.innerHTML = `
       <div class="sticky top-0 bg-white/95 backdrop-blur border-b border-[#e5e2dc] px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 z-10">
@@ -2681,7 +2801,7 @@
       viewLabel: "总览与界定",
       title: "年度发文量与全局被引演进",
       howToRead: "柱状系列为各年入选核心语料的论文数（左轴），折线为对应发表年份论文截至当前的累计全局被引（右轴）。对比两条曲线时，应注意早年论文累积被引时间更长。",
-      limitation: "最新一至两年受期刊出版排期、索引入库延迟及引文窗口偏短影响，发文量与被引均存在天然截断，不宜直接按同比骤降解读。",
+      limitation: "最新一至两年受出版排期、索引延迟及引文窗口偏短影响存在天然截断；另据 240 篇分层双盲人工核查（双人 κ=0.842），全库规则加权精确率 79.3%、召回率 69.6%，商业订阅交叉刊因 OpenAlex 缺摘要存在一定局部低估。",
       defaultQuestion: "请解读「年度发文量与全局被引演进」这张主图呈现的阶段变化、体量与被引节奏。",
       followUps: [
         "近五年发文量与早年相比呈现什么变化，可能有哪些非因果背景？",
@@ -2739,7 +2859,7 @@
       viewLabel: "国家与议题",
       title: "国家 × 出版议题 RCA 比较优势热力图",
       howToRead: "RCA（显性比较优势）等于某国在某议题的占比除以全球该议题占比。RCA 大于 1 说明该国在该议题上的相对投入高于全球均值，颜色越深相对专长越突出。",
-      limitation: "RCA 属于相对比值指标，当某国总发文量或某单元格篇数较少时，单篇增减就会放大比值波动；分析时应结合国家篇数与当前计数口径（全计数/分数计数）一并判断。",
+      limitation: "RCA 属于相对比值指标，单国或单格篇数偏少时波动较大；跨国影响力比较应结合同年标准化被引（MNCS）并留意单篇极端高引文（如 2019 年 SANRA 量表论文）的拉动效应。",
       defaultQuestion: "请解读「国家 × 出版议题 RCA 比较优势热力图」中主要国家在议题专长上的分化。",
       followUps: [
         "中美英三个发文大国在 RCA 专长议题上有哪些错位？",
@@ -2806,7 +2926,7 @@
       viewLabel: "双口径高被引",
       title: "GCS vs LCS 定位散点图",
       howToRead: "横轴为全库总被引（GCS，反映跨学科传播度），纵轴为语料内互引（LCS，反映出版学同行内部的直接引用共识）。越靠右上方越具双口径影响力，右下偏外溢，左上偏学科内核心。",
-      limitation: "LCS 仅统计本观测库 L1–L5 入选论文内部的互相引用，受语料边界与参考文献解析完整度约束；发表越早的论文在两个轴向上通常都拥有更长的累计窗口。",
+      limitation: "LCS 仅统计本观测库 L1+L2 入选论文内部的互相引用，受语料边界与参考文献解析完整度约束；发表越早的论文在两个轴向上通常都拥有更长的累计窗口。",
       defaultQuestion: "请解读「GCS vs LCS 定位散点图」中学科内奠基文献与跨学科出圈文献的分布差异。",
       followUps: [
         "哪些论文同时处于高 GCS 与高 LCS 的双高位置？",
@@ -2866,7 +2986,7 @@
       viewLabel: "全球南方 vs 北方",
       title: "议题偏好镜像差（南方占比 − 北方占比）",
       howToRead: "横轴为全球南方议题占比减去全球北方议题占比的百分点差值。条形向右延伸表示南方研究在该议题的相对比重更高，向左延伸表示北方研究相对更集中。",
-      limitation: "结果高度依赖当前所选地理分组口径（例如中国是否单列）以及 L1–L5 语料对非英语期刊的覆盖度；占比差反映相对侧重，不直接等同于绝对发文篇数高低。",
+      limitation: "结果高度依赖当前所选地理分组口径（例如中国是否单列）以及 L1+L2 英文主流出版期刊的覆盖范围；占比差反映相对侧重，不直接等同于绝对发文篇数高低。",
       defaultQuestion: "请解读「议题偏好镜像差」中全球南方与全球北方在研究关注点上的结构性差异。",
       followUps: [
         "南方和北方各自相对最突出的两三个议题，反映出哪些实践关切差异？",
@@ -2895,7 +3015,7 @@
       viewLabel: "研究方法",
       title: "国家 × 研究方法分布（Top 15 发文国）",
       howToRead: "热力格数值表示某国在已识别研究方法的论文中采用该类方法（M01–M08）的占比。因混合方法论文会同时计入多类方法，同一国家各列占比之和可以超过 100%。",
-      limitation: "方法识别基于标题与摘要的规则匹配，各国摘要规范度不同导致方法识别率存在明显差异，且未写明方法的实证或综述文章未纳入分母，跨国对比需结合识别率审慎解读。",
+      limitation: "方法识别基于标题与摘要规则匹配。240 篇双盲审计中的 110 篇人工共识核心论文同步核查显示，自动方法标签仅覆盖 40.9%（45/110），且与单人人工编码重合率仅 57.8%–62.2%，当前结果仅作探索性分布参考，不宜直接支撑细粒度研究方法演变推断。",
       defaultQuestion: "请解读「国家 × 研究方法分布」中主要发文国的研究方法偏好与结构差异。",
       followUps: [
         "中美英德巴五国在研究方法组合上各有什么鲜明特征？",
@@ -2929,8 +3049,8 @@
   state.activeAiAnswerRaw = "";
 
   function getActiveSliceLabel() {
-    const scopeMap = { filtered: "L1–L5 过滤核心", strict: "严格 L1", reference: "全量 L1–L5 参照" };
-    const scope = scopeMap[$("frontier-scope")?.value || "filtered"] || "L1–L5 过滤核心";
+    const scopeMap = { filtered: "L1+L2 过滤核心", strict: "严格 L1", reference: "全量 L1+L2 参照" };
+    const scope = scopeMap[$("frontier-scope")?.value || "filtered"] || "L1+L2 过滤核心";
     const fy = $("frontier-from")?.value || "2016";
     const ty = $("frontier-to")?.value || "2026";
     const parts = [`${fy}–${ty}`, scope];
@@ -3431,16 +3551,22 @@
         });
       });
       let lastWasMobile = isMobile();
+      let resizeTimer = null;
       window.addEventListener("resize", () => {
-        const nowMobile = isMobile();
-        if (nowMobile !== lastWasMobile) {
-          lastWasMobile = nowMobile;
-          switchView(state.view);
-          return;
-        }
-        Object.values(state.charts).forEach((ch) => {
-          try { ch.resize(); } catch (_) {}
-        });
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          const nowMobile = isMobile();
+          if (nowMobile !== lastWasMobile) {
+            lastWasMobile = nowMobile;
+            switchView(state.view);
+            return;
+          }
+          Object.entries(state.charts).forEach(([domId, ch]) => {
+            const el = $(domId);
+            if (!el || el.clientWidth <= 0) return;
+            try { ch.resize(); } catch (_) {}
+          });
+        }, 120);
       });
       state.mounted = true;
     }
@@ -3449,6 +3575,22 @@
       window.__pendingFrontierView = "";
     }
     switchView(state.view);
+  }
+
+  function closeDrawers() {
+    let closed = false;
+    const aiDrawer = $("frontier-ai-drawer");
+    if (aiDrawer && !aiDrawer.classList.contains("hidden")) {
+      closeChartAiDrawer();
+      closed = true;
+    }
+    const evDrawer = $("frontier-drawer");
+    if (evDrawer && !evDrawer.classList.contains("hidden")) {
+      evDrawer.classList.add("hidden");
+      $("frontier-drawer-backdrop")?.classList.add("hidden");
+      closed = true;
+    }
+    return closed;
   }
 
   async function refreshAuth() {
@@ -3464,5 +3606,5 @@
     switchView(state.view);
   }
 
-  window.FrontierWorkspace = { mount, switchView, openWork, openAuthor, refreshAuth };
+  window.FrontierWorkspace = { mount, switchView, openWork, openAuthor, refreshAuth, closeDrawers };
 })();

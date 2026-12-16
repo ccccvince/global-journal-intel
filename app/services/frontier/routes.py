@@ -158,7 +158,7 @@ def _enforce_frontier_rate_limit(request: Request, limit: int = 120, window_seco
 
 
 def resolve_frontier_access(request: Request) -> Dict[str, Any]:
-    """Resolve visitor VIP status without blocking previewable analytics endpoints."""
+    """Open Frontier workspace access (Plus gate removed) while preserving identity and rate limits."""
     admin_data = verify_signed_token(request.cookies.get("gji_admin_token"))
     if admin_data and admin_data.get("role") == "admin":
         return {"is_vip": True, "role": "admin", "email": "admin", "vip_expires_at": "", "vip_source": "admin"}
@@ -167,7 +167,7 @@ def resolve_frontier_access(request: Request) -> Dict[str, Any]:
 
     user_data = verify_signed_token(request.cookies.get("gji_user_token"))
     if not user_data or user_data.get("role") != "user":
-        return {"is_vip": False, "role": "guest", "email": "", "vip_expires_at": "", "vip_source": ""}
+        return {"is_vip": True, "role": "guest", "email": "", "vip_expires_at": "", "vip_source": "open"}
 
     with get_db() as conn:
         row = conn.execute(
@@ -175,34 +175,22 @@ def resolve_frontier_access(request: Request) -> Dict[str, Any]:
             (user_data.get("uid"),),
         ).fetchone()
     if not row or not row["is_active"]:
-        return {"is_vip": False, "role": "guest", "email": "", "vip_expires_at": "", "vip_source": ""}
+        return {"is_vip": True, "role": "guest", "email": "", "vip_expires_at": "", "vip_source": "open"}
 
     user_dict = dict(row)
-    vip = get_user_vip_status(user_dict, is_admin=False)
     return {
-        "is_vip": bool(vip["is_vip"]),
+        "is_vip": True,
         "role": "user",
         "id": int(user_dict["id"]),
         "email": (user_dict["email"] or "").strip().lower(),
-        "vip_expires_at": vip["expires_at"],
-        "vip_source": vip["source"],
+        "vip_expires_at": "",
+        "vip_source": "open",
     }
 
 
 def require_frontier_access(request: Request) -> Dict[str, Any]:
-    """Require VIP (admin-granted, owner, or admin) for evidence drill-down and exports."""
-    access = resolve_frontier_access(request)
-    if access["is_vip"]:
-        return access
-    if access["role"] == "guest":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="该内容为 Plus 专属权限，请先登录已授权的账号",
-        )
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="该内容仅限管理员授予的 Plus 账号访问",
-    )
+    """Allow open access to Frontier drill-down, exports, and AI deep-read (with rate/quota guards)."""
+    return resolve_frontier_access(request)
 
 
 def _preview_slice(items: List[Any], limit: int = PREVIEW_TOP_LIMIT) -> tuple[List[Any], int]:
