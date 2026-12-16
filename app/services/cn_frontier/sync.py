@@ -189,6 +189,7 @@ def _clean_html_text(raw: str) -> str:
     s = re.sub(r"<style[^>]*>.*?</style>", " ", s, flags=re.I | re.S)
     s = re.sub(r"<[^>]+>", " ", s)
     s = html.unescape(s)
+    s = re.sub(r"#br#", " ", s, flags=re.I)
     s = s.replace("\ue551", " ").replace("\u3000", " ").replace("\xa0", " ").replace("\x04", " ")
     return re.sub(r"\s+", " ", s).strip()
 
@@ -404,8 +405,9 @@ def parse_magtech_issue(html_text: str, issue_url: str, journal_name: str, fallb
         if am:
             authors = _split_cn_authors(_clean_html_text(am.group(1)))
 
-        ym = re.search(r"/Y(20\d{2})/", full_url) or re.search(r"\b(20[0-3]\d)\b", seg)
-        yr = int(ym.group(1)) if ym else fallback_year
+        ym = re.search(r"/Y(20[0-2]\d)/", full_url) or re.search(r"\b(20(?:0\d|1\d|2[0-6]))\b", seg)
+        cand_yr = int(ym.group(1)) if ym else fallback_year
+        yr = cand_yr if 1980 <= cand_yr <= 2026 else fallback_year
 
         articles.append(
             {

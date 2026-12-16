@@ -952,10 +952,20 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
     with get_cn_frontier_db() as conn:
         jmap = {int(r["id"]): dict(r) for r in conn.execute("SELECT id, name, layer, core_tier FROM cn_journals").fetchall()}
         rows = conn.execute(
-            "SELECT id, title, journal_id, journal_name, layer, keywords_json, abstract, fund_raw, institutions_json FROM cn_works"
+            "SELECT id, title, pub_year, pub_date, cnki_url, journal_id, journal_name, layer, keywords_json, abstract, fund_raw, institutions_json FROM cn_works"
         ).fetchall()
         for r in rows:
             wid = int(r["id"])
+            clean_title = re.sub(r"\s+", " ", re.sub(r"#br#", " ", r["title"] or "", flags=re.I)).strip()
+            clean_abs = re.sub(r"\s+", " ", re.sub(r"#br#", " ", r["abstract"] or "", flags=re.I)).strip()
+            pub_year = int(r["pub_year"] or 0)
+            if pub_year > 2026:
+                ym = (
+                    re.search(r"/Y(20[0-2]\d)/", r["cnki_url"] or "")
+                    or re.search(r"\b(20(?:0\d|1\d|2[0-6]))\b", r["pub_date"] or "")
+                    or re.search(r"\b(20(?:0\d|1\d|2[0-6]))\b", r["cnki_url"] or "")
+                )
+                pub_year = int(ym.group(1)) if ym else 2025
             jrow = jmap.get(int(r["journal_id"])) if r["journal_id"] else None
             layer = jrow["layer"] if jrow else r["layer"]
             jname = jrow["name"] if jrow else (r["journal_name"] or "")
@@ -969,7 +979,7 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                 if ni and ni not in seen_ri:
                     seen_ri.add(ni)
                     insts.append(ni)
-            cls = classify_cn_work(r["title"], kws, r["abstract"] or "", layer, journal_name=jname)
+            cls = classify_cn_work(clean_title, kws, clean_abs, layer, journal_name=jname)
             prov = ""
             for inst in insts:
                 prov = infer_province(inst)
@@ -979,6 +989,7 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
             conn.execute(
                 """
                 UPDATE cn_works SET
+                    title = ?, abstract = ?, pub_year = ?,
                     layer = ?, core_tier = ?, institutions_json = ?, first_institution = ?, province = ?, inst_type = ?,
                     keywords_json = ?, fund_level = ?,
                     pub_relevance = ?, article_type = ?, research_object = ?, research_orientation = ?,
@@ -987,6 +998,7 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                 WHERE id = ?
                 """,
                 (
+                    clean_title, clean_abs, pub_year,
                     layer, core_tier, json.dumps(insts, ensure_ascii=False), first_inst, prov, infer_inst_type(first_inst),
                     json.dumps(kws, ensure_ascii=False), infer_fund_level(r["fund_raw"] or ""),
                     cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],

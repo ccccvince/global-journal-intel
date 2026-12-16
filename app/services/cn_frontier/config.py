@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Tuple
 
-CN_WORKSPACE_VERSION = "2.0.0"
+CN_WORKSPACE_VERSION = "2.0.1"
 
 CN_LAYERS: Dict[str, Dict[str, str]] = {
     "cn_l1_core": {
