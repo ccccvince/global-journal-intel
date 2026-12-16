@@ -66,6 +66,8 @@ from .services.frontier.routes import (
     router as frontier_router,
 )
 from .services.frontier.sync import sync_frontier
+from .services.cn_frontier.db import init_cn_frontier_db
+from .services.cn_frontier.routes import cn_admin_router, cn_router
 from .services.article_reader import (
     fetch_and_cache_intel_article,
     repair_existing_google_news_urls,
@@ -389,6 +391,7 @@ async def lifespan(_: FastAPI):
     ensure_dirs()
     init_db()
     init_frontier_db()
+    init_cn_frontier_db()
     seed_database()
 
     hours = int(os.getenv("AUTO_FETCH_HOURS", "24"))
@@ -500,6 +503,8 @@ app = FastAPI(
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(frontier_router)
 app.include_router(frontier_admin_router)
+app.include_router(cn_router)
+app.include_router(cn_admin_router)
 
 
 @app.middleware("http")

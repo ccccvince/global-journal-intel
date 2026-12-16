@@ -284,9 +284,61 @@ window.isFrontierVip = function isFrontierVip() {
 window.openFrontierView = function openFrontierView(view) {
   window.__pendingFrontierView = view;
   switchMainTab("frontier");
+  switchFrontierRegion("intl");
   if (window.FrontierWorkspace?.switchView) {
     window.__pendingFrontierView = "";
     window.FrontierWorkspace.switchView(view);
+  }
+};
+
+window.openCnFrontierView = function openCnFrontierView(subView = "overview") {
+  switchMainTab("frontier");
+  switchFrontierRegion("cn", subView);
+};
+
+window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
+  const target = region === "cn" ? "cn" : "intl";
+  state.frontierRegion = target;
+  document.getElementById("frontier-workspace-intl")?.classList.toggle("hidden", target !== "intl");
+  document.getElementById("frontier-workspace-cn")?.classList.toggle("hidden", target !== "cn");
+  document.getElementById("frontier-snapshot-label")?.classList.toggle("hidden", target !== "intl");
+  document.getElementById("cn-frontier-snapshot-label")?.classList.toggle("hidden", target !== "cn");
+  const heading = document.getElementById("frontier-main-heading");
+  const desc = document.getElementById("frontier-main-desc");
+  if (heading) {
+    heading.textContent = target === "cn" ? "中国国内出版学研究前沿工作区" : "全球出版学研究前沿工作区";
+  }
+  if (desc) {
+    desc.textContent = target === "cn"
+      ? "放宽核心限制，分门别类覆盖 CN-L1 出版核心（10 刊）、CN-L2 出版普刊（14 刊）、CN-L3 图情交叉（13 刊）与 CN-L4 新传交叉（10 刊），支持知网/CSSCI 批量导入、共词聚类、省市机构合作、基金分析与中外前沿对照。"
+      : "收录 16 种核心与交叉期刊（L1 出版学专业刊 6 种 + L2 邻近交叉刊 10 种），全面开放期刊前沿、国家分布、作者合作、高被引论文、知识流动、南北对比与研究方法分析。点击图表或列表条目可直接下钻论文与导出数据。";
+  }
+  document.querySelectorAll(".frontier-region-btn").forEach((btn) => {
+    const on = btn.dataset.frontierRegion === target;
+    btn.classList.toggle("bg-[#002147]", on);
+    btn.classList.toggle("text-white", on);
+    btn.classList.toggle("text-[#374151]", !on);
+  });
+  if (target === "cn") {
+    if (window.CnFrontierWorkspace) {
+      window.CnFrontierWorkspace.mount(cnSubView);
+    } else if (!state.cnFrontierLoading) {
+      state.cnFrontierLoading = true;
+      const script = document.createElement("script");
+      script.src = "/static/cn_frontier.js?v=20261216_03";
+      script.onload = () => {
+        state.cnFrontierLoading = false;
+        window.CnFrontierWorkspace?.mount(cnSubView);
+      };
+      script.onerror = () => {
+        state.cnFrontierLoading = false;
+        script.remove();
+        showToast("中国国内工作区脚本加载失败，请刷新重试", true);
+      };
+      document.body.appendChild(script);
+    }
+  } else if (window.FrontierWorkspace) {
+    window.FrontierWorkspace.mount();
   }
 };
 
@@ -315,7 +367,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261216_02";
+      script.src = "/static/frontier.js?v=20261216_03";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -4368,6 +4420,9 @@ function bindEvents() {
       closeArticleReader();
       return;
     }
+    if (window.CnFrontierWorkspace?.closeDrawers?.()) {
+      return;
+    }
     if (window.FrontierWorkspace?.closeDrawers?.()) {
       return;
     }
@@ -4382,7 +4437,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261216_02", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261216_03", "/static/cn_frontier.js?v=20261216_03", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";
@@ -4677,15 +4732,24 @@ document.addEventListener("click", (e) => {
     setJournalMode("pub");
   } finally {
     if (window.dismissEditorialSplash) window.dismissEditorialSplash(false);
+    const wantsCnFrontier =
+      window.location.hash === "#cn-frontier" ||
+      new URLSearchParams(window.location.search).get("tab") === "cn-frontier";
     const wantsFrontier =
+      wantsCnFrontier ||
       window.location.hash === "#frontier" ||
       new URLSearchParams(window.location.search).get("tab") === "frontier";
     if (wantsFrontier) {
       switchMainTab("frontier");
+      if (wantsCnFrontier) switchFrontierRegion("cn", "overview");
     }
     window.addEventListener("hashchange", () => {
-      if (window.location.hash === "#frontier" && state.currentMainTab !== "frontier") {
+      if (window.location.hash === "#cn-frontier") {
         switchMainTab("frontier");
+        switchFrontierRegion("cn", "overview");
+      } else if (window.location.hash === "#frontier" && state.currentMainTab !== "frontier") {
+        switchMainTab("frontier");
+        switchFrontierRegion("intl");
       }
     });
   }

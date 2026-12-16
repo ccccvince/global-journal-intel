@@ -1,0 +1,194 @@
+"""SQLite storage, schema migrations, and built-in 4-layer journal seeding for the CN Frontier workspace."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator
+
+from .config import CN_JOURNALS, CN_WORKSPACE_VERSION
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+DATA_DIR = Path(os.getenv("GPI_DATA_DIR", str(BASE_DIR / "data")))
+CN_FRONTIER_DB_PATH = DATA_DIR / "cn_frontier.db"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def ensure_cn_frontier_dirs() -> None:
+    CN_FRONTIER_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+
+def get_cn_frontier_connection() -> sqlite3.Connection:
+    ensure_cn_frontier_dirs()
+    conn = sqlite3.connect(CN_FRONTIER_DB_PATH, timeout=25.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA busy_timeout = 15000;")
+    return conn
+
+
+@contextmanager
+def get_cn_frontier_db() -> Iterator[sqlite3.Connection]:
+    conn = get_cn_frontier_connection()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_cn_frontier_db() -> None:
+    ensure_cn_frontier_dirs()
+    with get_cn_frontier_db() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS cn_journals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                issn TEXT DEFAULT '',
+                layer TEXT NOT NULL DEFAULT 'cn_l2_general',
+                core_tier TEXT DEFAULT '普刊',
+                publisher TEXT DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                note TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS cn_import_batches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                filename TEXT NOT NULL,
+                source_format TEXT DEFAULT '',
+                total_parsed INTEGER NOT NULL DEFAULT 0,
+                inserted_count INTEGER NOT NULL DEFAULT 0,
+                updated_count INTEGER NOT NULL DEFAULT 0,
+                skipped_count INTEGER NOT NULL DEFAULT 0,
+                note TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS cn_works (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dedup_key TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                journal_id INTEGER REFERENCES cn_journals(id) ON DELETE SET NULL,
+                journal_name TEXT NOT NULL,
+                layer TEXT NOT NULL DEFAULT 'cn_l2_general',
+                core_tier TEXT DEFAULT '',
+                pub_year INTEGER NOT NULL DEFAULT 0,
+                pub_date TEXT DEFAULT '',
+                authors_json TEXT NOT NULL DEFAULT '[]',
+                institutions_json TEXT NOT NULL DEFAULT '[]',
+                first_institution TEXT DEFAULT '',
+                province TEXT DEFAULT '',
+                inst_type TEXT DEFAULT 'other',
+                keywords_json TEXT NOT NULL DEFAULT '[]',
+                abstract TEXT DEFAULT '',
+                fund_raw TEXT DEFAULT '',
+                fund_level TEXT NOT NULL DEFAULT 'unfunded',
+                citations INTEGER NOT NULL DEFAULT 0,
+                downloads INTEGER NOT NULL DEFAULT 0,
+                doi TEXT DEFAULT '',
+                cnki_url TEXT DEFAULT '',
+                doc_type TEXT NOT NULL DEFAULT 'article',
+                scope_class TEXT NOT NULL DEFAULT 'core_publishing',
+                scope_reason TEXT DEFAULT '',
+                human_final_scope TEXT DEFAULT '',
+                import_batch_id INTEGER REFERENCES cn_import_batches(id) ON DELETE SET NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_cn_works_year ON cn_works(pub_year);
+            CREATE INDEX IF NOT EXISTS idx_cn_works_layer ON cn_works(layer);
+            CREATE INDEX IF NOT EXISTS idx_cn_works_scope ON cn_works(scope_class);
+            CREATE INDEX IF NOT EXISTS idx_cn_works_journal ON cn_works(journal_id);
+            CREATE INDEX IF NOT EXISTS idx_cn_works_province ON cn_works(province);
+            CREATE INDEX IF NOT EXISTS idx_cn_works_fund ON cn_works(fund_level);
+            CREATE INDEX IF NOT EXISTS idx_cn_works_batch ON cn_works(import_batch_id);
+
+            CREATE TABLE IF NOT EXISTS cn_work_authors (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                author_name TEXT NOT NULL,
+                author_order INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (work_id, author_name)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cn_wa_name ON cn_work_authors(author_name);
+
+            CREATE TABLE IF NOT EXISTS cn_work_institutions (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                institution_name TEXT NOT NULL,
+                province TEXT DEFAULT '',
+                inst_type TEXT DEFAULT 'other',
+                inst_order INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (work_id, institution_name)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cn_wi_name ON cn_work_institutions(institution_name);
+            CREATE INDEX IF NOT EXISTS idx_cn_wi_prov ON cn_work_institutions(province);
+
+            CREATE TABLE IF NOT EXISTS cn_work_keywords (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                keyword TEXT NOT NULL,
+                PRIMARY KEY (work_id, keyword)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cn_wk_kw ON cn_work_keywords(keyword);
+
+            CREATE TABLE IF NOT EXISTS cn_work_domains (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                domain_code TEXT NOT NULL,
+                PRIMARY KEY (work_id, domain_code)
+            );
+
+            CREATE TABLE IF NOT EXISTS cn_work_topics (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                topic_code TEXT NOT NULL,
+                PRIMARY KEY (work_id, topic_code)
+            );
+
+            CREATE TABLE IF NOT EXISTS cn_work_methods (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                method_code TEXT NOT NULL,
+                PRIMARY KEY (work_id, method_code)
+            );
+
+            CREATE TABLE IF NOT EXISTS cn_analysis_cache (
+                cache_key TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS cn_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            """
+        )
+
+        now = _now()
+        for j in CN_JOURNALS:
+            conn.execute(
+                """
+                INSERT INTO cn_journals (name, issn, layer, core_tier, publisher, enabled, note, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET
+                    issn = CASE WHEN cn_journals.issn = '' THEN excluded.issn ELSE cn_journals.issn END,
+                    publisher = CASE WHEN cn_journals.publisher = '' THEN excluded.publisher ELSE cn_journals.publisher END,
+                    note = CASE WHEN cn_journals.note = '' THEN excluded.note ELSE cn_journals.note END
+                """,
+                (j["name"], j.get("issn", ""), j["layer"], j.get("core_tier", "普刊"), j.get("publisher", ""), j.get("note", ""), now, now),
+            )
+
+        conn.execute(
+            "INSERT INTO cn_meta (key, value) VALUES ('workspace_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (CN_WORKSPACE_VERSION,),
+        )

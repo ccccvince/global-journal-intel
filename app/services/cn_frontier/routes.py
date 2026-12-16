@@ -1,0 +1,436 @@
+"""FastAPI routers (foreground open read-only + admin import/journal management) for CN Frontier Workspace."""
+
+from __future__ import annotations
+
+import csv
+import io
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from ..frontier.routes import _enforce_frontier_rate_limit, require_frontier_admin
+from .analytics import (
+    clear_cn_analysis_cache,
+    get_cn_authors,
+    get_cn_compare_intl,
+    get_cn_funds_and_cited,
+    get_cn_journals_and_topics,
+    get_cn_meta,
+    get_cn_overview,
+    get_cn_regions_and_insts,
+    list_cn_works,
+)
+from .config import CN_LAYERS, CN_SCOPE_MODES
+from .db import get_cn_frontier_db
+from .importer import build_excel_template_bytes, import_cn_records, normalize_journal_name, reclassify_all_cn_works
+
+cn_router = APIRouter(prefix="/api/cn-frontier", tags=["cn-frontier"])
+cn_admin_router = APIRouter(prefix="/api/admin/cn-frontier", tags=["cn-frontier-admin"], dependencies=[Depends(require_frontier_admin)])
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+def _validate_cn_slice(scope_mode: str, from_year: int, to_year: int) -> None:
+    if scope_mode not in CN_SCOPE_MODES:
+        raise HTTPException(status_code=400, detail="未知国内语料口径")
+    if from_year > to_year:
+        raise HTTPException(status_code=400, detail="起始年份不能晚于结束年份")
+
+
+# ---------------------------------------------------------------------------
+# Foreground Open Read-Only Endpoints
+# ---------------------------------------------------------------------------
+
+@cn_router.get("/meta")
+def cn_frontier_meta(request: Request) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    return get_cn_meta()
+
+
+@cn_router.get("/overview")
+def cn_frontier_overview(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_overview(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level)
+
+
+@cn_router.get("/journals-topics")
+def cn_frontier_journals_topics(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_journals_and_topics(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level)
+
+
+@cn_router.get("/regions-insts")
+def cn_frontier_regions_insts(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+    inst_type: str = Query(""),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_regions_and_insts(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, inst_type)
+
+
+@cn_router.get("/authors")
+def cn_frontier_authors(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+    sort_by: str = Query("works", pattern="^(works|citations|downloads)$"),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_authors(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, sort_by)
+
+
+@cn_router.get("/funds-cited")
+def cn_frontier_funds_cited(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+    metric: str = Query("citations", pattern="^(citations|downloads|recent)$"),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_funds_and_cited(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, metric)
+
+
+@cn_router.get("/compare-intl")
+def cn_frontier_compare_intl(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_compare_intl(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm)
+
+
+@cn_router.get("/works")
+def cn_frontier_works(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    layer: str = Query(""),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    topic_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+    province: str = Query(""),
+    inst_type: str = Query(""),
+    journal_id: Optional[int] = Query(None, ge=1),
+    institution: str = Query(""),
+    author_name: str = Query(""),
+    keyword: str = Query(""),
+    q: str = Query(""),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=1, le=100),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return list_cn_works(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year, layer=layer,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        domain_code=domain_code, topic_code=topic_code, method_code=method_code,
+        fund_level=fund_level, province=province, inst_type=inst_type,
+        journal_id=journal_id, institution=institution, author_name=author_name,
+        keyword=keyword, q=q, page=page, per_page=per_page,
+    )
+
+
+@cn_router.get("/export/works.csv")
+def export_cn_works_csv(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+) -> Response:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    data = list_cn_works(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level,
+        page=1, per_page=5000,
+    )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["题名", "期刊", "层级", "收录级别", "年份", "作者", "第一机构", "省份", "关键词", "基金级别", "被引", "下载", "DOI"])
+    for w in data["items"]:
+        writer.writerow([
+            w["title"], w["journal_name"], w["layer_code"], w["core_tier"], w["pub_year"],
+            "; ".join(w["authors"]), w["first_institution"], w["province"],
+            "; ".join(w["keywords"]), w["fund_label"], w["citations"], w["downloads"], w["doi"],
+        ])
+    return Response(
+        content=("\ufeff" + buf.getvalue()).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="cn_publishing_frontier_{from_year}_{to_year}.csv"'},
+    )
+
+
+@cn_router.get("/export/bibtex")
+def export_cn_works_bibtex(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+) -> Response:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    data = list_cn_works(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level,
+        page=1, per_page=2000,
+    )
+    entries = []
+    for w in data["items"]:
+        authors = " and ".join(w["authors"]) if w["authors"] else "Unknown"
+        kws = ", ".join(w["keywords"])
+        entries.append(
+            f"@article{{cn_pub_{w['id']},\n"
+            f"  title = {{{w['title']}}},\n"
+            f"  author = {{{authors}}},\n"
+            f"  journal = {{{w['journal_name']}}},\n"
+            f"  year = {{{w['pub_year']}}},\n"
+            + (f"  keywords = {{{kws}}},\n" if kws else "")
+            + (f"  doi = {{{w['doi']}}},\n" if w["doi"] else "")
+            + "}"
+        )
+    return Response(
+        content="\n\n".join(entries).encode("utf-8"),
+        media_type="application/x-bibtex; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="cn_publishing_frontier_{from_year}_{to_year}.bib"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Admin Import, Batch & 4-Layer Journal Management Endpoints
+# ---------------------------------------------------------------------------
+
+class CnJournalCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    issn: str = Field("", max_length=32)
+    layer: str = Field("cn_l2_general")
+    core_tier: str = Field("普刊", max_length=40)
+    publisher: str = Field("", max_length=120)
+    note: str = Field("", max_length=300)
+
+
+class CnJournalUpdate(BaseModel):
+    layer: Optional[str] = None
+    core_tier: Optional[str] = Field(None, max_length=40)
+    enabled: Optional[int] = Field(None, ge=0, le=1)
+    note: Optional[str] = Field(None, max_length=300)
+
+
+@cn_admin_router.get("/template.xlsx")
+def admin_cn_template() -> Response:
+    return Response(
+        content=build_excel_template_bytes(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="cn_publishing_import_template.xlsx"'},
+    )
+
+
+@cn_admin_router.post("/import")
+async def admin_cn_import(
+    files: List[UploadFile] = File(...),
+    default_layer: str = Form(""),
+    note: str = Form(""),
+) -> Dict[str, Any]:
+    if not files:
+        raise HTTPException(status_code=400, detail="请至少选择一个导出文件")
+    if default_layer and default_layer not in CN_LAYERS:
+        raise HTTPException(status_code=400, detail="未知默认层级")
+    results = []
+    tot_parsed = tot_ins = tot_upd = tot_skip = 0
+    for f in files:
+        raw = await f.read()
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail=f"文件 {f.filename} 超过 50MB 限制")
+        res = import_cn_records(f.filename or "upload.txt", raw, default_layer=default_layer, note=note)
+        results.append(res)
+        tot_parsed += res["total_parsed"]
+        tot_ins += res["inserted"]
+        tot_upd += res["updated"]
+        tot_skip += res["skipped"]
+    return {
+        "files": len(results),
+        "total_parsed": tot_parsed,
+        "inserted": tot_ins,
+        "updated": tot_upd,
+        "skipped": tot_skip,
+        "results": results,
+    }
+
+
+@cn_admin_router.get("/batches")
+def admin_cn_batches() -> Dict[str, Any]:
+    with get_cn_frontier_db() as conn:
+        rows = conn.execute("SELECT * FROM cn_import_batches ORDER BY id DESC LIMIT 50").fetchall()
+    return {"items": [dict(r) for r in rows]}
+
+
+@cn_admin_router.delete("/batches/{batch_id}")
+def admin_cn_delete_batch(batch_id: int) -> Dict[str, Any]:
+    with get_cn_frontier_db() as conn:
+        deleted_works = conn.execute("DELETE FROM cn_works WHERE import_batch_id = ?", (batch_id,)).rowcount
+        deleted_batch = conn.execute("DELETE FROM cn_import_batches WHERE id = ?", (batch_id,)).rowcount
+        conn.execute("DELETE FROM cn_analysis_cache")
+    if not deleted_batch:
+        raise HTTPException(status_code=404, detail="导入批次不存在")
+    return {"deleted_batch": batch_id, "deleted_works": deleted_works}
+
+
+@cn_admin_router.get("/journals")
+def admin_cn_journals(layer: str = Query("")) -> Dict[str, Any]:
+    with get_cn_frontier_db() as conn:
+        sql = """
+            SELECT j.*,
+                   (SELECT COUNT(*) FROM cn_works w WHERE w.journal_id = j.id) AS works_count
+            FROM cn_journals j
+        """
+        params: List[Any] = []
+        if layer:
+            sql += " WHERE j.layer = ?"
+            params.append(layer)
+        sql += " ORDER BY j.layer, j.enabled DESC, works_count DESC, j.name"
+        rows = conn.execute(sql, params).fetchall()
+    return {"items": [dict(r) for r in rows]}
+
+
+@cn_admin_router.post("/journals")
+def admin_cn_add_journal(payload: CnJournalCreate) -> Dict[str, Any]:
+    if payload.layer not in CN_LAYERS:
+        raise HTTPException(status_code=400, detail="无效层级，请选择 CN-L1～CN-L4")
+    name = normalize_journal_name(payload.name)
+    if not name:
+        raise HTTPException(status_code=400, detail="期刊名不能为空")
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    with get_cn_frontier_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO cn_journals (name, issn, layer, core_tier, publisher, enabled, note, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
+            ON CONFLICT(name) DO UPDATE SET
+                issn = excluded.issn,
+                layer = excluded.layer,
+                core_tier = excluded.core_tier,
+                publisher = excluded.publisher,
+                note = excluded.note,
+                enabled = 1,
+                updated_at = excluded.updated_at
+            """,
+            (name, payload.issn.strip(), payload.layer, payload.core_tier.strip(), payload.publisher.strip(), payload.note.strip(), now, now),
+        )
+        row = conn.execute("SELECT * FROM cn_journals WHERE name = ?", (name,)).fetchone()
+        conn.execute("DELETE FROM cn_analysis_cache")
+    return {"item": dict(row)}
+
+
+@cn_admin_router.patch("/journals/{journal_id}")
+def admin_cn_update_journal(journal_id: int, payload: CnJournalUpdate) -> Dict[str, Any]:
+    updates = []
+    params: List[Any] = []
+    if payload.layer is not None:
+        if payload.layer not in CN_LAYERS:
+            raise HTTPException(status_code=400, detail="无效层级")
+        updates.append("layer = ?")
+        params.append(payload.layer)
+    if payload.core_tier is not None:
+        updates.append("core_tier = ?")
+        params.append(payload.core_tier.strip())
+    if payload.enabled is not None:
+        updates.append("enabled = ?")
+        params.append(int(payload.enabled))
+    if payload.note is not None:
+        updates.append("note = ?")
+        params.append(payload.note.strip())
+    if not updates:
+        raise HTTPException(status_code=400, detail="无修改字段")
+    from datetime import datetime, timezone
+    updates.append("updated_at = ?")
+    params.append(datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
+    params.append(journal_id)
+    with get_cn_frontier_db() as conn:
+        cur = conn.execute(f"UPDATE cn_journals SET {', '.join(updates)} WHERE id = ?", params)
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="期刊不存在")
+        row = conn.execute("SELECT * FROM cn_journals WHERE id = ?", (journal_id,)).fetchone()
+        conn.execute("DELETE FROM cn_analysis_cache")
+    return {"item": dict(row)}
+
+
+@cn_admin_router.post("/reclassify")
+def admin_cn_reclassify() -> Dict[str, Any]:
+    return reclassify_all_cn_works()

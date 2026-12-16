@@ -63,7 +63,8 @@
     <nav class="bg-white border-b border-[#e5e2dc] sticky top-0 z-20">
       <div class="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-xs">
         <a href="#sec-health" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">监控与备份</a>
-        <a href="#sec-frontier" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">出版学前沿</a>
+        <a href="#sec-frontier" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">国际出版前沿</a>
+        <a href="#sec-cn-frontier" class="px-2.5 py-1 rounded bg-[#eef3f8] hover:bg-[#002147] hover:text-white border border-[#cbd5e1] text-[#002147] font-medium transition">中国国内工作区</a>
         <a href="#sec-intel" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">情报条目管理</a>
         <a href="#sec-short-drama" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">短剧/网文/游戏矩阵</a>
         <a href="#sec-pdf" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">年报 PDF 精洗</a>
@@ -176,6 +177,101 @@
             <button type="button" id="btn-frontier-borderline" class="px-2.5 py-1 rounded border border-stone-300 text-xs">加载待审</button>
           </div>
           <div id="frontier-admin-borderline" class="space-y-2 text-xs max-h-80 overflow-y-auto"></div>
+        </div>
+      </section>
+
+      <!-- Chinese Domestic Frontier Workspace Control (CN-L1~CN-L4) -->
+      <section id="sec-cn-frontier" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-semibold tracking-wider text-[#002147] uppercase">DOMESTIC PUBLISHING STUDIES · CN-L1 ~ CN-L4</div>
+            <h2 class="font-editorial text-base font-bold text-[#1c1917]">中国国内工作区语料导入与四层期刊分类管理</h2>
+            <p class="text-xs text-stone-500 mt-0.5">独立 cn_frontier.db；支持批量上传知网 CNKI（RefWorks/NoteExpress/自定义 .txt/.xlsx/.csv）、CSSCI 文本、RIS、BibTeX 或 .zip 打包文件，自动去重、分层归类（CN-L1 出版核心 / CN-L2 出版普刊 / CN-L3 图情交叉 / CN-L4 新传交叉）与省市机构解析。</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <a href="/api/admin/cn-frontier/template.xlsx" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#002147] text-xs text-stone-700">下载 Excel 导入模板</a>
+            <button type="button" id="btn-cn-reclassify" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#002147] text-xs">按最新期刊分层重算全库</button>
+            <button type="button" id="btn-cn-refresh" class="px-3 py-1.5 rounded bg-[#002147] hover:bg-[#0c3c78] text-white text-xs">刷新状态</button>
+          </div>
+        </div>
+
+        <div id="cn-admin-status" class="text-xs text-stone-600 bg-[#f8fafc] border border-[#cbd5e1] px-3 py-2">尚未加载国内库状态。</div>
+
+        <!-- Multi-format Import Form -->
+        <form id="form-cn-import" class="rounded bg-[#faf9f6] border border-[#e5e2dc] p-4 space-y-3 text-xs">
+          <div class="font-semibold text-[#1c1917]">批量导入知网 / CSSCI / 万方导出文件（支持多选或 .zip 压缩包，单文件上限 50MB）</div>
+          <div class="grid sm:grid-cols-3 gap-3 items-end">
+            <label class="block">
+              <span class="text-stone-600">选择文献导出文件 *</span>
+              <input id="cn-import-files" type="file" multiple accept=".txt,.xlsx,.csv,.tsv,.ris,.bib,.zip" required class="mt-1 w-full text-xs bg-white border border-stone-300 rounded px-2 py-1.5" />
+            </label>
+            <label class="block">
+              <span class="text-stone-600">清单外新刊默认归类层级</span>
+              <select id="cn-import-default-layer" class="mt-1 w-full px-2.5 py-2 rounded border border-stone-300 bg-white text-xs">
+                <option value="">按刊名特征自动判断（推荐）</option>
+                <option value="cn_l1_core">CN-L1 出版学核心专业刊</option>
+                <option value="cn_l2_general">CN-L2 出版与编辑专业普刊</option>
+                <option value="cn_l3_lis">CN-L3 图书情报与档案交叉刊</option>
+                <option value="cn_l4_comm">CN-L4 新闻传播学交叉刊</option>
+              </select>
+            </label>
+            <label class="block">
+              <span class="text-stone-600">批次备注（可选）</span>
+              <input id="cn-import-note" type="text" placeholder="如：2026Q4 出版普刊与图情交叉增补" class="mt-1 w-full px-2.5 py-2 rounded border border-stone-300 bg-white text-xs" />
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[11px] text-stone-500">知网导出建议：检索页全选 → 导出与分析 → 导出文献 → 选 <b>RefWorks</b> 或 <b>自定义(勾选题名/作者/单位/来源/发表时间/关键词/摘要/基金/被引/下载 → Excel)</b> 直接上传即可。</div>
+            <button type="submit" id="btn-cn-import-submit" class="px-4 py-2 rounded bg-[#002147] hover:bg-[#0c3c78] text-white font-semibold transition shrink-0">开始解析并导入</button>
+          </div>
+          <div id="cn-import-result" class="hidden rounded bg-white border border-emerald-200 px-3 py-2 text-xs text-emerald-800"></div>
+        </form>
+
+        <!-- Import Batches History -->
+        <div>
+          <div class="text-xs font-semibold text-stone-700 mb-2">最近导入批次记录（支持按批次安全删除回滚）</div>
+          <div class="overflow-x-auto border border-stone-200 rounded">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-stone-50 text-stone-500 border-b border-stone-200">
+                <tr>
+                  <th class="px-2.5 py-1.5">批次</th>
+                  <th class="px-2.5 py-1.5">文件名</th>
+                  <th class="px-2.5 py-1.5">格式</th>
+                  <th class="px-2.5 py-1.5">解析 / 新增 / 更新</th>
+                  <th class="px-2.5 py-1.5">备注与时间</th>
+                  <th class="px-2.5 py-1.5 text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="cn-admin-batches-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 4-Layer Domestic Journal Catalog Manager -->
+        <div class="space-y-3 pt-2 border-t border-stone-200">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-semibold text-stone-700">四层国内期刊分类字典管理（修改层级或启停后点击「重算全库」立即生效）</div>
+            <select id="cn-admin-jlayer-filter" class="px-2.5 py-1 rounded border border-stone-300 bg-white text-xs">
+              <option value="">全部四层期刊</option>
+              <option value="cn_l1_core">CN-L1 出版核心刊</option>
+              <option value="cn_l2_general">CN-L2 出版普刊</option>
+              <option value="cn_l3_lis">CN-L3 图情交叉刊</option>
+              <option value="cn_l4_comm">CN-L4 新传交叉刊</option>
+            </select>
+          </div>
+          <form id="form-cn-add-journal" class="grid sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+            <input id="cn-j-name" required placeholder="新增期刊名称 *" class="sm:col-span-2 px-2.5 py-1.5 rounded border border-stone-300 bg-white" />
+            <select id="cn-j-layer" class="px-2 py-1.5 rounded border border-stone-300 bg-white">
+              <option value="cn_l1_core">CN-L1 出版核心</option>
+              <option value="cn_l2_general" selected>CN-L2 出版普刊</option>
+              <option value="cn_l3_lis">CN-L3 图情交叉</option>
+              <option value="cn_l4_comm">CN-L4 新传交叉</option>
+            </select>
+            <input id="cn-j-tier" placeholder="级别(如 CSSCI/普刊)" value="普刊" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white" />
+            <input id="cn-j-note" placeholder="简短备注（可选）" class="px-2.5 py-1.5 rounded border border-stone-300 bg-white" />
+            <button type="submit" class="px-3 py-1.5 rounded bg-[#1c1917] hover:bg-[#002147] text-white font-medium">新增 / 更新期刊</button>
+          </form>
+          <div id="cn-admin-journals" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs max-h-96 overflow-y-auto"></div>
         </div>
       </section>
 
@@ -1398,6 +1494,7 @@
         loadSystemHealth(),
         loadBackups(),
         loadFrontierAdmin(),
+        loadCnFrontierAdmin(),
         loadAdminPublishers(),
         loadAdminIntel(),
         loadAdminShortDrama(),
@@ -1985,6 +2082,133 @@
         const r = await api("/api/admin/frontier/reclassify", { method: "POST" });
         toast(`已重新编码 ${r.reclassified || 0} 篇文献并清空缓存`);
         loadFrontierAdmin();
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // ==================== Chinese Domestic Frontier Admin (CN-L1~CN-L4) ====================
+    async function loadCnFrontierAdmin() {
+      try {
+        const layerFilter = document.getElementById("cn-admin-jlayer-filter")?.value || "";
+        const [meta, batchesRes, journalsRes] = await Promise.all([
+          api("/api/cn-frontier/meta"),
+          api("/api/admin/cn-frontier/batches"),
+          api(`/api/admin/cn-frontier/journals${layerFilter ? `?layer=${encodeURIComponent(layerFilter)}` : ""}`),
+        ]);
+        const c = meta.counts || {};
+        const lc = meta.layer_journal_counts || {};
+        document.getElementById("cn-admin-status").innerHTML =
+          `国内库入库 <b>${c.total_works || 0}</b> 篇 · 核心分析集 <b>${c.core_works || 0}</b> 篇 · 启用期刊 <b>${c.enabled_journals || 0}</b> 种 ` +
+          `（CN-L1 核心 ${lc.cn_l1_core || 0} / CN-L2 普刊 ${lc.cn_l2_general || 0} / CN-L3 图情 ${lc.cn_l3_lis || 0} / CN-L4 新传 ${lc.cn_l4_comm || 0}） · 导入批次 ${c.batch_count || 0} 个`;
+
+        document.getElementById("cn-admin-batches-body").innerHTML = (batchesRes.items || []).map((b) => `
+          <tr class="border-t border-stone-100">
+            <td class="px-2.5 py-1.5 font-mono">#${b.id}</td>
+            <td class="px-2.5 py-1.5 font-medium text-[#1c1917]">${esc(b.filename)}</td>
+            <td class="px-2.5 py-1.5 font-mono text-stone-500">${esc(b.source_format)}</td>
+            <td class="px-2.5 py-1.5 font-mono">${b.total_parsed} / <span class="text-emerald-700">+${b.inserted_count}</span> / ${b.updated_count}</td>
+            <td class="px-2.5 py-1.5 text-stone-500">${esc(b.note || "—")} <span class="font-mono text-[10px] text-stone-400">${esc(b.created_at)}</span></td>
+            <td class="px-2.5 py-1.5 text-right"><button type="button" onclick="deleteCnBatch(${b.id})" class="text-red-600 hover:underline">删除批次</button></td>
+          </tr>`).join("") || `<tr><td colspan="6" class="py-4 text-center text-stone-400">暂无导入批次，请使用上方表单上传知网/CSSCI 导出文件。</td></tr>`;
+
+        const layerOpts = [
+          ["cn_l1_core", "CN-L1 出版核心"],
+          ["cn_l2_general", "CN-L2 出版普刊"],
+          ["cn_l3_lis", "CN-L3 图情交叉"],
+          ["cn_l4_comm", "CN-L4 新传交叉"],
+        ];
+        document.getElementById("cn-admin-journals").innerHTML = (journalsRes.items || []).map((j) => `
+          <div class="rounded border border-stone-200 p-2.5 space-y-1.5 bg-white">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-[#1c1917] truncate">《${esc(j.name)}》</span>
+              <label class="inline-flex items-center gap-1 text-[11px] text-stone-500 shrink-0 cursor-pointer">
+                <input type="checkbox" ${j.enabled ? "checked" : ""} onchange="updateCnJournal(${j.id}, { enabled: this.checked ? 1 : 0 })" />
+                启用
+              </label>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-[11px]">
+              <select class="px-1.5 py-0.5 rounded border border-stone-300 bg-white text-[11px]" onchange="updateCnJournal(${j.id}, { layer: this.value })">
+                ${layerOpts.map(([k, l]) => `<option value="${k}" ${j.layer === k ? "selected" : ""}>${l}</option>`).join("")}
+              </select>
+              <span class="text-stone-400 font-mono">${esc(j.core_tier || "普刊")} · ${j.works_count || 0}篇</span>
+            </div>
+          </div>`).join("");
+      } catch (err) {
+        document.getElementById("cn-admin-status").textContent = "加载失败：" + err.message;
+      }
+    }
+
+    async function updateCnJournal(id, patch) {
+      try {
+        await api(`/api/admin/cn-frontier/journals/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        toast("已更新国内期刊分层配置");
+        loadCnFrontierAdmin();
+      } catch (err) { toast(err.message, true); }
+    }
+
+    async function deleteCnBatch(id) {
+      if (!confirm(`确认删除导入批次 #${id} 及其新增文献？`)) return;
+      try {
+        const res = await api(`/api/admin/cn-frontier/batches/${id}`, { method: "DELETE" });
+        toast(`已删除批次 #${id}（清除 ${res.deleted_works || 0} 篇文献）`);
+        loadCnFrontierAdmin();
+      } catch (err) { toast(err.message, true); }
+    }
+
+    document.getElementById("btn-cn-refresh")?.addEventListener("click", loadCnFrontierAdmin);
+    document.getElementById("cn-admin-jlayer-filter")?.addEventListener("change", loadCnFrontierAdmin);
+    document.getElementById("btn-cn-reclassify")?.addEventListener("click", async () => {
+      try {
+        const r = await api("/api/admin/cn-frontier/reclassify", { method: "POST" });
+        toast(`已按最新期刊分层与边界规则重算 ${r.processed || 0} 篇国内文献`);
+        loadCnFrontierAdmin();
+      } catch (err) { toast(err.message, true); }
+    });
+    document.getElementById("form-cn-import")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("cn-import-files");
+      if (!input.files || !input.files.length) return toast("请选择要上传的文件", true);
+      const btn = document.getElementById("btn-cn-import-submit");
+      const out = document.getElementById("cn-import-result");
+      btn.disabled = true;
+      btn.textContent = "解析导入中…";
+      try {
+        const fd = new FormData();
+        for (const f of input.files) fd.append("files", f);
+        fd.append("default_layer", document.getElementById("cn-import-default-layer").value);
+        fd.append("note", document.getElementById("cn-import-note").value);
+        const res = await api("/api/admin/cn-frontier/import", { method: "POST", body: fd });
+        out.classList.remove("hidden");
+        out.innerHTML = `导入完成（${res.files} 个文件）：共解析 <b>${res.total_parsed}</b> 条，新增 <b>${res.inserted}</b> 篇，去重更新 <b>${res.updated}</b> 篇，跳过 <b>${res.skipped}</b> 条。前往前台 <a href="/#cn-frontier" target="_blank" class="underline font-semibold">中国国内工作区 ↗</a> 查看图表！`;
+        input.value = "";
+        toast(`成功导入 ${res.inserted} 篇新文献`);
+        loadCnFrontierAdmin();
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "开始解析并导入";
+      }
+    });
+    document.getElementById("form-cn-add-journal")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/admin/cn-frontier/journals", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("cn-j-name").value,
+            layer: document.getElementById("cn-j-layer").value,
+            core_tier: document.getElementById("cn-j-tier").value,
+            note: document.getElementById("cn-j-note").value,
+          }),
+        });
+        document.getElementById("form-cn-add-journal").reset();
+        toast("已新增/更新国内期刊");
+        loadCnFrontierAdmin();
       } catch (err) { toast(err.message, true); }
     });
 
