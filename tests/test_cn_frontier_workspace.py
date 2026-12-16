@@ -103,6 +103,30 @@ def _make_sample_xlsx() -> bytes:
         0,
         30,
     ])
+    ws.append([
+        "女性主义视野下谈电影《血观音》中的男性凝视",
+        "测试作者A",
+        "（武汉大学新闻与传播学院",
+        "新闻研究导刊",
+        "2021-06-01",
+        "血观音; 电影; 男性凝视; 〖HS",
+        "探讨电影《血观音》的女性主义叙事与影像美学。",
+        "",
+        1,
+        80,
+    ])
+    ws.append([
+        "从《读库》的发展模式看传统书刊的创新",
+        "测试作者B",
+        "中国科学院",
+        "青年记者",
+        "2020-08-01",
+        "读库; 传统书刊; 创新",
+        "分析《读库》在内容策划与读者社群方面的传统书刊创新经验。",
+        "",
+        5,
+        240,
+    ])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -146,13 +170,13 @@ def run_all_tests() -> None:
         admin_cookie = {"gji_admin_token": create_signed_token({"role": "admin"})}
 
         with TestClient(app) as client:
-            # 1. Guest can access CN meta & 47 built-in 4-layer journals; admin endpoints reject guests (401)
+            # 1. Guest can access CN meta & 50 built-in 4-layer journals; admin endpoints reject guests (401)
             meta0 = client.get("/api/cn-frontier/meta").json()
-            assert meta0["counts"]["enabled_journals"] == 47, meta0["counts"]
+            assert meta0["counts"]["enabled_journals"] == 50, meta0["counts"]
             assert meta0["layer_journal_counts"]["cn_l1_core"] == 10
             assert meta0["layer_journal_counts"]["cn_l2_general"] == 14
             assert meta0["layer_journal_counts"]["cn_l3_lis"] == 13
-            assert meta0["layer_journal_counts"]["cn_l4_comm"] == 10
+            assert meta0["layer_journal_counts"]["cn_l4_comm"] == 13
             assert client.get("/api/admin/cn-frontier/batches").status_code == 401
             assert client.post("/api/admin/cn-frontier/reclassify").status_code == 401
             assert client.post("/api/admin/cn-frontier/sync").status_code == 401
@@ -181,9 +205,9 @@ def run_all_tests() -> None:
             )
             assert res_imp.status_code == 200, res_imp.text
             imp = res_imp.json()
-            assert imp["total_parsed"] == 9 and imp["inserted"] == 9, imp
+            assert imp["total_parsed"] == 11 and imp["inserted"] == 11, imp
 
-            # Re-uploading same xlsx deduplicates cleanly (0 new inserts, 7 updates)
+            # Re-uploading same xlsx deduplicates cleanly (0 new inserts, 9 updates)
             res_dup = client.post(
                 "/api/admin/cn-frontier/import",
                 cookies=admin_cookie,
@@ -191,18 +215,29 @@ def run_all_tests() -> None:
                 data={"default_layer": "", "note": "dedup-check"},
             )
             assert res_dup.status_code == 200
-            assert res_dup.json()["inserted"] == 0 and res_dup.json()["updated"] == 7, res_dup.json()
+            assert res_dup.json()["inserted"] == 0 and res_dup.json()["updated"] == 9, res_dup.json()
 
-            # 4. Verify 4-layer boundary classification:
-            # 9 total: 1 noise ("征稿启事"), 1 L3 pure library excluded, 1 L4 pure TV/ad excluded => 6 core_publishing!
+            # 4. Verify paper-level boundary classification (including exact reviewer cases!):
+            # 11 total: 1 noise ("征稿启事"), 1 L3 pure library excluded, 1 L4 pure TV/ad excluded,
+            # 1 Hybrid L2 movie ("血观音" in 新闻研究导刊) properly excluded to reference,
+            # AND 1 L4 publishing paper ("读库" in 青年记者) properly RECALLED into core_publishing => 7 core_publishing!
             ov = client.get("/api/cn-frontier/overview?scope_mode=filtered&from_year=2020&to_year=2026").json()
-            assert ov["totals"]["works"] == 6, ov["totals"]
-            assert len(ov["prisma"]) == 5 and ov["prisma"][-1]["output_count"] == 6
+            assert ov["totals"]["works"] == 7, ov["totals"]
+            assert len(ov["prisma"]) == 5 and ov["prisma"][-1]["output_count"] == 7
+            assert len(ov["diagnostics"]) >= 5 and "metadata_coverage" in ov
             purity = {p["layer"]: p for p in ov["layer_purity"]}
             assert purity["cn_l1_core"]["included"] == 2 and purity["cn_l1_core"]["raw_count"] == 3  # 1 noise filtered
-            assert purity["cn_l2_general"]["included"] == 2  # 数字出版研究 + 编辑学刊
+            assert purity["cn_l2_general"]["included"] == 2 and purity["cn_l2_general"]["raw_count"] == 3  # 血观音 properly filtered!
             assert purity["cn_l3_lis"]["included"] == 1 and purity["cn_l3_lis"]["raw_count"] == 2  # 1 pure library excluded
-            assert purity["cn_l4_comm"]["included"] == 1 and purity["cn_l4_comm"]["raw_count"] == 2  # 1 pure TV excluded
+            assert purity["cn_l4_comm"]["included"] == 2 and purity["cn_l4_comm"]["raw_count"] == 3  # 读库 rescued, TV excluded!
+
+            # Verify open Journalism & Communication search sees 《血观音》, while publishing core excludes it and recalls 《读库》!
+            assert client.get("/api/cn-frontier/works?scope_mode=filtered&q=血观音&from_year=2020&to_year=2026").json()["total"] == 0
+            comm_hit = client.get("/api/cn-frontier/works?scope_mode=comm_reference&q=血观音&from_year=2020&to_year=2026").json()
+            assert comm_hit["total"] == 1 and comm_hit["items"][0]["first_institution"] == "武汉大学", comm_hit
+            assert "〖HS" not in str(comm_hit["items"][0]["keywords"])
+            duku_hit = client.get("/api/cn-frontier/works?scope_mode=filtered&q=读库&from_year=2020&to_year=2026").json()
+            assert duku_hit["total"] == 1 and duku_hit["items"][0]["inst_type"] == "research_inst", duku_hit
 
             # Verify scope modes & exclusion toggles
             ov_pub = client.get("/api/cn-frontier/overview?scope_mode=publishing_only&from_year=2020&to_year=2026").json()
@@ -210,32 +245,48 @@ def run_all_tests() -> None:
             ov_core = client.get("/api/cn-frontier/overview?scope_mode=core_only&from_year=2020&to_year=2026").json()
             assert ov_core["totals"]["works"] == 2
             ov_no_gen = client.get("/api/cn-frontier/overview?scope_mode=filtered&exclude_general=true&from_year=2020&to_year=2026").json()
-            assert ov_no_gen["totals"]["works"] == 4
+            assert ov_no_gen["totals"]["works"] == 5
 
-            # 5. Journals, topics & keyword co-word network
+            # 5. Journals, topics, concepts & co-word network (unclassified keywords NOT defaulted to CD01!)
             jt = client.get("/api/cn-frontier/journals-topics?from_year=2020&to_year=2026").json()
-            assert len(jt["journals"]) == 6
+            assert len(jt["journals"]) == 7 and len(jt["concepts"]) == 12
             assert len(jt["keyword_coword"]["nodes"]) >= 5 and len(jt["keyword_coword"]["links"]) >= 5
 
-            # 6. Provinces, institutions & co-authorship graph
+            # 5b. NEW Disciplinary Positioning & Quality Matrix endpoints
+            pos = client.get("/api/cn-frontier/positioning?from_year=2020&to_year=2026").json()
+            assert pos["dual_indicators"]["comm_core_13"]["comm_pub"] == 2
+            assert pos["dual_indicators"]["comm_core_13"]["comm_total"] == 3
+            assert any("读库" in x["title"] for x in pos["boundary_examples"]["rescued_cross_journal"]), pos["boundary_examples"]
+            assert any("血观音" in x["title"] for x in pos["boundary_examples"]["filtered_out_hybrid"]), pos["boundary_examples"]
+
+            qm = client.get("/api/cn-frontier/quality-matrix?from_year=2020&to_year=2026").json()
+            assert qm["enabled_journals"] == 50 and len(qm["journals"]) == 50 and len(qm["years"]) == 7
+
+            # 6. Provinces, institutions & co-authorship graph (中国科学院 must be research_inst, NOT university!)
             ri = client.get("/api/cn-frontier/regions-insts?from_year=2020&to_year=2026").json()
             provs = {p["province"] for p in ri["provinces"]}
             assert "湖北" in provs and "北京" in provs, provs
+            cas_rows = [i for i in ri["institutions"] if i["name"] == "中国科学院"]
+            assert cas_rows and cas_rows[0]["inst_type"] == "research_inst", cas_rows
             assert len(ri["inst_coauth_graph"]["links"]) >= 2
 
-            # 7. Authors, funds/cited & Sino-Foreign comparison
+            # 7. Authors, funds/cited/theories & VERIFIED P0 Sino-Foreign comparison
             au = client.get("/api/cn-frontier/authors?from_year=2020&to_year=2026").json()
             assert any(a["name"] == "王明" and a["works"] == 3 for a in au["items"]), au["items"]
             fc = client.get("/api/cn-frontier/funds-cited?from_year=2020&to_year=2026").json()
-            assert fc["total_works"] == 6 and len(fc["scatter"]) == 4, (fc["total_works"], len(fc["scatter"]))
+            assert fc["total_works"] == 7 and len(fc["theories"]) == 10 and len(fc["methods"]) == 8
             cmp_res = client.get("/api/cn-frontier/compare-intl?from_year=2020&to_year=2026").json()
-            assert cmp_res["cn_total_works"] == 6 and len(cmp_res["items"]) == 14
+            assert cmp_res["cn_total_works"] == 7 and len(cmp_res["items"]) == 16 and len(cmp_res["orientation_compare"]) == 4
+            by_b = {x["bucket"]: x for x in cmp_res["items"]}
+            assert by_b["peer_review"]["intl_topic_codes"] == ["T02", "T03"], by_b["peer_review"]
+            assert by_b["ai_workflow"]["intl_topic_codes"] == ["T09", "T10"], by_b["ai_workflow"]
+            assert by_b["cross_media"]["comparability"] == "unmapped" and by_b["cross_media"]["intl_works"] is None, by_b["cross_media"]
 
             # 8. Open works drill-down & CSV / BibTeX exports
             w_res = client.get("/api/cn-frontier/works?from_year=2020&to_year=2026&keyword=AIGC").json()
             assert w_res["total"] == 1 and "同行评议" in w_res["items"][0]["title"]
             csv_r = client.get("/api/cn-frontier/export/works.csv?from_year=2020&to_year=2026")
-            assert csv_r.status_code == 200 and "生成式人工智能" in csv_r.text
+            assert csv_r.status_code == 200 and "生成式人工智能" in csv_r.text and "论文相关性" in csv_r.text
             bib_r = client.get("/api/cn-frontier/export/bibtex?from_year=2020&to_year=2026")
             assert bib_r.status_code == 200 and "@article{cn_pub_" in bib_r.text
 
@@ -247,11 +298,11 @@ def run_all_tests() -> None:
             )
             assert add_j.status_code == 200
             recls = client.post("/api/admin/cn-frontier/reclassify", cookies=admin_cookie)
-            assert recls.status_code == 200 and recls.json()["processed"] == 9
+            assert recls.status_code == 200 and recls.json()["processed"] == 11
 
             # 10. Frontend HTML & JS assets check
             home = client.get("/")
-            assert home.status_code == 200 and 'id="frontier-workspace-cn"' in home.text and 'id="cn-four-layer-catalog"' in home.text
+            assert home.status_code == 200 and 'id="frontier-workspace-cn"' in home.text and 'id="cn-diagnostic-board"' in home.text and 'id="cn-quality-heatmap"' in home.text
             assert client.get("/static/cn_frontier.js").status_code == 200
             adm = client.get("/admin")
             assert adm.status_code == 200 and 'id="sec-cn-frontier"' in adm.text and 'id="form-cn-import"' in adm.text and 'id="btn-cn-auto-sync"' in adm.text

@@ -161,6 +161,20 @@ def init_cn_frontier_db() -> None:
                 PRIMARY KEY (work_id, method_code)
             );
 
+            CREATE TABLE IF NOT EXISTS cn_work_disciplines (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                discipline_code TEXT NOT NULL,
+                PRIMARY KEY (work_id, discipline_code)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cn_wdisc_code ON cn_work_disciplines(discipline_code);
+
+            CREATE TABLE IF NOT EXISTS cn_work_theories (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                theory_code TEXT NOT NULL,
+                PRIMARY KEY (work_id, theory_code)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cn_wth_code ON cn_work_theories(theory_code);
+
             CREATE TABLE IF NOT EXISTS cn_analysis_cache (
                 cache_key TEXT PRIMARY KEY,
                 payload_json TEXT NOT NULL,
@@ -174,6 +188,24 @@ def init_cn_frontier_db() -> None:
             """
         )
 
+        # Safe idempotent schema migrations for paper-level disciplinary positioning fields (v2.0.0)
+        existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(cn_works)").fetchall()}
+        migrations = [
+            ("pub_relevance", "TEXT NOT NULL DEFAULT 'direct'"),
+            ("article_type", "TEXT NOT NULL DEFAULT 'industry'"),
+            ("research_object", "TEXT NOT NULL DEFAULT 'other_comm'"),
+            ("research_orientation", "TEXT NOT NULL DEFAULT 'practice_workflow'"),
+            ("disciplines_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("theories_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ]
+        for col, ddl in migrations:
+            if col not in existing_cols:
+                conn.execute(f"ALTER TABLE cn_works ADD COLUMN {col} {ddl}")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_rel ON cn_works(pub_relevance)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_atype ON cn_works(article_type)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_obj ON cn_works(research_object)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_orient ON cn_works(research_orientation)")
+
         now = _now()
         for j in CN_JOURNALS:
             conn.execute(
@@ -182,12 +214,20 @@ def init_cn_frontier_db() -> None:
                 VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
                 ON CONFLICT(name) DO UPDATE SET
                     issn = CASE WHEN cn_journals.issn = '' THEN excluded.issn ELSE cn_journals.issn END,
+                    core_tier = excluded.core_tier,
                     publisher = CASE WHEN cn_journals.publisher = '' THEN excluded.publisher ELSE cn_journals.publisher END,
-                    note = CASE WHEN cn_journals.note = '' THEN excluded.note ELSE cn_journals.note END
+                    note = excluded.note
                 """,
                 (j["name"], j.get("issn", ""), j["layer"], j.get("core_tier", "普刊"), j.get("publisher", ""), j.get("note", ""), now, now),
             )
 
+        prev_ver_row = conn.execute("SELECT value FROM cn_meta WHERE key = 'workspace_version'").fetchone()
+        prev_ver = prev_ver_row[0] if prev_ver_row else ""
+        if prev_ver != CN_WORKSPACE_VERSION:
+            conn.execute(
+                "INSERT INTO cn_meta (key, value) VALUES ('needs_reclassify_v2', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
+            )
+            conn.execute("DELETE FROM cn_analysis_cache")
         conn.execute(
             "INSERT INTO cn_meta (key, value) VALUES ('workspace_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (CN_WORKSPACE_VERSION,),

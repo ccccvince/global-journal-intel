@@ -373,22 +373,27 @@ async def _scheduled_cn_frontier_sync() -> None:
 
 
 async def _warmup_cn_frontier_if_empty() -> None:
-    """After blue-green cutover, auto-populate cn_frontier.db or finish OA-portal enrichment (active slot only)."""
+    """After blue-green cutover, run v2 paper-level reclassify & finish 2020-2026 OA-portal backfill (active slot only)."""
     if os.getenv("CN_FRONTIER_AUTO_WARMUP", "1").strip() == "0":
         return
     try:
-        await asyncio.sleep(18)
+        await asyncio.sleep(15)
         if not _is_active_slot():
             return
         with get_cn_frontier_db() as conn:
             cnt = conn.execute("SELECT COUNT(*) FROM cn_works").fetchone()[0]
-            oa_recent = conn.execute("SELECT COUNT(*) FROM cn_works WHERE pub_year >= 2022 AND journal_name IN ('编辑学报', '科技与出版')").fetchone()[0]
+            needs_re = conn.execute("SELECT value FROM cn_meta WHERE key = 'needs_reclassify_v2'").fetchone()
+            recent_comm_lis = conn.execute(
+                "SELECT COUNT(*) FROM cn_works WHERE pub_year >= 2022 AND journal_name IN ('科技与出版', '国际新闻界', '图书情报工作', '中国图书馆学报')"
+            ).fetchone()[0]
+        if needs_re and cnt > 0:
+            await asyncio.to_thread(reclassify_all_cn_works)
         if cnt == 0:
             await _scheduled_cn_frontier_sync()
-        elif oa_recent < 50:
-            # Complete fast OA-portal enrichment & normalize existing institution records
-            await sync_cn_frontier(mode="oa_official", from_year=2016, to_year=2026, oa_from_year=2020)
-            reclassify_all_cn_works()
+        elif recent_comm_lis < 80:
+            # Backfill missing 2020-2026 OA portals (科技与出版 + 8 LIS + 国际新闻界) + fair per-journal OpenAlex (incl. 3 new comm journals)
+            await sync_cn_frontier(mode="all", from_year=2016, to_year=2026, oa_from_year=2020)
+            await asyncio.to_thread(reclassify_all_cn_works)
     except Exception:
         pass
 

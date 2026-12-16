@@ -29,6 +29,7 @@ from .importer import (
     _split_keywords,
     normalize_journal_name,
     persist_cn_records,
+    sanitize_keywords,
 )
 
 OPENALEX_BASE = "https://api.openalex.org"
@@ -556,11 +557,7 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
     if authors_cn:
         rec["authors"] = authors_cn[:20]
     if kws_cn:
-        dedup_kws: List[str] = []
-        for k in kws_cn:
-            if k and k not in dedup_kws:
-                dedup_kws.append(k)
-        rec["keywords"] = dedup_kws[:15]
+        rec["keywords"] = sanitize_keywords(kws_cn)[:15]
     if abstract:
         rec["abstract"] = abstract
     if insts:
@@ -681,7 +678,7 @@ def parse_founder_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
         # If Founder rendered single-space separated Chinese keywords without punctuation, split on space
         if raw_kw and not re.search(r"[;；,，、/]", raw_kw) and re.search(r"[\u4e00-\u9fa5]\s+[\u4e00-\u9fa5]", raw_kw):
             raw_kw = re.sub(r"\s+", ";", raw_kw)
-        kws = [k for k in _split_keywords(raw_kw) if len(k) <= 28]
+        kws = sanitize_keywords(_split_keywords(raw_kw))
         if kws:
             rec["keywords"] = kws[:15]
 
@@ -739,22 +736,53 @@ class _OpenAlexBudgetExhausted(Exception):
     """Raised when OpenAlex returns 429 daily budget exhaustion so we fail fast instead of looping 43 sources."""
 
 
-async def _fetch_openalex_batch(
+async def _resolve_openalex_source_id(client: httpx.AsyncClient, journal_name: str, issn: str = "") -> str:
+    """Resolve OpenAlex source ID by exact Chinese display name or ISSN for newly added journals."""
+    api_key = _get_openalex_api_key()
+    params: Dict[str, Any] = {"search": journal_name, "per-page": "5"}
+    if api_key:
+        params["api_key"] = api_key
+    try:
+        r = await client.get(f"{OPENALEX_BASE}/sources", params=params, timeout=12.0)
+        if r.status_code == 429 and "budget" in (r.text or "").lower():
+            raise _OpenAlexBudgetExhausted(r.text[:160])
+        if r.status_code != 200:
+            return ""
+        best_sid = ""
+        best_wc = -1
+        for s in r.json().get("results") or []:
+            dn = (s.get("display_name") or "").strip()
+            s_issns = set(s.get("issn") or [])
+            if s.get("issn_l"):
+                s_issns.add(s["issn_l"])
+            exact_name = dn == journal_name or dn.startswith(journal_name + "（") or dn.startswith(journal_name + "(")
+            exact_issn = bool(issn and issn in s_issns)
+            if exact_name or exact_issn:
+                wc = int(s.get("works_count") or 0)
+                if wc > best_wc:
+                    best_wc = wc
+                    best_sid = (s.get("id") or "").rstrip("/").split("/")[-1]
+        return best_sid
+    except _OpenAlexBudgetExhausted:
+        raise
+    except Exception:
+        return ""
+
+
+async def _fetch_openalex_one_source(
     client: httpx.AsyncClient,
-    journals: List[Dict[str, Any]],
+    journal: Dict[str, Any],
     from_year: int,
     to_year: int,
-    max_works_total: int,
+    max_works: int,
 ) -> List[Dict[str, Any]]:
-    """Fetch works for a batch of up to 10 OpenAlex Chinese sources in a single OR-filter query."""
-    sid_to_name = {
-        (j.get("openalex_source_id") or "").strip(): j["name"]
-        for j in journals
-        if j.get("openalex_source_id")
-    }
-    if not sid_to_name:
-        return []
-    sid_filter = "|".join(sid_to_name.keys())
+    """Fetch OpenAlex works fairly per journal (preventing high-volume journals from starving peers in shared batches)."""
+    jname = journal["name"]
+    sid = (journal.get("openalex_source_id") or "").strip()
+    if not sid:
+        sid = await _resolve_openalex_source_id(client, jname, journal.get("issn") or "")
+        if not sid:
+            return []
     api_key = _get_openalex_api_key()
     use_cursor = bool(api_key)
 
@@ -762,9 +790,9 @@ async def _fetch_openalex_batch(
     cursor: Optional[str] = "*"
     page = 1
 
-    while len(records) < max_works_total:
+    while len(records) < max_works:
         params: Dict[str, Any] = {
-            "filter": f"primary_location.source.id:{sid_filter},publication_year:{from_year}-{to_year}",
+            "filter": f"primary_location.source.id:{sid},publication_year:{from_year}-{to_year}",
             "per-page": "200",
             "select": OA_WORK_SELECT,
             "sort": "publication_year:desc",
@@ -776,7 +804,7 @@ async def _fetch_openalex_batch(
                 break
             params["cursor"] = cursor
         else:
-            if page > 50:
+            if page > 10:
                 break
             params["page"] = str(page)
 
@@ -799,7 +827,7 @@ async def _fetch_openalex_batch(
             except _OpenAlexBudgetExhausted:
                 raise
             except Exception:
-                await asyncio.sleep(0.8 * (attempt + 1))
+                await asyncio.sleep(0.6 * (attempt + 1))
 
         if resp is None or resp.status_code != 200:
             break
@@ -808,15 +836,10 @@ async def _fetch_openalex_batch(
         if not results:
             break
         for item in results:
-            src = ((item.get("primary_location") or {}).get("source") or {})
-            sid = (src.get("id") or "").rstrip("/").split("/")[-1]
-            jname = sid_to_name.get(sid) or ""
-            if not jname:
-                continue
             rec = map_openalex_work_to_cn_record(item, jname)
             if rec:
                 records.append(rec)
-                if len(records) >= max_works_total:
+                if len(records) >= max_works:
                     break
         if len(results) < 200:
             break
@@ -824,7 +847,7 @@ async def _fetch_openalex_batch(
             cursor = (data.get("meta") or {}).get("next_cursor")
         else:
             page += 1
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(0.06)
     return records
 
 
@@ -918,17 +941,19 @@ async def _fetch_oa_portal_journal(
     enriched_keys = _get_already_enriched_keys(jname)
     # Decide which stubs need detail-page fetch:
     # - CN-L1 / CN-L2: all non-enriched articles up to detail_limit (newest first)
-    # - CN-L3 / CN-L4: publishing-anchored articles up to detail_limit (TOC rows still saved for PRISMA!)
+    # - CN-L3 / CN-L4: prioritize publishing-anchored articles FIRST, then fill remaining quota with newest cross/comm articles
+    #   so even non-publishing comm papers get abstracts/keywords for open journalism & communication research!
     detail_targets: List[int] = []
+    anchor_idxs: List[int] = []
+    other_idxs: List[int] = []
     for i, st in enumerate(stubs):
-        if len(detail_targets) >= detail_limit:
-            break
-        if st["_dkey"] in enriched_keys:
+        if st["_dkey"] in enriched_keys or not st.get("_detail_url"):
             continue
-        if is_cross and not CN_PUB_ANCHOR_RE.search(st["title"]):
-            continue
-        if st.get("_detail_url"):
-            detail_targets.append(i)
+        if (not is_cross) or CN_PUB_ANCHOR_RE.search(st["title"]):
+            anchor_idxs.append(i)
+        else:
+            other_idxs.append(i)
+    detail_targets = (anchor_idxs + other_idxs)[:detail_limit]
 
     detail_deadline = time.monotonic() + 28.0
     detail_fails = 0
@@ -990,7 +1015,7 @@ async def sync_cn_frontier(
 
     async with _CN_SYNC_LOCK:
         oa_journals = [j for j in CN_JOURNALS if j.get("oa_cms") and j.get("oa_archive_url")]
-        openalex_journals = [j for j in CN_JOURNALS if j.get("openalex_source_id")]
+        openalex_journals = [j for j in CN_JOURNALS if j.get("openalex_source_id") or j["layer"] == "cn_l4_comm"]
 
         total_steps = (len(openalex_journals) if mode in ("all", "openalex") else 0) + (
             len(oa_journals) if mode in ("all", "oa_official") else 0
@@ -1033,32 +1058,26 @@ async def sync_cn_frontier(
             batch_id = int(cur.lastrowid)
 
         try:
-            # Phase 1: OpenAlex Official API across 43 CN-L1~CN-L4 journals (batched 8 sources/query + fast 429 circuit-breaker)
+            # Phase 1: OpenAlex Official API — fair per-journal sync (auto-resolves newly added comm journals + fast 429 circuit-breaker)
             if mode in ("all", "openalex"):
                 CN_RUNTIME_SYNC_STATE["phase"] = "openalex_api"
-                batch_size = 8
                 async with httpx.AsyncClient(
                     timeout=20.0,
                     follow_redirects=True,
                     headers=_oa_headers(),
                     limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
                 ) as oa_client:
-                    for b_start in range(0, len(openalex_journals), batch_size):
-                        grp = openalex_journals[b_start : b_start + batch_size]
-                        label = "、".join(x["name"] for x in grp[:3]) + (f" 等{len(grp)}刊" if len(grp) > 3 else "")
-                        CN_RUNTIME_SYNC_STATE["current_journal"] = f"OpenAlex · {label}"
+                    for idx_j, j in enumerate(openalex_journals):
+                        CN_RUNTIME_SYNC_STATE["current_journal"] = f"OpenAlex · {j['name']}"
                         try:
-                            cap = sum(
-                                max_openalex_per_source if x["layer"] in ("cn_l1_core", "cn_l2_general") else min(max_openalex_per_source, 400)
-                                for x in grp
-                            )
-                            recs = await _fetch_openalex_batch(
-                                oa_client, grp, from_year=from_year, to_year=to_year, max_works_total=cap
+                            cap = max_openalex_per_source if j["layer"] in ("cn_l1_core", "cn_l2_general") else min(max_openalex_per_source, 450)
+                            recs = await _fetch_openalex_one_source(
+                                oa_client, j, from_year=from_year, to_year=to_year, max_works=cap
                             )
                             if recs:
                                 res = persist_cn_records(
                                     recs,
-                                    filename=f"openalex_batch:{b_start // batch_size + 1}",
+                                    filename=f"openalex:{j['name']}",
                                     source_format="openalex_cn",
                                     batch_id=batch_id,
                                 )
@@ -1067,12 +1086,12 @@ async def sync_cn_frontier(
                                 CN_RUNTIME_SYNC_STATE["updated"] += res["updated"]
                                 CN_RUNTIME_SYNC_STATE["skipped"] += res["skipped"]
                         except _OpenAlexBudgetExhausted:
-                            CN_RUNTIME_SYNC_STATE["errors"].append("OpenAlex 当日免费配额已满（建议配置 OPENALEX_API_KEY），已跳过剩余 OpenAlex 批次并继续抓取官方开放期刊")
-                            CN_RUNTIME_SYNC_STATE["journals_done"] += len(openalex_journals) - b_start
+                            CN_RUNTIME_SYNC_STATE["errors"].append("OpenAlex 当日免费配额已满（建议配置 OPENALEX_API_KEY），已跳过剩余 OpenAlex 期刊并继续抓取官方开放期刊")
+                            CN_RUNTIME_SYNC_STATE["journals_done"] += len(openalex_journals) - idx_j
                             break
                         except Exception as exc:
-                            CN_RUNTIME_SYNC_STATE["errors"].append(f"OpenAlex 批次 {b_start // batch_size + 1}: {type(exc).__name__}")
-                        CN_RUNTIME_SYNC_STATE["journals_done"] += len(grp)
+                            CN_RUNTIME_SYNC_STATE["errors"].append(f"OpenAlex {j['name']}: {type(exc).__name__}")
+                        CN_RUNTIME_SYNC_STATE["journals_done"] += 1
 
             # Phase 2: Official Open-Access Publisher Archives (live 2020-2026 Chinese abstracts/keywords/institutions/funds/downloads)
             if mode in ("all", "oa_official"):

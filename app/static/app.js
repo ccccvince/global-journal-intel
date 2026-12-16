@@ -310,7 +310,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   }
   if (desc) {
     desc.textContent = target === "cn"
-      ? "放宽核心限制，分门别类覆盖 CN-L1 出版核心（10 刊）、CN-L2 出版普刊（14 刊）、CN-L3 图情交叉（13 刊）与 CN-L4 新传交叉（10 刊），支持知网/CSSCI 批量导入、共词聚类、省市机构合作、基金分析与中外前沿对照。"
+      ? "定位为以出版学为中心的跨学科观察与学科定位平台：覆盖 50 种出版、图情与新闻传播期刊，将发表渠道与论文级归属彻底分离，开放新闻传播学全量检索、学科定位诊断、逐刊覆盖热力审计与严格去重的中外学科画像对照。"
       : "收录 16 种核心与交叉期刊（L1 出版学专业刊 6 种 + L2 邻近交叉刊 10 种），全面开放期刊前沿、国家分布、作者合作、高被引论文、知识流动、南北对比与研究方法分析。点击图表或列表条目可直接下钻论文与导出数据。";
   }
   document.querySelectorAll(".frontier-region-btn").forEach((btn) => {
@@ -325,7 +325,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
     } else if (!state.cnFrontierLoading) {
       state.cnFrontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/cn_frontier.js?v=20261216_04";
+      script.src = "/static/cn_frontier.js?v=20261216_05";
       script.onload = () => {
         state.cnFrontierLoading = false;
         window.CnFrontierWorkspace?.mount(cnSubView);
@@ -4437,7 +4437,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261216_03", "/static/cn_frontier.js?v=20261216_04", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261216_03", "/static/cn_frontier.js?v=20261216_05", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";

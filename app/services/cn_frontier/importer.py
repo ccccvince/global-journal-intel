@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from openpyxl import Workbook, load_workbook
 
 from .config import (
+    CN_DISCIPLINES,
     CN_DOMAINS,
     CN_JOURNAL_ALIASES,
     CN_L3_EXCLUDE_RE,
@@ -21,7 +22,11 @@ from .config import (
     CN_METHODS,
     CN_NOISE_TITLE_RE,
     CN_PUB_ANCHOR_RE,
+    CN_PUB_DIRECT_RE,
+    CN_RESEARCH_OBJECTS,
+    CN_THEORIES,
     CN_TOPICS,
+    HYBRID_FILTER_JOURNALS,
     guess_journal_layer,
     infer_fund_level,
     infer_inst_type,
@@ -86,18 +91,33 @@ def _split_authors(val: str) -> List[str]:
     return out
 
 
+def sanitize_keywords(raw_kws: List[str]) -> List[str]:
+    """Strip HTML/typesetting garbage (e.g. ')">, 〖HS) and drop sentence-length junk."""
+    out: List[str] = []
+    seen = set()
+    for raw in raw_kws or []:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        s = re.sub(r"〖[^〗]*〗?", "", s)
+        s = re.sub(r"['\"]\s*\)\s*['\"]?\s*>.*$", "", s)
+        s = re.sub(r"<[^>]+>", "", s)
+        s = s.replace("\u3000", " ").replace("\xa0", " ").strip(" .。;；,，\"'“”‘’()（）[]【】")
+        if not s or len(s) < 2 or len(s) > 26:
+            continue
+        if any(bad in s for bad in ("。 ", "。", "')", '">', "http://", "https://", "随着", "相信在", "最终建成")):
+            continue
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
 def _split_keywords(val: str) -> List[str]:
     if not val:
         return []
-    parts = re.split(r"[;；,，/、\n]+", str(val))
-    out: List[str] = []
-    seen = set()
-    for p in parts:
-        cleaned = p.strip(" .。;；,，\"'“”")
-        if 1 <= len(cleaned) <= 36 and cleaned not in seen:
-            seen.add(cleaned)
-            out.append(cleaned)
-    return out
+    parts = re.split(r"[;；,，/、\n\u3000]+", str(val))
+    return sanitize_keywords(parts)
 
 
 def _parse_year(val: Any) -> int:
@@ -479,47 +499,163 @@ def parse_uploaded_file(filename: str, raw_bytes: bytes) -> Tuple[str, List[Dict
 # Classification & Persistence
 # ---------------------------------------------------------------------------
 
-def classify_cn_work(title: str, keywords: List[str], abstract: str, layer: str) -> Dict[str, Any]:
+_EMPIRICAL_RE = re.compile(
+    r"(?:实证|问卷|访谈|半结构|调研|调查研究|抽样|实验|文献计量|知识图谱|共词|引文分析|回归|结构方程|SEM|面板数据|DID|fsQCA|德尔菲|PMC指数|文本挖掘|内容分析|主题模型|LDA|BERTopic|量化分析|数据挖掘|鉴别效能|效能评价|测度|统计与分析|分布特征)",
+    re.IGNORECASE,
+)
+_THEORY_RE = re.compile(
+    r"(?:理论建构|理论逻辑|逻辑机理|研究范式|范式转型|自主知识体系|本质之辨|学理|概念|价值追问|媒介考古|场域|符号互动|行动者网络|传播循环|学科建设|建制化|哲学|思辨|元研究|重构|本体)",
+    re.IGNORECASE,
+)
+_POLICY_RE = re.compile(
+    r"(?:十五五|十四五|规划解读|引导政策|产业政策|立法|条例|法规|政策研究|政策文本|出版强国|主题出版|意识形态|社会效益|主流价值|国家创新体系|高质量发展|文化强国|中国式.*现代化|战略|监管|治理转型|多元共治|风险治理)",
+    re.IGNORECASE,
+)
+_EDUCATION_RE = re.compile(
+    r"(?:人才培养|专业学位|出版硕士|出版博士|出版教育|高等教育|出版专业|教材建设|数字教材|智慧教材|教学|课程|产教融合|青年编辑.*成长|职业成长|职业发展|人才队伍|编辑人才)",
+    re.IGNORECASE,
+)
+_EDITORIAL_MISC_RE = re.compile(
+    r"(?:^(?:专题序|卷首语|编者按|述评|综述|研究综述|年度综述|书单|阅读推荐|补遗|补充|关于《.*》的)|(?:研究综述|论坛综述|会议综述|年度研究综述)$)",
+    re.IGNORECASE,
+)
+
+
+def classify_cn_work(
+    title: str,
+    keywords: List[str],
+    abstract: str,
+    layer: str,
+    journal_name: str = "",
+) -> Dict[str, Any]:
     t = (title or "").strip()
-    kw_str = " ".join(keywords or [])
+    clean_kws = sanitize_keywords(keywords or [])
+    kw_str = " ".join(clean_kws)
+    t_kw = f"{t} {kw_str}"
     full_text = f"{t} {kw_str} {abstract or ''}"
+    low_full = full_text.lower()
+    norm_j = normalize_journal_name(journal_name or "")
+    is_hybrid_l2 = (layer == "cn_l2_general") and (norm_j in HYBRID_FILTER_JOURNALS)
 
-    # 1. Non-research noise check across all layers
+    # 1. Paper-level publishing relevance (decoupled from channel tier for hybrid L2, L3, L4!)
+    has_direct_anchor = bool(CN_PUB_DIRECT_RE.search(t_kw))
+    has_pub_anchor = bool(CN_PUB_ANCHOR_RE.search(t_kw)) or len(CN_PUB_ANCHOR_RE.findall(full_text)) >= 2
+    is_pure_lib = bool(CN_L3_EXCLUDE_RE.search(t)) and not bool(CN_PUB_ANCHOR_RE.search(t))
+    is_pure_comm = bool(CN_L4_EXCLUDE_RE.search(t)) and not bool(CN_PUB_ANCHOR_RE.search(t))
+
     if len(t) < 4 or CN_NOISE_TITLE_RE.search(t):
+        pub_relevance = "noise"
         scope_class = "exclude_noise"
-        scope_reason = "非研究条目（卷首语/书讯/征稿/目录/简讯）"
-    elif layer in ("cn_l1_core", "cn_l2_general"):
-        scope_class = "core_publishing"
-        scope_reason = "L1/L2 出版专业刊研究论文直接纳入"
+        scope_reason = "非研究条目（卷首语/专题序/书讯/征稿/目录/书单）"
+    elif layer == "cn_l1_core" or (layer == "cn_l2_general" and not is_hybrid_l2):
+        # Pure publishing channels: check whether direct publishing or cross-disciplinary publishing
+        if is_pure_comm and not has_pub_anchor:
+            pub_relevance = "reference"
+            scope_class = "out_of_scope"
+            scope_reason = "出版刊内纯影视/政务新媒体非出版条目（保留在参照库）"
+        elif has_direct_anchor or layer == "cn_l1_core":
+            pub_relevance = "direct"
+            scope_class = "core_publishing"
+            scope_reason = "出版专业刊直接研究论文"
+        else:
+            pub_relevance = "cross"
+            scope_class = "core_publishing"
+            scope_reason = "出版专业普刊交叉研究论文"
+    elif is_hybrid_l2:
+        # Hybrid general media/publishing journals (e.g. 新闻研究导刊 / 今传媒 / 采写编): paper-level boundary filter!
+        if has_pub_anchor and not is_pure_comm and not is_pure_lib:
+            pub_relevance = "direct" if has_direct_anchor else "cross"
+            scope_class = "core_publishing"
+            scope_reason = "传媒综合普刊按论文级出版锚点纳入"
+        else:
+            pub_relevance = "reference"
+            scope_class = "out_of_scope"
+            scope_reason = "传媒综合普刊非出版论文（保留在新传参照库供开放检索，不计入出版核心）"
     elif layer == "cn_l3_lis":
-        has_pub = bool(CN_PUB_ANCHOR_RE.search(f"{t} {kw_str}")) or len(CN_PUB_ANCHOR_RE.findall(full_text)) >= 2
-        is_pure_lib = bool(CN_L3_EXCLUDE_RE.search(t)) and not bool(CN_PUB_ANCHOR_RE.search(t))
-        if has_pub and not is_pure_lib:
+        if has_pub_anchor and not is_pure_lib:
+            pub_relevance = "direct" if has_direct_anchor else "cross"
             scope_class = "core_publishing"
-            scope_reason = "L3 图情交叉刊命中出版学锚点词"
+            scope_reason = "L3 图情交叉刊按论文级出版锚点纳入"
         else:
+            pub_relevance = "reference"
             scope_class = "out_of_scope"
-            scope_reason = "L3 图情交叉刊未命中出版学核心边界（偏纯馆务/纯档案/纯情报）"
+            scope_reason = "L3 图情交叉刊偏馆务/档案/纯情报（保留在全库参照检索）"
     else:  # cn_l4_comm
-        has_pub = bool(CN_PUB_ANCHOR_RE.search(f"{t} {kw_str}")) or len(CN_PUB_ANCHOR_RE.findall(full_text)) >= 2
-        is_pure_comm = bool(CN_L4_EXCLUDE_RE.search(t)) and not bool(CN_PUB_ANCHOR_RE.search(t))
-        if has_pub and not is_pure_comm:
+        if has_pub_anchor and not is_pure_comm:
+            pub_relevance = "direct" if has_direct_anchor else "cross"
             scope_class = "core_publishing"
-            scope_reason = "L4 新传交叉刊命中出版学锚点词"
+            scope_reason = "L4 新传刊按论文级出版锚点纳入（如书刊/网文/书籍史/版权）"
         else:
+            pub_relevance = "reference"
             scope_class = "out_of_scope"
-            scope_reason = "L4 新传交叉刊未命中出版学核心边界（偏广电影视/舆情/纯新闻）"
+            scope_reason = "L4 新传参照论文（保留在新传开放检索库）"
 
-    domains = [code for code, _, _, kws in CN_DOMAINS if any(k.lower() in full_text.lower() for k in kws)]
-    topics = [code for code, _, _, kws in CN_TOPICS if any(k.lower() in full_text.lower() for k in kws)]
+    # 2. Article Type (separating empirical / theoretical research from policy / industry / education / editorial)
+    if pub_relevance == "noise" or _EDITORIAL_MISC_RE.search(t):
+        article_type = "editorial_misc"
+    elif _EMPIRICAL_RE.search(full_text):
+        article_type = "empirical"
+    elif _EDUCATION_RE.search(t_kw):
+        article_type = "education"
+    elif _POLICY_RE.search(t_kw):
+        article_type = "policy"
+    elif _THEORY_RE.search(full_text):
+        article_type = "theoretical"
+    else:
+        article_type = "industry"
+
+    # 3. Primary Research Object (diagnosing journal-centrism vs books/publishers/platforms/actors/readers/institutions)
+    research_object = "other_comm"
+    if pub_relevance in ("direct", "cross"):
+        best_obj = "institution"
+        best_score = 0
+        for ocode, _, okws in CN_RESEARCH_OBJECTS:
+            if not okws:
+                continue
+            # Title hits weighted 2x, keywords/abstract 1x
+            score = sum(2 for k in okws if k.lower() in t.lower()) + sum(1 for k in okws if k.lower() in kw_str.lower())
+            if score == 0:
+                score = sum(1 for k in okws if k.lower() in low_full)
+            if score > best_score:
+                best_score = score
+                best_obj = ocode
+        research_object = best_obj
+
+    # 4. Research Orientation (aligned 1:1 with International Frontier Workspace!)
+    if article_type == "empirical":
+        research_orientation = "empirical_publishing_system"
+    elif article_type == "policy":
+        research_orientation = "policy_industry_governance"
+    elif article_type == "theoretical":
+        research_orientation = "theory_critique"
+    else:
+        research_orientation = "practice_workflow"
+
+    # 5. Multi-label Domains, Topics, Methods, Disciplines, Theories
+    domains = [code for code, _, _, kws in CN_DOMAINS if any(k.lower() in low_full for k in kws)]
+    topics = [code for code, _, _, kws in CN_TOPICS if any(k.lower() in low_full for k in kws)]
     methods = [code for code, _, pats in CN_METHODS if any(re.search(p, full_text, re.IGNORECASE) for p in pats)]
+    disciplines = [code for code, _, kws in CN_DISCIPLINES if any(k.lower() in low_full for k in kws)]
+    if pub_relevance in ("direct", "cross") and "publishing" not in disciplines:
+        disciplines.insert(0, "publishing")
+    if layer == "cn_l4_comm" and "communication" not in disciplines:
+        disciplines.append("communication")
+    if layer == "cn_l3_lis" and "lis" not in disciplines:
+        disciplines.append("lis")
+    theories = [code for code, _, kws in CN_THEORIES if any(k.lower() in low_full for k in kws)]
 
     return {
+        "pub_relevance": pub_relevance,
         "scope_class": scope_class,
         "scope_reason": scope_reason,
+        "article_type": article_type,
+        "research_object": research_object,
+        "research_orientation": research_orientation,
         "domains": domains,
         "topics": topics,
         "methods": methods,
+        "disciplines": disciplines,
+        "theories": theories,
     }
 
 
@@ -626,7 +762,7 @@ def persist_cn_records(
                     if province:
                         break
             inst_type = infer_inst_type(first_inst)
-            keywords = [k for k in (rec.get("keywords") or []) if k]
+            keywords = sanitize_keywords(rec.get("keywords") or [])
             abstract = (rec.get("abstract") or "").strip()
             fund_raw = (rec.get("fund_raw") or "").strip()
             citations = int(rec.get("citations") or 0)
@@ -649,7 +785,7 @@ def persist_cn_records(
                 wid = int(existing["id"])
                 ext_authors = json.loads(existing["authors_json"] or "[]")
                 ext_insts = json.loads(existing["institutions_json"] or "[]")
-                ext_kws = json.loads(existing["keywords_json"] or "[]")
+                ext_kws = sanitize_keywords(json.loads(existing["keywords_json"] or "[]"))
 
                 best_authors = _prefer_list(ext_authors, authors)
                 best_insts = _prefer_list(ext_insts, norm_insts)
@@ -676,7 +812,7 @@ def persist_cn_records(
                 best_url = cnki_url or (existing["cnki_url"] or "")
                 best_pub_date = pub_date if len(pub_date) > len(existing["pub_date"] or "") else (existing["pub_date"] or "")
 
-                cls = classify_cn_work(title, best_kws, best_abs, layer)
+                cls = classify_cn_work(title, best_kws, best_abs, layer, journal_name=jname)
                 conn.execute(
                     """
                     UPDATE cn_works SET
@@ -685,6 +821,8 @@ def persist_cn_records(
                         province = ?, inst_type = ?, keywords_json = ?,
                         citations = ?, downloads = ?, abstract = ?, fund_raw = ?, fund_level = ?,
                         doi = ?, cnki_url = ?,
+                        pub_relevance = ?, article_type = ?, research_object = ?, research_orientation = ?,
+                        disciplines_json = ?, theories_json = ?,
                         scope_class = ?, scope_reason = ?, updated_at = ?
                     WHERE id = ?
                     """,
@@ -695,6 +833,8 @@ def persist_cn_records(
                         best_prov, best_inst_type, json.dumps(best_kws, ensure_ascii=False),
                         best_cites, best_dl, best_abs, best_fund, infer_fund_level(best_fund),
                         best_doi, best_url,
+                        cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
+                        json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
                         cls["scope_class"], cls["scope_reason"], now, wid,
                     ),
                 )
@@ -705,7 +845,7 @@ def persist_cn_records(
                 updated += 1
             else:
                 fund_level = infer_fund_level(fund_raw)
-                cls = classify_cn_work(title, keywords, abstract, layer)
+                cls = classify_cn_work(title, keywords, abstract, layer, journal_name=jname)
                 wcur = conn.execute(
                     """
                     INSERT INTO cn_works (
@@ -713,8 +853,10 @@ def persist_cn_records(
                         pub_year, pub_date, authors_json, institutions_json, first_institution,
                         province, inst_type, keywords_json, abstract, fund_raw, fund_level,
                         citations, downloads, doi, cnki_url, doc_type,
+                        pub_relevance, article_type, research_object, research_orientation,
+                        disciplines_json, theories_json,
                         scope_class, scope_reason, human_final_scope, import_batch_id, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'article', ?, ?, '', ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'article', ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
                     """,
                     (
                         dkey, title, jrow["id"], jname, layer, core_tier,
@@ -722,6 +864,8 @@ def persist_cn_records(
                         json.dumps(norm_insts, ensure_ascii=False), first_inst,
                         province, inst_type, json.dumps(keywords, ensure_ascii=False),
                         abstract, fund_raw, fund_level, citations, downloads, doi, cnki_url,
+                        cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
+                        json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
                         cls["scope_class"], cls["scope_reason"], batch_id, now, now,
                     ),
                 )
@@ -756,6 +900,14 @@ def persist_cn_records(
             conn.execute("DELETE FROM cn_work_methods WHERE work_id = ?", (wid,))
             for mcode in cls["methods"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_methods (work_id, method_code) VALUES (?, ?)", (wid, mcode))
+
+            conn.execute("DELETE FROM cn_work_disciplines WHERE work_id = ?", (wid,))
+            for dcode in cls["disciplines"]:
+                conn.execute("INSERT OR IGNORE INTO cn_work_disciplines (work_id, discipline_code) VALUES (?, ?)", (wid, dcode))
+
+            conn.execute("DELETE FROM cn_work_theories WHERE work_id = ?", (wid,))
+            for thcode in cls["theories"]:
+                conn.execute("INSERT OR IGNORE INTO cn_work_theories (work_id, theory_code) VALUES (?, ?)", (wid, thcode))
 
             layer_counts[layer] = layer_counts.get(layer, 0) + 1
 
@@ -794,20 +946,21 @@ def import_cn_records(
 
 
 def reclassify_all_cn_works() -> Dict[str, Any]:
-    """Re-apply current journal layers/tiers and boundary/topic rules across all stored CN works."""
+    """Re-apply current journal layers/tiers, institution/keyword cleanup, and v2 paper-level rules across all works."""
     now = _now()
     processed = 0
     with get_cn_frontier_db() as conn:
         jmap = {int(r["id"]): dict(r) for r in conn.execute("SELECT id, name, layer, core_tier FROM cn_journals").fetchall()}
         rows = conn.execute(
-            "SELECT id, title, journal_id, layer, keywords_json, abstract, fund_raw, institutions_json FROM cn_works"
+            "SELECT id, title, journal_id, journal_name, layer, keywords_json, abstract, fund_raw, institutions_json FROM cn_works"
         ).fetchall()
         for r in rows:
             wid = int(r["id"])
             jrow = jmap.get(int(r["journal_id"])) if r["journal_id"] else None
             layer = jrow["layer"] if jrow else r["layer"]
+            jname = jrow["name"] if jrow else (r["journal_name"] or "")
             core_tier = jrow["core_tier"] if jrow else ""
-            kws = json.loads(r["keywords_json"] or "[]")
+            kws = sanitize_keywords(json.loads(r["keywords_json"] or "[]"))
             raw_insts = json.loads(r["institutions_json"] or "[]")
             insts: List[str] = []
             seen_ri = set()
@@ -816,7 +969,7 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                 if ni and ni not in seen_ri:
                     seen_ri.add(ni)
                     insts.append(ni)
-            cls = classify_cn_work(r["title"], kws, r["abstract"] or "", layer)
+            cls = classify_cn_work(r["title"], kws, r["abstract"] or "", layer, journal_name=jname)
             prov = ""
             for inst in insts:
                 prov = infer_province(inst)
@@ -827,12 +980,18 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                 """
                 UPDATE cn_works SET
                     layer = ?, core_tier = ?, institutions_json = ?, first_institution = ?, province = ?, inst_type = ?,
-                    fund_level = ?, scope_class = ?, scope_reason = ?, updated_at = ?
+                    keywords_json = ?, fund_level = ?,
+                    pub_relevance = ?, article_type = ?, research_object = ?, research_orientation = ?,
+                    disciplines_json = ?, theories_json = ?,
+                    scope_class = ?, scope_reason = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
                     layer, core_tier, json.dumps(insts, ensure_ascii=False), first_inst, prov, infer_inst_type(first_inst),
-                    infer_fund_level(r["fund_raw"] or ""), cls["scope_class"], cls["scope_reason"], now, wid,
+                    json.dumps(kws, ensure_ascii=False), infer_fund_level(r["fund_raw"] or ""),
+                    cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
+                    json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
+                    cls["scope_class"], cls["scope_reason"], now, wid,
                 ),
             )
             conn.execute("DELETE FROM cn_work_institutions WHERE work_id = ?", (wid,))
@@ -842,6 +1001,9 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                     "INSERT OR IGNORE INTO cn_work_institutions (work_id, institution_name, province, inst_type, inst_order) VALUES (?, ?, ?, ?, ?)",
                     (wid, inst, inst_prov, infer_inst_type(inst), idx),
                 )
+            conn.execute("DELETE FROM cn_work_keywords WHERE work_id = ?", (wid,))
+            for kw in kws[:15]:
+                conn.execute("INSERT OR IGNORE INTO cn_work_keywords (work_id, keyword) VALUES (?, ?)", (wid, kw))
             conn.execute("DELETE FROM cn_work_domains WHERE work_id = ?", (wid,))
             for d in cls["domains"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_domains (work_id, domain_code) VALUES (?, ?)", (wid, d))
@@ -851,7 +1013,14 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
             conn.execute("DELETE FROM cn_work_methods WHERE work_id = ?", (wid,))
             for mcode in cls["methods"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_methods (work_id, method_code) VALUES (?, ?)", (wid, mcode))
+            conn.execute("DELETE FROM cn_work_disciplines WHERE work_id = ?", (wid,))
+            for dcode in cls["disciplines"]:
+                conn.execute("INSERT OR IGNORE INTO cn_work_disciplines (work_id, discipline_code) VALUES (?, ?)", (wid, dcode))
+            conn.execute("DELETE FROM cn_work_theories WHERE work_id = ?", (wid,))
+            for thcode in cls["theories"]:
+                conn.execute("INSERT OR IGNORE INTO cn_work_theories (work_id, theory_code) VALUES (?, ?)", (wid, thcode))
             processed += 1
+        conn.execute("DELETE FROM cn_meta WHERE key = 'needs_reclassify_v2'")
         conn.execute("DELETE FROM cn_analysis_cache")
     return {"processed": processed}
 
