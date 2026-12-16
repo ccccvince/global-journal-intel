@@ -135,6 +135,7 @@ def run_all_tests() -> None:
         os.environ["GPI_DATA_DIR"] = tmpdir
         os.environ["APP_PASSWORD"] = "test-admin-secret-999"
         os.environ["AUTO_FETCH_HOURS"] = "0"
+        os.environ["CN_FRONTIER_AUTO_WARMUP"] = "0"
 
         from fastapi.testclient import TestClient
         from app.main import app
@@ -154,6 +155,10 @@ def run_all_tests() -> None:
             assert meta0["layer_journal_counts"]["cn_l4_comm"] == 10
             assert client.get("/api/admin/cn-frontier/batches").status_code == 401
             assert client.post("/api/admin/cn-frontier/reclassify").status_code == 401
+            assert client.post("/api/admin/cn-frontier/sync").status_code == 401
+            assert client.get("/api/admin/cn-frontier/sync-status").status_code == 401
+            assert client.get("/api/admin/cn-frontier/sync-status", cookies=admin_cookie).status_code == 200
+            assert "sync_status" in meta0
 
             # 2. Download Excel template
             tpl = client.get("/api/admin/cn-frontier/template.xlsx", cookies=admin_cookie)
@@ -249,9 +254,116 @@ def run_all_tests() -> None:
             assert home.status_code == 200 and 'id="frontier-workspace-cn"' in home.text and 'id="cn-four-layer-catalog"' in home.text
             assert client.get("/static/cn_frontier.js").status_code == 200
             adm = client.get("/admin")
-            assert adm.status_code == 200 and 'id="sec-cn-frontier"' in adm.text and 'id="form-cn-import"' in adm.text
+            assert adm.status_code == 200 and 'id="sec-cn-frontier"' in adm.text and 'id="form-cn-import"' in adm.text and 'id="btn-cn-auto-sync"' in adm.text
 
-        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, 4-layer boundary, 6-view analytics, exports & admin tests passed!")
+        # 11. Unit tests for OpenAlex mapper, Magtech & Founder HTML parsers, and non-destructive merge
+        from app.services.cn_frontier.sync import (
+            map_openalex_work_to_cn_record,
+            parse_founder_article,
+            parse_founder_index,
+            parse_founder_issue,
+            parse_magtech_article,
+            parse_magtech_index,
+            parse_magtech_issue,
+        )
+        from app.services.cn_frontier.importer import persist_cn_records
+
+        oa_rec = map_openalex_work_to_cn_record(
+            {
+                "id": "https://openalex.org/W999",
+                "display_name": "人工智能时代学术期刊同行评议重构研究",
+                "publication_year": 2021,
+                "publication_date": "2021-06-15",
+                "cited_by_count": 17,
+                "authorships": [
+                    {
+                        "raw_author_name": "张敏",
+                        "raw_affiliation_strings": [],
+                        "institutions": [{"display_name": "Wuhan University"}],
+                    }
+                ],
+                "keywords": [{"display_name": "research"}, {"display_name": "peer review"}],
+                "abstract_inverted_index": {"Artificial": [0], "intelligence": [1]},
+                "doi": "https://doi.org/10.1234/test.2021.01",
+            },
+            "出版科学",
+        )
+        assert oa_rec is not None
+        assert oa_rec["institutions"] == ["武汉大学"], oa_rec
+        assert oa_rec["keywords"] == ["peer review"], oa_rec["keywords"]
+        assert oa_rec["citations"] == 17
+
+        m_idx = parse_magtech_index(
+            '<table><tr><th>2025 Vol.44</th><td><a href="../volumn/volumn_4637.shtml">No.12</a></td></tr>'
+            '<tr><th>2018 Vol.37</th><td><a href="../volumn/volumn_1000.shtml">No.1</a></td></tr></table>',
+            "http://kjycb.tsinghuajournals.com/CN/article/showOldVolumn.do",
+            2020,
+            2026,
+        )
+        assert len(m_idx) == 1 and m_idx[0][0] == 2025 and m_idx[0][1].endswith("/CN/volumn/volumn_4637.shtml"), m_idx
+
+        m_iss = parse_magtech_issue(
+            '<table><tr><td><a href="http://kjycb.tsinghuajournals.com/CN/Y2025/V44/I12/6" class="txt_biaoti">AI时代高等教育数字教材系统性建设模型探析</a></td></tr>'
+            '<tr><td><span style="color:#666;">庄红权</span></td></tr></table>',
+            "http://kjycb.tsinghuajournals.com/CN/volumn/volumn_4637.shtml",
+            "科技与出版",
+            2025,
+        )
+        assert len(m_iss) == 1 and m_iss[0]["authors"] == ["庄红权"], m_iss
+
+        m_art = parse_magtech_article(
+            '<html><head><meta name="citation_title" xml:lang="cn" content="AI时代高等教育数字教材系统性建设模型探析" />'
+            '<meta name="citation_authors" xml:lang="cn" content="庄红权" />'
+            '<meta name="DC.Keywords" xml:lang="cn" content="生成式人工智能,数字教材,教育出版" />'
+            '<meta name="citation_date" content="2025-12-10" /></head><body>'
+            '<span class="J_author_dizhi">清华大学出版社，100084，北京</span>'
+            '<p><strong>摘要：</strong>本文探讨生成式人工智能赋能数字教材出版建设的系统模型与治理路径。</p>'
+            '<div>基金项目：国家社会科学基金重点项目(25AXW009)</div></body></html>',
+            m_iss[0],
+        )
+        assert "清华大学出版社" in m_art["institutions"][0] and "数字教材" in m_art["keywords"]
+        assert "国家社会科学基金" in m_art["fund_raw"] and len(m_art["abstract"]) > 15
+
+        f_idx = parse_founder_index(
+            '<a href="issue_list.aspx?year_id=2026&quarter_id=1">第1期</a><a href="issue_list.aspx?year_id=2017&quarter_id=1">旧期</a>',
+            "http://bjxb.cessp.org.cn/ch/reader/issue_browser.aspx",
+            2020,
+            2026,
+        )
+        assert len(f_idx) == 1 and f_idx[0][0] == 2026, f_idx
+
+        f_iss = parse_founder_issue(
+            '<tr><td><a href="view_abstract.aspx?file_no=20260102&flag=1"><b>科技期刊集群化建设引导政策研究</b></a></td></tr>'
+            '<tr><td></td><td>倪轶,周杨</td></tr>'
+            '<tr><td></td><td>[<a href="create_pdf.aspx"><b>下载 PDF</b>(270K)(491)</a>]</td></tr>',
+            "http://bjxb.cessp.org.cn/ch/reader/issue_list.aspx?year_id=2026&quarter_id=1",
+            "编辑学报",
+            2026,
+        )
+        assert len(f_iss) == 1 and f_iss[0]["downloads"] == 491, f_iss
+
+        f_art = parse_founder_article(
+            '<html><head><meta name="DC.Identifier" content="10.16811/j.cnki.1001-4314.2026.01.001" /><meta name="citation_date" content="20260310" /></head>'
+            '<body><span id="FileTitle">科技期刊集群化建设引导政策研究</span>'
+            '<span id="KeyWord">科技期刊  集群化  政策研究</span>'
+            '<span id="Abstract">集群化建设是推动科技期刊业高质量发展的关键举措，本文探讨相关引导政策。</span>'
+            '<span id="FundProject">国家社科基金青年项目(25CXW008)</span>'
+            '<span id="Author"><table><tr><td><b>作者</b></td><td><b>单位</b></td></tr>'
+            '<tr><td>倪轶</td><td>中国新闻出版研究院,100073</td></tr></table></span></body></html>',
+            f_iss[0],
+        )
+        assert f_art["institutions"] == ["中国新闻出版研究院"] and f_art["pub_date"] == "2026-03-10" and "集群化" in f_art["keywords"]
+
+        # Verify non-destructive merge: OpenAlex citations (17) + Official OA Chinese keywords & abstract both preserved!
+        persist_cn_records([oa_rec], filename="oa_step1", source_format="openalex_cn")
+        oa_enriched = dict(oa_rec, citations=0, keywords=["人工智能", "同行评议"], abstract="这是更丰富的中文摘要内容，聚焦人工智能时代的学术期刊审稿机制。")
+        persist_cn_records([oa_enriched], filename="oa_step2", source_format="official_oa")
+        with cn_db.get_cn_frontier_db() as conn:
+            merged = conn.execute("SELECT citations, keywords_json, abstract, province FROM cn_works WHERE title = ?", (oa_rec["title"],)).fetchone()
+            assert merged["citations"] == 17, dict(merged)
+            assert "同行评议" in merged["keywords_json"] and "中文摘要" in merged["abstract"] and merged["province"] == "湖北", dict(merged)
+
+        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, 6-view analytics, exports & admin tests passed!")
 
 
 if __name__ == "__main__":

@@ -1761,7 +1761,7 @@
               <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button type="button" id="cn-export-csv" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 CSV</button>
                 <button type="button" id="cn-export-bib" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 BibTeX</button>
-                <a href="/admin#sec-cn-frontier" class="px-3 py-1.5 bg-[#eef3f8] border border-[#cbd5e1] hover:border-[#002147] text-[#002147] font-medium transition">后台导入 CNKI/CSSCI →</a>
+                <a href="/admin#sec-cn-frontier" class="px-3 py-1.5 bg-[#eef3f8] border border-[#cbd5e1] hover:border-[#002147] text-[#002147] font-medium transition">后台同步 / 导入 →</a>
               </div>
             </div>
           </div>
@@ -1782,13 +1782,13 @@
         </div>
 
         <div class="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 space-y-5">
-          <!-- Empty-Corpus Import Guide Banner (auto-hidden once records exist) -->
+          <!-- Empty-Corpus / Syncing Guide Banner (auto-hidden once records exist) -->
           <div id="cn-empty-guide" class="hidden inst-callout px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div class="space-y-1">
-              <div class="font-bold text-[#002147] text-sm">中国国内工作区已就绪 · 等待导入知网（CNKI）/ CSSCI / 万方导出文件</div>
-              <p class="text-[#374151] leading-relaxed">已内置 <strong>CN-L1（出版核心 10 刊）/ CN-L2（出版普刊 14 刊）/ CN-L3（图情交叉 13 刊）/ CN-L4（新传交叉 10 刊）</strong> 共 47 种期刊目录与交叉过滤规则。前往管理后台批量上传知网导出的 RefWorks <code>.txt</code>、<code>.xlsx</code>、<code>.csv</code>、<code>.ris</code>、<code>.bib</code> 或 <code>.zip</code> 打包文件，即可自动清洗、分层入库并激活全部 6 大视图与中外对照。</p>
+              <div id="cn-empty-guide-title" class="font-bold text-[#002147] text-sm">中国国内工作区已就绪 · 支持双源自动同步与知网/CSSCI 补全</div>
+              <p id="cn-empty-guide-desc" class="text-[#374151] leading-relaxed">已内置 <strong>CN-L1（出版核心 10 刊）/ CN-L2（出版普刊 14 刊）/ CN-L3（图情交叉 13 刊）/ CN-L4（新传交叉 10 刊）</strong> 共 47 种期刊目录。支持在后台一键自动同步 <strong>12 种官方开放获取期刊（2020–2026 实时）+ OpenAlex 公开索引（43 刊）</strong>，亦支持上传知网 RefWorks/Excel/CSSCI 导出文件增量补全。</p>
             </div>
-            <a href="/admin#sec-cn-frontier" class="px-4 py-2 bg-[#002147] hover:bg-[#0c3c78] text-white font-semibold whitespace-nowrap shrink-0 self-start sm:self-center transition">前往后台上传导入 →</a>
+            <a href="/admin#sec-cn-frontier" class="px-4 py-2 bg-[#002147] hover:bg-[#0c3c78] text-white font-semibold whitespace-nowrap shrink-0 self-start sm:self-center transition">前往后台同步 / 导入 →</a>
           </div>
 
           <!-- CN View 1: Overview & 4-Layer Standards -->

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 from typing import Any, Dict, List, Optional
@@ -25,6 +26,7 @@ from .analytics import (
 from .config import CN_LAYERS, CN_SCOPE_MODES
 from .db import get_cn_frontier_db
 from .importer import build_excel_template_bytes, import_cn_records, normalize_journal_name, reclassify_all_cn_works
+from .sync import get_cn_sync_status, sync_cn_frontier
 
 cn_router = APIRouter(prefix="/api/cn-frontier", tags=["cn-frontier"])
 cn_admin_router = APIRouter(prefix="/api/admin/cn-frontier", tags=["cn-frontier-admin"], dependencies=[Depends(require_frontier_admin)])
@@ -46,7 +48,15 @@ def _validate_cn_slice(scope_mode: str, from_year: int, to_year: int) -> None:
 @cn_router.get("/meta")
 def cn_frontier_meta(request: Request) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
-    return get_cn_meta()
+    meta = get_cn_meta()
+    st = get_cn_sync_status()
+    meta["sync_status"] = {
+        "running": bool(st.get("running")),
+        "phase": st.get("phase") or "idle",
+        "journals_done": int(st.get("journals_done") or 0),
+        "journals_total": int(st.get("journals_total") or 0),
+    }
+    return meta
 
 
 @cn_router.get("/overview")
@@ -434,3 +444,31 @@ def admin_cn_update_journal(journal_id: int, payload: CnJournalUpdate) -> Dict[s
 @cn_admin_router.post("/reclassify")
 def admin_cn_reclassify() -> Dict[str, Any]:
     return reclassify_all_cn_works()
+
+
+@cn_admin_router.post("/sync")
+async def admin_cn_start_sync(
+    mode: str = Query("all", pattern="^(all|openalex|oa_official)$"),
+    from_year: int = Query(2016, ge=2000, le=2100),
+    to_year: int = Query(2026, ge=2000, le=2100),
+    oa_from_year: int = Query(2020, ge=2000, le=2100),
+    max_openalex_per_source: int = Query(600, ge=50, le=5000),
+) -> Dict[str, Any]:
+    st = get_cn_sync_status()
+    if st.get("running"):
+        return {"started": False, "already_running": True, "status": st}
+    asyncio.create_task(
+        sync_cn_frontier(
+            mode=mode,
+            from_year=from_year,
+            to_year=to_year,
+            oa_from_year=oa_from_year,
+            max_openalex_per_source=max_openalex_per_source,
+        )
+    )
+    return {"started": True, "status": get_cn_sync_status()}
+
+
+@cn_admin_router.get("/sync-status")
+def admin_cn_sync_status() -> Dict[str, Any]:
+    return get_cn_sync_status()

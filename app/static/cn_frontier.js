@@ -166,15 +166,29 @@
 
   function renderMetaBanner() {
     const c = state.meta?.counts || {};
+    const syncSt = state.meta?.sync_status || {};
     const total = Number(c.total_works || 0);
     const core = Number(c.core_works || 0);
     const lbl = $("cn-frontier-snapshot-label");
     if (lbl) {
-      lbl.textContent = total > 0
-        ? `国内库入库 ${fmt(total)} 篇（核心分析集 ${fmt(core)} 篇 · 启用 ${fmt(c.enabled_journals)} 刊 · ${fmt(c.batch_count)} 个导入批次）`
-        : `已预置四层 ${fmt(c.enabled_journals || 47)} 种国内期刊目录 · 待导入 CNKI/CSSCI 文献`;
+      if (syncSt.running) {
+        lbl.textContent = `国内库自动同步中（${syncSt.journals_done || 0}/${syncSt.journals_total || 0} 刊 · 已入库 ${fmt(total)} 篇）`;
+      } else if (total > 0) {
+        lbl.textContent = `国内库入库 ${fmt(total)} 篇（核心分析集 ${fmt(core)} 篇 · 启用 ${fmt(c.enabled_journals)} 刊 · 开放期刊 + OpenAlex / CNKI）`;
+      } else {
+        lbl.textContent = `已预置四层 ${fmt(c.enabled_journals || 47)} 种国内期刊目录 · 准备自动同步`;
+      }
     }
-    $("cn-empty-guide")?.classList.toggle("hidden", total > 0);
+    const guide = $("cn-empty-guide");
+    if (guide) {
+      guide.classList.toggle("hidden", total > 0);
+      if (total === 0 && syncSt.running) {
+        const gt = $("cn-empty-guide-title");
+        const gd = $("cn-empty-guide-desc");
+        if (gt) gt.textContent = `正在后台自动抓取国内四层期刊文献（进度 ${syncSt.journals_done || 0}/${syncSt.journals_total || 0} 刊）…`;
+        if (gd) gd.textContent = "系统正在从官方开放获取期刊网（2020–2026 实时）与 OpenAlex 公开索引同步数据，请 20–40 秒后刷新本页即可查看完整图表。";
+      }
+    }
     renderFourLayerCatalog();
   }
 

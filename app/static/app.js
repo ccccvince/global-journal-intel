@@ -325,7 +325,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
     } else if (!state.cnFrontierLoading) {
       state.cnFrontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/cn_frontier.js?v=20261216_03";
+      script.src = "/static/cn_frontier.js?v=20261216_04";
       script.onload = () => {
         state.cnFrontierLoading = false;
         window.CnFrontierWorkspace?.mount(cnSubView);
@@ -4437,7 +4437,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261216_03", "/static/cn_frontier.js?v=20261216_03", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261216_03", "/static/cn_frontier.js?v=20261216_04", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";

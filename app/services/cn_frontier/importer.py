@@ -529,13 +529,34 @@ def _dedup_key(title: str, journal_name: str, pub_year: int) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
-def import_cn_records(
+def _has_cjk(text: str) -> bool:
+    return bool(re.search(r"[\u4e00-\u9fa5]", text or ""))
+
+
+def _prefer_list(existing: List[str], incoming: List[str]) -> List[str]:
+    """Merge list metadata non-destructively, preferring CJK-rich and non-empty lists."""
+    if not incoming:
+        return existing
+    if not existing:
+        return incoming
+    inc_cjk = sum(1 for x in incoming if _has_cjk(x))
+    ext_cjk = sum(1 for x in existing if _has_cjk(x))
+    if inc_cjk > ext_cjk:
+        return incoming
+    if ext_cjk > inc_cjk:
+        return existing
+    return incoming if len(incoming) >= len(existing) else existing
+
+
+def persist_cn_records(
+    records: List[Dict[str, Any]],
     filename: str,
-    raw_bytes: bytes,
+    source_format: str,
     default_layer: str = "",
     note: str = "",
+    batch_id: Optional[int] = None,
 ) -> Dict[str, Any]:
-    fmt, records = parse_uploaded_file(filename, raw_bytes)
+    """Persist normalized Chinese paper records with smart non-destructive deduplication & enrichment."""
     now = _now()
     inserted = 0
     updated = 0
@@ -543,14 +564,20 @@ def import_cn_records(
     layer_counts: Dict[str, int] = {}
 
     with get_cn_frontier_db() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
-            VALUES (?, ?, ?, 0, 0, 0, ?, ?)
-            """,
-            (filename[:180], fmt, len(records), note[:240], now),
-        )
-        batch_id = int(cur.lastrowid)
+        if batch_id is None:
+            cur = conn.execute(
+                """
+                INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
+                VALUES (?, ?, ?, 0, 0, 0, ?, ?)
+                """,
+                (filename[:180], source_format[:40], len(records), note[:240], now),
+            )
+            batch_id = int(cur.lastrowid)
+        else:
+            conn.execute(
+                "UPDATE cn_import_batches SET total_parsed = total_parsed + ? WHERE id = ?",
+                (len(records), batch_id),
+            )
 
         journal_cache: Dict[str, Dict[str, Any]] = {
             r["name"]: dict(r)
@@ -581,8 +608,8 @@ def import_cn_records(
             core_tier = jrow.get("core_tier") or ""
             pub_year = int(rec.get("pub_year") or 0)
             pub_date = str(rec.get("pub_date") or "")[:24]
-            authors = rec.get("authors") or []
-            raw_insts = rec.get("institutions") or []
+            authors = [a for a in (rec.get("authors") or []) if a]
+            raw_insts = [i for i in (rec.get("institutions") or []) if i]
             norm_insts: List[str] = []
             seen_i = set()
             for ri in raw_insts:
@@ -591,51 +618,93 @@ def import_cn_records(
                     seen_i.add(ni)
                     norm_insts.append(ni)
             first_inst = norm_insts[0] if norm_insts else ""
-            province = ""
-            for ri in raw_insts + norm_insts:
-                province = infer_province(ri)
-                if province:
-                    break
+            province = (rec.get("province") or "").strip()
+            if not province:
+                for ri in raw_insts + norm_insts:
+                    province = infer_province(ri)
+                    if province:
+                        break
             inst_type = infer_inst_type(first_inst)
-            keywords = rec.get("keywords") or []
+            keywords = [k for k in (rec.get("keywords") or []) if k]
             abstract = (rec.get("abstract") or "").strip()
             fund_raw = (rec.get("fund_raw") or "").strip()
-            fund_level = infer_fund_level(fund_raw)
             citations = int(rec.get("citations") or 0)
             downloads = int(rec.get("downloads") or 0)
             doi = (rec.get("doi") or "").strip()
             cnki_url = (rec.get("cnki_url") or "").strip()
 
-            cls = classify_cn_work(title, keywords, abstract, layer)
             dkey = _dedup_key(title, jname, pub_year)
 
             existing = conn.execute(
-                "SELECT id, citations, downloads, abstract, fund_raw, keywords_json, institutions_json FROM cn_works WHERE dedup_key = ?",
+                """
+                SELECT id, pub_date, authors_json, institutions_json, first_institution, province,
+                       keywords_json, abstract, fund_raw, citations, downloads, doi, cnki_url
+                FROM cn_works WHERE dedup_key = ?
+                """,
                 (dkey,),
             ).fetchone()
 
             if existing:
                 wid = int(existing["id"])
+                ext_authors = json.loads(existing["authors_json"] or "[]")
+                ext_insts = json.loads(existing["institutions_json"] or "[]")
+                ext_kws = json.loads(existing["keywords_json"] or "[]")
+
+                best_authors = _prefer_list(ext_authors, authors)
+                best_insts = _prefer_list(ext_insts, norm_insts)
+                best_kws = _prefer_list(ext_kws, keywords)
+                best_first_inst = best_insts[0] if best_insts else (existing["first_institution"] or "")
+                best_prov = province or (existing["province"] or "")
+                if not best_prov:
+                    for inst in best_insts:
+                        best_prov = infer_province(inst)
+                        if best_prov:
+                            break
+                best_inst_type = infer_inst_type(best_first_inst)
                 best_cites = max(int(existing["citations"] or 0), citations)
                 best_dl = max(int(existing["downloads"] or 0), downloads)
-                best_abs = abstract if len(abstract) > len(existing["abstract"] or "") else (existing["abstract"] or "")
+                ext_abs = existing["abstract"] or ""
+                if abstract and (_has_cjk(abstract) and not _has_cjk(ext_abs)):
+                    best_abs = abstract
+                elif ext_abs and (_has_cjk(ext_abs) and not _has_cjk(abstract)):
+                    best_abs = ext_abs
+                else:
+                    best_abs = abstract if len(abstract) > len(ext_abs) else ext_abs
                 best_fund = fund_raw if len(fund_raw) > len(existing["fund_raw"] or "") else (existing["fund_raw"] or "")
+                best_doi = doi or (existing["doi"] or "")
+                best_url = cnki_url or (existing["cnki_url"] or "")
+                best_pub_date = pub_date if len(pub_date) > len(existing["pub_date"] or "") else (existing["pub_date"] or "")
+
+                cls = classify_cn_work(title, best_kws, best_abs, layer)
                 conn.execute(
                     """
                     UPDATE cn_works SET
-                        journal_id = ?, journal_name = ?, layer = ?, core_tier = ?,
+                        journal_id = ?, journal_name = ?, layer = ?, core_tier = ?, pub_date = ?,
+                        authors_json = ?, institutions_json = ?, first_institution = ?,
+                        province = ?, inst_type = ?, keywords_json = ?,
                         citations = ?, downloads = ?, abstract = ?, fund_raw = ?, fund_level = ?,
+                        doi = ?, cnki_url = ?,
                         scope_class = ?, scope_reason = ?, updated_at = ?
                     WHERE id = ?
                     """,
                     (
-                        jrow["id"], jname, layer, core_tier,
+                        jrow["id"], jname, layer, core_tier, best_pub_date,
+                        json.dumps(best_authors, ensure_ascii=False),
+                        json.dumps(best_insts, ensure_ascii=False), best_first_inst,
+                        best_prov, best_inst_type, json.dumps(best_kws, ensure_ascii=False),
                         best_cites, best_dl, best_abs, best_fund, infer_fund_level(best_fund),
+                        best_doi, best_url,
                         cls["scope_class"], cls["scope_reason"], now, wid,
                     ),
                 )
+                authors = best_authors
+                norm_insts = best_insts
+                keywords = best_kws
+                province = best_prov
                 updated += 1
             else:
+                fund_level = infer_fund_level(fund_raw)
+                cls = classify_cn_work(title, keywords, abstract, layer)
                 wcur = conn.execute(
                     """
                     INSERT INTO cn_works (
@@ -689,7 +758,7 @@ def import_cn_records(
             layer_counts[layer] = layer_counts.get(layer, 0) + 1
 
         conn.execute(
-            "UPDATE cn_import_batches SET inserted_count = ?, updated_count = ?, skipped_count = ? WHERE id = ?",
+            "UPDATE cn_import_batches SET inserted_count = inserted_count + ?, updated_count = updated_count + ?, skipped_count = skipped_count + ? WHERE id = ?",
             (inserted, updated, skipped, batch_id),
         )
         conn.execute("DELETE FROM cn_analysis_cache")
@@ -697,13 +766,29 @@ def import_cn_records(
     return {
         "batch_id": batch_id,
         "filename": filename,
-        "source_format": fmt,
+        "source_format": source_format,
         "total_parsed": len(records),
         "inserted": inserted,
         "updated": updated,
         "skipped": skipped,
         "layer_counts": layer_counts,
     }
+
+
+def import_cn_records(
+    filename: str,
+    raw_bytes: bytes,
+    default_layer: str = "",
+    note: str = "",
+) -> Dict[str, Any]:
+    fmt, records = parse_uploaded_file(filename, raw_bytes)
+    return persist_cn_records(
+        records=records,
+        filename=filename,
+        source_format=fmt,
+        default_layer=default_layer,
+        note=note,
+    )
 
 
 def reclassify_all_cn_works() -> Dict[str, Any]:

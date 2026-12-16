@@ -66,8 +66,9 @@ from .services.frontier.routes import (
     router as frontier_router,
 )
 from .services.frontier.sync import sync_frontier
-from .services.cn_frontier.db import init_cn_frontier_db
+from .services.cn_frontier.db import get_cn_frontier_db, init_cn_frontier_db
 from .services.cn_frontier.routes import cn_admin_router, cn_router
+from .services.cn_frontier.sync import sync_cn_frontier
 from .services.article_reader import (
     fetch_and_cache_intel_article,
     repair_existing_google_news_urls,
@@ -337,6 +338,56 @@ async def _scheduled_frontier_sync() -> None:
         pass
 
 
+async def _scheduled_cn_frontier_sync() -> None:
+    """Weekly legal dual-source sync (OpenAlex 43 CN journals + 12 official OA publisher portals, active slot only)."""
+    if not _is_active_slot():
+        return
+    lock_path = DB_PATH.parent / "cn_frontier_sync.lock"
+    lock_fh = None
+    try:
+        lock_fh = open(lock_path, "w", encoding="utf-8")
+        try:
+            import fcntl
+
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:
+            pass
+        except BlockingIOError:
+            return
+        await sync_cn_frontier(mode="all", from_year=2016, to_year=2026, oa_from_year=2020)
+    except Exception:
+        pass
+    finally:
+        if lock_fh is not None:
+            try:
+                import fcntl
+
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+            try:
+                lock_fh.close()
+            except Exception:
+                pass
+
+
+async def _warmup_cn_frontier_if_empty() -> None:
+    """After blue-green cutover, auto-populate cn_frontier.db once if empty (active slot only)."""
+    if os.getenv("CN_FRONTIER_AUTO_WARMUP", "1").strip() == "0":
+        return
+    try:
+        await asyncio.sleep(18)
+        if not _is_active_slot():
+            return
+        with get_cn_frontier_db() as conn:
+            cnt = conn.execute("SELECT COUNT(*) FROM cn_works").fetchone()[0]
+        if cnt > 0:
+            return
+        await _scheduled_cn_frontier_sync()
+    except Exception:
+        pass
+
+
 async def _scheduled_rss_fetch() -> None:
     """Single-active guarded RSS fetch: checks active slot + cross-container POSIX flock."""
     if not _is_active_slot():
@@ -425,10 +476,20 @@ async def lifespan(_: FastAPI):
                 max_instances=1,
                 coalesce=True,
             )
+            scheduler.add_job(
+                _scheduled_cn_frontier_sync,
+                "interval",
+                hours=frontier_hours,
+                id="auto_cn_frontier_sync",
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+            )
         scheduler.start()
         if not list_sqlite_backups():
             _run_guarded_db_backup()
         asyncio.create_task(_warmup_unfetched_rss())
+        asyncio.create_task(_warmup_cn_frontier_if_empty())
     try:
         yield
     finally:

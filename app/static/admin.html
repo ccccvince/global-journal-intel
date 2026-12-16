@@ -189,13 +189,15 @@
             <p class="text-xs text-stone-500 mt-0.5">独立 cn_frontier.db；支持批量上传知网 CNKI（RefWorks/NoteExpress/自定义 .txt/.xlsx/.csv）、CSSCI 文本、RIS、BibTeX 或 .zip 打包文件，自动去重、分层归类（CN-L1 出版核心 / CN-L2 出版普刊 / CN-L3 图情交叉 / CN-L4 新传交叉）与省市机构解析。</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <a href="/api/admin/cn-frontier/template.xlsx" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#002147] text-xs text-stone-700">下载 Excel 导入模板</a>
-            <button type="button" id="btn-cn-reclassify" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#002147] text-xs">按最新期刊分层重算全库</button>
+            <button type="button" id="btn-cn-auto-sync" class="px-3 py-1.5 rounded bg-[#bf462b] hover:bg-[#9c351e] text-white text-xs font-medium transition">一键自动同步（开放期刊 + OpenAlex）</button>
+            <a href="/api/admin/cn-frontier/template.xlsx" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#002147] text-xs text-stone-700">下载 Excel 模板</a>
+            <button type="button" id="btn-cn-reclassify" class="px-3 py-1.5 rounded border border-stone-300 bg-white hover:border-[#002147] text-xs">重算全库</button>
             <button type="button" id="btn-cn-refresh" class="px-3 py-1.5 rounded bg-[#002147] hover:bg-[#0c3c78] text-white text-xs">刷新状态</button>
           </div>
         </div>
 
         <div id="cn-admin-status" class="text-xs text-stone-600 bg-[#f8fafc] border border-[#cbd5e1] px-3 py-2">尚未加载国内库状态。</div>
+        <div id="cn-admin-sync-runtime" class="hidden text-xs text-stone-700 bg-[#faf6f2] border border-[#ebd7cc] px-3 py-2"></div>
 
         <!-- Multi-format Import Form -->
         <form id="form-cn-import" class="rounded bg-[#faf9f6] border border-[#e5e2dc] p-4 space-y-3 text-xs">
@@ -2086,19 +2088,36 @@
     });
 
     // ==================== Chinese Domestic Frontier Admin (CN-L1~CN-L4) ====================
+    let cnSyncPollTimer = null;
     async function loadCnFrontierAdmin() {
       try {
         const layerFilter = document.getElementById("cn-admin-jlayer-filter")?.value || "";
-        const [meta, batchesRes, journalsRes] = await Promise.all([
+        const [meta, batchesRes, journalsRes, syncSt] = await Promise.all([
           api("/api/cn-frontier/meta"),
           api("/api/admin/cn-frontier/batches"),
           api(`/api/admin/cn-frontier/journals${layerFilter ? `?layer=${encodeURIComponent(layerFilter)}` : ""}`),
+          api("/api/admin/cn-frontier/sync-status"),
         ]);
         const c = meta.counts || {};
         const lc = meta.layer_journal_counts || {};
         document.getElementById("cn-admin-status").innerHTML =
           `国内库入库 <b>${c.total_works || 0}</b> 篇 · 核心分析集 <b>${c.core_works || 0}</b> 篇 · 启用期刊 <b>${c.enabled_journals || 0}</b> 种 ` +
-          `（CN-L1 核心 ${lc.cn_l1_core || 0} / CN-L2 普刊 ${lc.cn_l2_general || 0} / CN-L3 图情 ${lc.cn_l3_lis || 0} / CN-L4 新传 ${lc.cn_l4_comm || 0}） · 导入批次 ${c.batch_count || 0} 个`;
+          `（CN-L1 核心 ${lc.cn_l1_core || 0} / CN-L2 普刊 ${lc.cn_l2_general || 0} / CN-L3 图情 ${lc.cn_l3_lis || 0} / CN-L4 新传 ${lc.cn_l4_comm || 0}） · 批次 ${c.batch_count || 0} 个`;
+
+        const rtEl = document.getElementById("cn-admin-sync-runtime");
+        if (rtEl && syncSt && (syncSt.running || syncSt.finished_at)) {
+          rtEl.classList.remove("hidden");
+          const phaseLbl = syncSt.phase === "openalex_api" ? "OpenAlex 43刊公开接口"
+            : syncSt.phase === "official_oa_portals" ? "官方开放期刊网 12刊"
+            : syncSt.phase === "done" ? "同步完成" : esc(syncSt.phase || "");
+          rtEl.innerHTML = syncSt.running
+            ? `<b>自动同步运行中</b> · 阶段：${phaseLbl} · 当前：${esc(syncSt.current_journal || "—")} · 进度 <b>${syncSt.journals_done || 0}/${syncSt.journals_total || 0}</b> · 已新增 <b>+${syncSt.inserted || 0}</b> / 合并更新 ${syncSt.updated || 0}`
+            : `最近自动同步（${esc(syncSt.finished_at || "")}）：OpenAlex 拉取 ${syncSt.openalex_fetched || 0} 篇 + 官方开放网 ${syncSt.oa_fetched || 0} 篇 → 新增 <b>+${syncSt.inserted || 0}</b>，去重丰富 ${syncSt.updated || 0}${syncSt.errors && syncSt.errors.length ? ` · 跳过提示 ${syncSt.errors.length} 条` : ""}`;
+          if (syncSt.running) {
+            clearTimeout(cnSyncPollTimer);
+            cnSyncPollTimer = setTimeout(loadCnFrontierAdmin, 4000);
+          }
+        }
 
         document.getElementById("cn-admin-batches-body").innerHTML = (batchesRes.items || []).map((b) => `
           <tr class="border-t border-stone-100">
@@ -2159,6 +2178,14 @@
     }
 
     document.getElementById("btn-cn-refresh")?.addEventListener("click", loadCnFrontierAdmin);
+    document.getElementById("btn-cn-auto-sync")?.addEventListener("click", async () => {
+      if (!confirm("启动国内工作区双源自动同步（OpenAlex 43 刊 + 12 种官方开放获取期刊 2020–2026 实时过刊）？")) return;
+      try {
+        const res = await api("/api/admin/cn-frontier/sync?mode=all&from_year=2016&to_year=2026&oa_from_year=2020", { method: "POST" });
+        toast(res.already_running ? "自动同步已在后台运行中" : "已启动国内双源自动同步，进度将自动刷新");
+        setTimeout(loadCnFrontierAdmin, 1000);
+      } catch (err) { toast(err.message, true); }
+    });
     document.getElementById("cn-admin-jlayer-filter")?.addEventListener("change", loadCnFrontierAdmin);
     document.getElementById("btn-cn-reclassify")?.addEventListener("click", async () => {
       try {
