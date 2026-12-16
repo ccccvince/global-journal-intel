@@ -48,9 +48,10 @@ def normalize_journal_name(name: str) -> str:
 def normalize_institution(raw: str) -> str:
     s = (raw or "").strip()
     s = re.sub(r"^\d+[\.、\s]+", "", s)
-    s = re.sub(r"[;；,，。]+$", "", s).strip()
+    s = re.sub(r"^[（\(\[【《「『·\s]+", "", s)
+    s = re.sub(r"[;；,，。）\)\]】]+$", "", s).strip()
     # Keep top-level university/organization before secondary department if cleanly structured
-    m = re.match(r"^([^;；,，\s]{2,28}?(?:大学|学院|研究院|研究所|科学院|出版社|出版集团|出版传媒集团|图书馆|编辑部|杂志社|报社|学会|协会))", s)
+    m = re.match(r"^([^;；,，\s（\(\[【]{2,28}?(?:大学|学院|研究院|研究所|科学院|出版社|出版集团|出版传媒集团|图书馆|编辑部|杂志社|报社|学会|协会))", s)
     if m:
         return m.group(1).strip()
     return s[:48].strip()
@@ -734,9 +735,10 @@ def persist_cn_records(
 
             conn.execute("DELETE FROM cn_work_institutions WHERE work_id = ?", (wid,))
             for idx, inst in enumerate(norm_insts[:10], 1):
+                inst_prov = infer_province(inst) or (province if idx == 1 else "")
                 conn.execute(
                     "INSERT OR IGNORE INTO cn_work_institutions (work_id, institution_name, province, inst_type, inst_order) VALUES (?, ?, ?, ?, ?)",
-                    (wid, inst, infer_province(inst) or province, infer_inst_type(inst), idx),
+                    (wid, inst, inst_prov, infer_inst_type(inst), idx),
                 )
 
             conn.execute("DELETE FROM cn_work_keywords WHERE work_id = ?", (wid,))
@@ -806,7 +808,14 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
             layer = jrow["layer"] if jrow else r["layer"]
             core_tier = jrow["core_tier"] if jrow else ""
             kws = json.loads(r["keywords_json"] or "[]")
-            insts = json.loads(r["institutions_json"] or "[]")
+            raw_insts = json.loads(r["institutions_json"] or "[]")
+            insts: List[str] = []
+            seen_ri = set()
+            for ri in raw_insts:
+                ni = normalize_institution(ri)
+                if ni and ni not in seen_ri:
+                    seen_ri.add(ni)
+                    insts.append(ni)
             cls = classify_cn_work(r["title"], kws, r["abstract"] or "", layer)
             prov = ""
             for inst in insts:
@@ -817,15 +826,22 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
             conn.execute(
                 """
                 UPDATE cn_works SET
-                    layer = ?, core_tier = ?, province = ?, inst_type = ?,
+                    layer = ?, core_tier = ?, institutions_json = ?, first_institution = ?, province = ?, inst_type = ?,
                     fund_level = ?, scope_class = ?, scope_reason = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
-                    layer, core_tier, prov, infer_inst_type(first_inst),
+                    layer, core_tier, json.dumps(insts, ensure_ascii=False), first_inst, prov, infer_inst_type(first_inst),
                     infer_fund_level(r["fund_raw"] or ""), cls["scope_class"], cls["scope_reason"], now, wid,
                 ),
             )
+            conn.execute("DELETE FROM cn_work_institutions WHERE work_id = ?", (wid,))
+            for idx, inst in enumerate(insts[:10], 1):
+                inst_prov = infer_province(inst) or (prov if idx == 1 else "")
+                conn.execute(
+                    "INSERT OR IGNORE INTO cn_work_institutions (work_id, institution_name, province, inst_type, inst_order) VALUES (?, ?, ?, ?, ?)",
+                    (wid, inst, inst_prov, infer_inst_type(inst), idx),
+                )
             conn.execute("DELETE FROM cn_work_domains WHERE work_id = ?", (wid,))
             for d in cls["domains"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_domains (work_id, domain_code) VALUES (?, ?)", (wid, d))

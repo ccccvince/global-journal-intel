@@ -67,6 +67,7 @@ from .services.frontier.routes import (
 )
 from .services.frontier.sync import sync_frontier
 from .services.cn_frontier.db import get_cn_frontier_db, init_cn_frontier_db
+from .services.cn_frontier.importer import reclassify_all_cn_works
 from .services.cn_frontier.routes import cn_admin_router, cn_router
 from .services.cn_frontier.sync import sync_cn_frontier
 from .services.article_reader import (
@@ -372,7 +373,7 @@ async def _scheduled_cn_frontier_sync() -> None:
 
 
 async def _warmup_cn_frontier_if_empty() -> None:
-    """After blue-green cutover, auto-populate cn_frontier.db once if empty (active slot only)."""
+    """After blue-green cutover, auto-populate cn_frontier.db or finish OA-portal enrichment (active slot only)."""
     if os.getenv("CN_FRONTIER_AUTO_WARMUP", "1").strip() == "0":
         return
     try:
@@ -381,9 +382,13 @@ async def _warmup_cn_frontier_if_empty() -> None:
             return
         with get_cn_frontier_db() as conn:
             cnt = conn.execute("SELECT COUNT(*) FROM cn_works").fetchone()[0]
-        if cnt > 0:
-            return
-        await _scheduled_cn_frontier_sync()
+            oa_recent = conn.execute("SELECT COUNT(*) FROM cn_works WHERE pub_year >= 2022 AND journal_name IN ('编辑学报', '科技与出版')").fetchone()[0]
+        if cnt == 0:
+            await _scheduled_cn_frontier_sync()
+        elif oa_recent < 50:
+            # Complete fast OA-portal enrichment & normalize existing institution records
+            await sync_cn_frontier(mode="oa_official", from_year=2016, to_year=2026, oa_from_year=2020)
+            reclassify_all_cn_works()
     except Exception:
         pass
 

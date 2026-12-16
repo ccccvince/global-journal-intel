@@ -12,6 +12,7 @@ import asyncio
 import html
 import os
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import urljoin
@@ -876,19 +877,28 @@ async def _fetch_oa_portal_journal(
         return [], f"{jname}: 未从过刊页识别到 {oa_from_year}-{to_year} 期次链接"
 
     issue_pairs = issue_pairs[:max_issues]
-    sem = asyncio.Semaphore(4)
+    sem = asyncio.Semaphore(8)
+    deadline = time.monotonic() + 35.0
+    fail_streak = 0
 
     async def _get_issue(yr: int, iurl: str) -> List[Dict[str, Any]]:
+        nonlocal fail_streak
+        if time.monotonic() > deadline or fail_streak >= 6:
+            return []
         async with sem:
+            if time.monotonic() > deadline or fail_streak >= 6:
+                return []
             try:
-                r = await client.get(iurl)
+                r = await client.get(iurl, timeout=8.0)
                 if _is_blocked_or_captcha(r):
+                    fail_streak += 1
                     return []
-                await asyncio.sleep(0.05)
+                fail_streak = 0
                 if cms == "magtech":
                     return parse_magtech_issue(r.text, str(r.url), jname, yr)
                 return parse_founder_issue(r.text, str(r.url), jname, yr)
             except Exception:
+                fail_streak += 1
                 return []
 
     issue_results = await asyncio.gather(*[_get_issue(yr, iurl) for yr, iurl in issue_pairs])
@@ -920,22 +930,32 @@ async def _fetch_oa_portal_journal(
         if st.get("_detail_url"):
             detail_targets.append(i)
 
+    detail_deadline = time.monotonic() + 28.0
+    detail_fails = 0
+
     async def _enrich_one(stub_idx: int) -> None:
+        nonlocal detail_fails
+        if time.monotonic() > detail_deadline or detail_fails >= 6:
+            return
         st = stubs[stub_idx]
         durl = st.get("_detail_url") or ""
         if not durl:
             return
         async with sem:
+            if time.monotonic() > detail_deadline or detail_fails >= 6:
+                return
             try:
-                r = await client.get(durl)
+                r = await client.get(durl, timeout=8.0)
                 if _is_blocked_or_captcha(r):
+                    detail_fails += 1
                     return
-                await asyncio.sleep(0.04)
+                detail_fails = 0
                 if cms == "magtech":
                     stubs[stub_idx] = parse_magtech_article(r.text, st)
                 else:
                     stubs[stub_idx] = parse_founder_article(r.text, st)
             except Exception:
+                detail_fails += 1
                 return
 
     if detail_targets:
@@ -1058,18 +1078,24 @@ async def sync_cn_frontier(
             if mode in ("all", "oa_official"):
                 CN_RUNTIME_SYNC_STATE["phase"] = "official_oa_portals"
                 async with httpx.AsyncClient(
-                    timeout=14.0,
+                    timeout=9.0,
                     follow_redirects=True,
                     verify=False,
                     headers=_portal_headers(),
-                    limits=httpx.Limits(max_connections=12, max_keepalive_connections=6),
+                    limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
                 ) as portal_client:
                     for j in oa_journals:
                         CN_RUNTIME_SYNC_STATE["current_journal"] = f"官方开放网 · {j['name']}"
                         limit = oa_detail_limit_l1 if j["layer"] in ("cn_l1_core", "cn_l2_general") else oa_detail_limit_cross
-                        recs, err = await _fetch_oa_portal_journal(
-                            portal_client, j, oa_from_year=oa_from_year, to_year=to_year, max_issues=oa_max_issues, detail_limit=limit
-                        )
+                        try:
+                            recs, err = await asyncio.wait_for(
+                                _fetch_oa_portal_journal(
+                                    portal_client, j, oa_from_year=oa_from_year, to_year=to_year, max_issues=oa_max_issues, detail_limit=limit
+                                ),
+                                timeout=75.0,
+                            )
+                        except asyncio.TimeoutError:
+                            recs, err = [], f"{j['name']}: 官网响应过慢（超 75 秒），已跳过继续下一刊"
                         if err:
                             CN_RUNTIME_SYNC_STATE["errors"].append(err)
                         if recs:
