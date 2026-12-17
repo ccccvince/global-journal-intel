@@ -1758,12 +1758,14 @@
               </select>
               <select id="cn-frontier-fund" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
                 <option value="">全部基金</option>
+                <option value="funded">全部有基金标注</option>
                 <option value="nssfc">国家社科</option>
                 <option value="nsfc">国家自科</option>
                 <option value="moe">教育部人文社科</option>
                 <option value="provincial">省部级/行业</option>
                 <option value="other_fund">其他/校级</option>
-                <option value="unfunded">无基金标注</option>
+                <option value="unfunded">已采详情·无基金标注</option>
+                <option value="unknown">缺摘要/未采基金字段</option>
               </select>
               <label class="inline-flex items-center gap-1 text-[#374151] cursor-pointer select-none ml-1">
                 <input id="cn-frontier-exclude-general" type="checkbox" class="accent-[#002147]" /><span>排 L2 专业/综合刊</span>
@@ -2097,9 +2099,16 @@
                 </div>
               </div>
               <div class="grid lg:grid-cols-2 gap-4">
-                <div class="bg-white border border-[#cbd5e1] p-4">
-                  <h4 class="font-editorial text-sm font-bold text-[#111827]">基金资助层级</h4>
-                  <div id="cn-fund-chart" class="h-64 mt-2 w-full"></div>
+                <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h4 class="font-editorial text-sm font-bold text-[#111827]">基金资助层级</h4>
+                    <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-[11px] font-medium">
+                      <button type="button" data-cn-fund-mode="identifiable" class="cn-fund-mode-btn px-2 py-0.5 bg-[#002147] text-white transition">已核详情（推荐）</button>
+                      <button type="button" data-cn-fund-mode="all" class="cn-fund-mode-btn px-2 py-0.5 text-[#374151] hover:bg-white transition">含缺摘要/未采</button>
+                    </div>
+                  </div>
+                  <div id="cn-fund-cov-note" class="text-[11px] text-stone-600 bg-[#f8fafc] border border-stone-200 px-2.5 py-1.5 leading-relaxed"></div>
+                  <div id="cn-fund-chart" class="h-60 w-full"></div>
                 </div>
                 <div class="bg-white border border-[#cbd5e1] p-4">
                   <div class="flex items-center justify-between gap-2">
@@ -2809,6 +2818,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261217_04"></script>
+  <script src="/static/app.js?v=20261217_05"></script>
 </body>
 </html>

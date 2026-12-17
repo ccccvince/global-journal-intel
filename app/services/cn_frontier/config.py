@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Tuple
 
-CN_WORKSPACE_VERSION = "2.5.0"
+CN_WORKSPACE_VERSION = "2.6.0"
 
 CN_INDEX_TIERS: Dict[str, Dict[str, str]] = {
     "cssci": {
@@ -378,8 +378,10 @@ CN_FUND_LEVELS: Dict[str, str] = {
     "moe": "教育部人文社科项目",
     "provincial": "省部级/行业重点项目",
     "other_fund": "其他/校级基金",
-    "unfunded": "无基金标注",
+    "unfunded": "已采详情·无基金标注",
+    "unknown": "缺摘要/未采基金字段",
 }
+CN_FUNDED_CODES: Tuple[str, ...] = ("nssfc", "nsfc", "moe", "provincial", "other_fund")
 
 # Non-research noise filter (applied across all channels)
 CN_NOISE_TITLE_RE = re.compile(
@@ -535,19 +537,26 @@ def infer_inst_type(institution: str) -> str:
     return "other"
 
 
-def infer_fund_level(fund_raw: str) -> str:
+def infer_fund_level(
+    fund_raw: str,
+    fund_checked: bool = True,
+    data_tier: str = "full_meta",
+    abstract: str = "",
+) -> str:
     text = (fund_raw or "").strip()
-    if not text:
-        return "unfunded"
-    if re.search(r"国家社会科学|国家社科", text):
-        return "nssfc"
-    if re.search(r"国家自然科学|国家自科|NSFC", text, re.IGNORECASE):
-        return "nsfc"
-    if re.search(r"教育部", text):
-        return "moe"
-    if re.search(r"(?:省|市|自治区|国家新闻出版署|中宣部|中国科协|财政部|科技部|博士后|出版融合发展)", text):
-        return "provincial"
-    return "other_fund"
+    if text:
+        if re.search(r"国家社会科学|国家社科", text):
+            return "nssfc"
+        if re.search(r"国家自然科学|国家自科|NSFC", text, re.IGNORECASE):
+            return "nsfc"
+        if re.search(r"教育部", text):
+            return "moe"
+        if re.search(r"(?:省|市|自治区|国家新闻出版署|中宣部|中国科协|财政部|科技部|博士后|出版融合发展|中央高校)", text):
+            return "provincial"
+        return "other_fund"
+    if data_tier == "toc_catalog" or not fund_checked or len((abstract or "").strip()) < 15:
+        return "unknown"
+    return "unfunded"
 
 
 def guess_journal_layer(journal_name: str) -> Tuple[str, str]:

@@ -66,9 +66,11 @@ from .services.frontier.routes import (
     router as frontier_router,
 )
 from .services.frontier.sync import sync_frontier
+from .services.cn_frontier.analytics import get_cn_funds_and_cited, get_cn_overview, get_cn_quality_matrix
 from .services.cn_frontier.db import get_cn_frontier_db, init_cn_frontier_db
 from .services.cn_frontier.importer import (
     apply_verified_enrichment_seed,
+    import_oa_fund_v26_seed,
     import_oa_v23_seed,
     import_open_2006_2023_seed,
     import_verified_toc_part2_seed,
@@ -397,10 +399,12 @@ async def _warmup_cn_frontier_if_empty() -> None:
         await asyncio.to_thread(import_open_2006_2023_seed)
         await asyncio.to_thread(apply_verified_enrichment_seed)
         await asyncio.to_thread(import_oa_v23_seed)
+        await asyncio.to_thread(import_oa_fund_v26_seed)
         # Pre-warm primary cached views so first visitors get instant responses
         for y1 in (2016, 2006):
             await asyncio.to_thread(get_cn_overview, from_year=y1, to_year=2026)
             await asyncio.to_thread(get_cn_quality_matrix, from_year=y1, to_year=2026)
+            await asyncio.to_thread(get_cn_funds_and_cited, from_year=y1, to_year=2026)
         if cnt == 0:
             await _scheduled_cn_frontier_sync()
     except Exception:

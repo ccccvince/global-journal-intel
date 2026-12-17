@@ -432,46 +432,77 @@ def parse_magtech_issue(html_text: str, issue_url: str, journal_name: str, fallb
 
 
 def _extract_meta_tags(html_text: str) -> List[Tuple[str, str, str]]:
-    """Return list of (name_lower, lang_lower, content) from HTML <meta> tags."""
+    """Return list of (name_lower, lang_lower, content) from HTML <meta> tags (quote-aware for nested HTML)."""
     out: List[Tuple[str, str, str]] = []
-    for tag in re.findall(r"<meta\b[^>]+>", html_text, re.I):
-        nm = re.search(r'name=["\']([^"\']+)["\']', tag, re.I)
-        cm = re.search(r'content=["\']([^"\']*)["\']', tag, re.I)
+    for tag in re.findall(r'<meta\b(?:\s+(?:[^>"\']|"[^"]*"|\'[^\']*\')*)*/?>', html_text, re.I | re.S):
+        nm = re.search(r'\bname\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', tag, re.I)
+        cm = re.search(r'\bcontent\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', tag, re.I | re.S)
         if not (nm and cm):
             continue
-        lm = re.search(r'(?:xml:)?lang=["\']([^"\']+)["\']', tag, re.I)
-        out.append((nm.group(1).strip().lower(), (lm.group(1).strip().lower() if lm else ""), html.unescape(cm.group(1).strip())))
+        name = (nm.group(1) or nm.group(2) or "").strip().lower()
+        content = html.unescape((cm.group(1) or cm.group(2) or "").strip())
+        lm = re.search(r'\b(?:xml:)?lang\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', tag, re.I)
+        lang = (lm.group(1) or lm.group(2) or "").strip().lower() if lm else ""
+        if name and content:
+            out.append((name, lang, content))
     return out
 
 
 def _extract_fund_from_text(text: str) -> str:
-    """Extract Chinese funding project description if present."""
+    """Extract Chinese funding project description if present (preserves multi-grant chains without over-truncating)."""
     for pat in (
-        r"(?:基金项目|基金资助|项目来源|资助项目)[:：]\s*([^\n。；;]{4,180})",
-        r"((?:国家社会科学基金|国家社科基金|国家自然科学基金|教育部人文社会科学研究)[^\n。；;]{2,120})",
+        r"(?:基金项目|基金资助|项目来源|资助项目)\s*[:：]\s*([^\n]{4,300})",
+        r"((?:国家社会科学基金|国家社科基金|国家自然科学基金|教育部人文社会科学研究)[^\n。]{2,200})",
     ):
         m = re.search(pat, text)
         if m:
-            val = m.group(1).strip(" .。;；,，")
+            val = m.group(1)
+            val = re.split(r"(?:\s{2,}(?:中图分类号|作者简介|收稿日期|修回日期|网络首发|参考文献|References|引用本文)|\[\s*1\s*\])", val)[0]
+            val = val.strip(" .。;；,，")
             if len(val) >= 4 and "参考文献" not in val:
-                return val[:200]
+                return val[:300]
     return ""
 
 
 def _extract_magtech_v4_json_list(html_text: str, field_name: str) -> List[str]:
-    """Extract string array from Magtech v4 embedded HTML-escaped JSON (e.g. affList_cn / fundList_cn / keywordList_cn)."""
-    pat = rf'(?:&quot;|"){re.escape(field_name)}(?:&quot;|")\s*:\s*(\[[^\]]*\])'
-    m = re.search(pat, html_text)
-    if not m:
-        return []
-    raw_arr = html.unescape(m.group(1))
-    try:
-        vals = json.loads(raw_arr)
-        if isinstance(vals, list):
-            return [_clean_html_text(str(x)) for x in vals if str(x).strip()]
-    except Exception:
-        pass
+    """Extract string array from Magtech v4 embedded JSON (escaped or raw) safely using JSONDecoder."""
+    decoder = json.JSONDecoder()
+    for m in re.finditer(rf'(?:&quot;|"){re.escape(field_name)}(?:&quot;|")\s*:\s*\[', html_text):
+        arr_start = m.end() - 1
+        snippet = html_text[arr_start : arr_start + 12000]
+        # Handle both HTML-escaped JSON (&quot;...&quot;) and raw inline JSON ("...")
+        candidate = html.unescape(snippet) if "&quot;" in snippet[:200] else snippet
+        try:
+            vals, _ = decoder.raw_decode(candidate)
+            if isinstance(vals, list):
+                cleaned = []
+                for x in vals:
+                    txt = _clean_html_text(str(x))
+                    if txt and txt not in cleaned:
+                        cleaned.append(txt)
+                if cleaned:
+                    return cleaned
+        except Exception:
+            continue
     return []
+
+
+def _extract_magtech_v4_json_string(html_text: str, field_name: str) -> str:
+    """Extract string field from Magtech v4 embedded JSON (escaped or raw) safely using JSONDecoder."""
+    decoder = json.JSONDecoder()
+    for m in re.finditer(rf'(?:&quot;|"){re.escape(field_name)}(?:&quot;|")\s*:\s*(?:&quot;|")', html_text):
+        str_start = m.end() - (6 if html_text[m.end() - 6 : m.end()] == "&quot;" else 1)
+        snippet = html_text[str_start : str_start + 12000]
+        candidate = html.unescape(snippet) if snippet.startswith("&quot;") else snippet
+        try:
+            val, _ = decoder.raw_decode(candidate)
+            if isinstance(val, str):
+                cleaned = _clean_html_text(val)
+                if cleaned:
+                    return cleaned
+        except Exception:
+            continue
+    return ""
 
 
 def _clean_cn_affil_entry(raw: str) -> List[str]:
@@ -523,7 +554,7 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
                 kws_cn.extend(_split_keywords(content))
         elif name == "keywords" and not kws_cn and re.search(r"[\u4e00-\u9fa5]", content):
             kws_cn.extend(_split_keywords(content))
-        elif name in ("dc.description", "description") and re.search(r"[\u4e00-\u9fa5]", content):
+        elif name in ("dc.description", "citation_abstract", "description") and re.search(r"[\u4e00-\u9fa5]", content):
             cleaned_d = _clean_html_text(content)
             if len(cleaned_d) > len(meta_desc_cn) and len(cleaned_d) >= 25:
                 meta_desc_cn = cleaned_d[:3000]
@@ -550,12 +581,12 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
         if km:
             kws_cn.extend(_split_keywords(_clean_html_text(km.group(1))))
 
-    # Chinese abstract extraction (prefer body full text; fall back to dc.description meta!)
+    # Chinese abstract extraction (prefer body full text; fall back to dc.description / zhaiyao_cn!)
     abstract = ""
     for pat in (
         r"<strong[^>]*>\s*摘要[：:]?\s*</strong>(.*?)</(?:p|div|td)>",
-        r"<b[^>]*>\s*摘要\s*</b>\s*[：:]?\s*(.*?)</(?:td|p|div)>",
-        r'class=["\'][^"\']*(?:J_zhaiyao|abstract_cn|zhaiyao)[^"\']*["\'][^>]*>(.*?)</(?:td|p|div)>',
+        r"<b[^>]*>\s*摘要\s*[:：]?\s*</b>(.*?)(?:<span[^>]*class=[\"'][^\"']*J_zhaiyao_en|<div|</td)",
+        r'class=["\'][^"\']*\b(?:J_zhaiyao|abstract_cn|zhaiyao)\b[^"\']*["\'][^>]*>(.*?)(?:<span[^>]*class=["\'][^"\']*J_zhaiyao_en|</span>\s*<|</(?:td|div)>)',
     ):
         am = re.search(pat, body, re.I | re.S)
         if am:
@@ -566,6 +597,10 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
                 break
     if len(meta_desc_cn) > len(abstract):
         abstract = meta_desc_cn
+    if len(abstract) < 40:
+        v4_abs = _extract_magtech_v4_json_string(html_text, "zhaiyao_cn")
+        if len(v4_abs) > len(abstract) and re.search(r"[\u4e00-\u9fa5]", v4_abs):
+            abstract = v4_abs[:3000]
 
     # Institutions extraction (Magtech v4 affList_cn JSON -> J_author_dizhi -> 作者简介)
     insts: List[str] = []
@@ -600,14 +635,43 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
                     seen_i.add(val)
                     insts.append(val)
 
-    # Fund extraction (Magtech v4 fundList_cn JSON -> pre-reference body regex)
+    # Fund extraction:
+    # 1) Magtech v4 fundList_cn JSON
+    # 2) Wuhan Univ / Magtech bootstrap block: 基金资助:</code><div class="pull-left">...</div>
+    # 3) Classic Magtech J_content table cell: <td class="J_content"><STRONG>基金资助:</STRONG>...</td>
+    # 4) Fallback plain-text regex (stripping actual bibliography sections, NOT header nav tabs named 参考文献!)
     fund_raw = ""
     v4_funds = _extract_magtech_v4_json_list(html_text, "fundList_cn")
     if v4_funds:
-        fund_raw = "; ".join(f.lstrip("*＊ ") for f in v4_funds if len(f) >= 4)[:220]
+        fund_raw = "; ".join(f.lstrip("*＊ ").strip() for f in v4_funds if len(f.strip()) >= 4)[:300]
     if not fund_raw:
-        pre_ref_body = re.split(r"(?:参考文献|References)", body, maxsplit=1)[0]
-        fund_raw = _extract_fund_from_text(_clean_html_text(pre_ref_body))
+        pl_m = re.search(
+            r'(?:基金资助|基金项目)\s*[:：]\s*(?:</(?:code|span|strong|b)>)?\s*<div[^>]*class=["\'][^"\']*pull-left[^"\']*["\'][^>]*>(.*?)</div>',
+            body,
+            re.I | re.S,
+        )
+        if pl_m:
+            cand = _clean_html_text(pl_m.group(1)).lstrip("*＊ ").strip(" .。;；,，")
+            if len(cand) >= 4:
+                fund_raw = cand[:300]
+    if not fund_raw:
+        jc_m = re.search(
+            r'<(?:td|p|li)[^>]*>\s*(?:<(?:strong|b|span)[^>]*>\s*)?(?:基金资助|基金项目|资助项目)\s*[:：]?\s*(?:</(?:strong|b|span)>\s*)?(?:[:：]\s*)?((?:(?!</?(?:table|tr|tbody|thead)\b).){4,1200}?)</(?:td|p|li)>',
+            body,
+            re.I | re.S,
+        )
+        if jc_m:
+            cand = _clean_html_text(jc_m.group(1)).lstrip("*＊:： ").strip(" .。;；,，")
+            if len(cand) >= 4 and not re.fullmatch(r"(?:无|暂无|无基金)", cand) and "length>0" not in cand and "custom_fund" not in cand:
+                fund_raw = cand[:300]
+    if not fund_raw:
+        body_no_ref = re.sub(
+            r'<div[^>]+(?:id|class)=["\'][^"\']*(?:refer|cankaowenxian|bib)[^"\']*["\'][^>]*>.*?</div>',
+            " ",
+            body,
+            flags=re.I | re.S,
+        )
+        fund_raw = _extract_fund_from_text(_clean_html_text(body_no_ref))
 
     if title_cn:
         rec["title"] = title_cn
@@ -619,8 +683,8 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
         rec["abstract"] = abstract
     if insts:
         rec["institutions"] = insts[:10]
-    if fund_raw:
-        rec["fund_raw"] = fund_raw
+    rec["fund_raw"] = fund_raw or ""
+    rec["fund_checked"] = True
     if pub_date:
         rec["pub_date"] = pub_date
         yr = _parse_year(pub_date)
@@ -745,7 +809,10 @@ def parse_founder_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
 
     fund_raw = _span("FundProject")
     if fund_raw and len(fund_raw) >= 4:
-        rec["fund_raw"] = fund_raw[:240]
+        rec["fund_raw"] = fund_raw.lstrip("*＊ ").strip()[:300]
+    else:
+        rec["fund_raw"] = ""
+    rec["fund_checked"] = True
 
     # Parse <span id="Author"><table><tr><td>Author</td><td>Institution</td></tr>...
     auth_m = re.search(r'<span[^>]+id=["\']Author["\'][^>]*>(.*?)</span>', html_text, re.I | re.S)

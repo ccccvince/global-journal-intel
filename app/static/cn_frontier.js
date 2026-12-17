@@ -6,6 +6,7 @@
     mounted: false,
     view: "overview",
     topicPane: "topics",
+    fundChartMode: "identifiable",
     tierCompareMode: "exclusive",
     meta: null,
     charts: {},
@@ -277,7 +278,7 @@
       const cov = data.metadata_coverage || {};
 
       const cards = [
-        ["当前切片文献", fmt(t.works), `基金标注 ${fmt(t.funded_works)} 篇 · 摘要 ${pct(cov.abstract_rate)}`],
+        ["当前切片文献", fmt(t.works), `基金 ${fmt(t.funded_works)} 篇 (有效率 ${pct(cov.fund_rate)}) · 摘要 ${pct(cov.abstract_rate)}`],
         ["活跃期刊", `${fmt(t.active_journals)} 刊`, `2024–2026 活跃 ${fmt(cov.recent_2024_2026_journals)} 刊`],
         ["完整题录 / 目录补采", `${fmt(cov.full_meta_count)} / ${fmt(cov.toc_catalog_count)}`, `完整题录摘要 ${pct(cov.full_meta_abstract_rate)} · 机构 ${pct(cov.full_meta_inst_rate)}`],
         ["学者 / 机构", `${fmt(t.authors)} 人`, `${fmt(t.institutions)} 机构 · ${fmt(t.provinces)} 省市`],
@@ -475,6 +476,7 @@
                 </div>
                 ${w.keywords?.length ? `<div class="flex flex-wrap gap-1">${w.keywords.slice(0, 10).map((k) => `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-[10px] text-stone-600">${esc(k)}</span>`).join("")}</div>` : ""}
                 ${w.abstract ? `<p class="text-[11px] text-stone-600 leading-relaxed line-clamp-3">${esc(w.abstract)}</p>` : ""}
+                ${w.fund_raw ? `<span class="px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px]">${esc(w.fund_label || "基金")}</span>` : (w.fund_level === "unknown" ? `<span class="px-1.5 py-0.5 bg-stone-50 border border-stone-200 text-stone-400 text-[10px]" title="无摘要或未采详情页基金字段，无法识别基金">缺详情/未采基金</span>` : "")}
                 ${w.scope_reason ? `<div class="text-[10px] text-stone-400">分类说明：${esc(w.scope_reason)}</div>` : ""}
               </article>`
             )
@@ -777,8 +779,9 @@
         );
       }
 
+      const fmtRate = (r, denom) => (r == null ? `<span class="text-stone-400" title="该刊暂无官网详情/知网完整基金字段">未采基金</span>` : `<span title="有效详情样本 ${fmt(denom)} 篇">${pct(r)}</span>`);
       $("cn-journals-table").innerHTML = tableShell(
-        ["期刊名称", "渠道分层", "收录级别", "入库总量", "出版纳入", "纳入率", "篇均被引", "篇均下载", "基金率"],
+        ["期刊名称", "渠道分层", "收录级别", "入库总量", "出版纳入", "纳入率", "篇均被引", "篇均下载", "有效基金率"],
         (data.journals || []).map(
           (j) => `<tr class="border-t border-stone-100 hover:bg-stone-50 cursor-pointer" data-cn-drill-journal="${esc(j.journal_id)}" data-cn-drill-title="国内期刊：《${esc(j.name)}》">
             <td class="px-3 py-2 font-medium text-[#111827]">《${esc(j.name)}》</td>
@@ -789,7 +792,7 @@
             <td class="px-3 py-2 font-mono">${pct(j.inclusion_rate)}</td>
             <td class="px-3 py-2 font-mono">${Number(j.mean_citations || 0).toFixed(1)}</td>
             <td class="px-3 py-2 font-mono">${Number(j.mean_downloads || 0).toFixed(0)}</td>
-            <td class="px-3 py-2 font-mono">${pct(j.funded_rate)}</td>
+            <td class="px-3 py-2 font-mono">${fmtRate(j.funded_rate, j.fund_checked_works)}</td>
           </tr>`
         )
       );
@@ -1057,15 +1060,16 @@
         );
       }
 
+      const fmtInstFund = (r, chk) => (r == null ? `<span class="text-stone-400">未采</span>` : `<span title="已核详情 ${fmt(chk)} 篇">${pct(r)}</span>`);
       $("cn-insts-table").innerHTML = tableShell(
-        ["机构名称", "省市", "机构类型", "发文量", "基金率", "L1 占比"],
+        ["机构名称", "省市", "机构类型", "发文量", "有效基金率", "L1 占比"],
         (ri.institutions || []).map(
           (x) => `<tr class="border-t border-stone-100 hover:bg-stone-50 cursor-pointer" data-cn-drill-inst="${esc(x.name)}" data-cn-drill-title="机构：${esc(x.name)}">
             <td class="px-3 py-2 font-medium text-[#111827]">${esc(x.name)}</td>
             <td class="px-3 py-2 text-stone-500">${esc(x.province)}</td>
             <td class="px-3 py-2 text-stone-500">${esc(x.inst_type_label)}</td>
             <td class="px-3 py-2 font-mono font-semibold text-[#002147]">${fmt(x.works)}</td>
-            <td class="px-3 py-2 font-mono">${pct(x.funded_rate)}</td>
+            <td class="px-3 py-2 font-mono">${fmtInstFund(x.funded_rate, x.fund_checked_works)}</td>
             <td class="px-3 py-2 font-mono">${pct(x.l1_share)}</td>
           </tr>`
         )
@@ -1098,7 +1102,13 @@
       if ($("cn-theory-cov-note")) $("cn-theory-cov-note").textContent = `显式理论识别 ${fmt(cov.theory_covered)} 篇 (${pct(cov.theory_rate)})`;
       if ($("cn-method-cov-note")) $("cn-method-cov-note").textContent = `方法识别 ${fmt(cov.method_covered)} 篇 (${pct(cov.method_rate)})`;
       if ($("cn-cited-cov-note")) {
-        $("cn-cited-cov-note").textContent = `有效覆盖提示：非零下载覆盖 ${pct(cov.download_rate)}（${fmt(cov.download_nonzero)} 篇），非零被引覆盖 ${pct(cov.citation_rate)}（${fmt(cov.citation_nonzero)} 篇），基金标注率 ${pct(cov.fund_rate)}。`;
+        $("cn-cited-cov-note").textContent = `有效覆盖提示：非零下载 ${pct(cov.download_rate)}（${fmt(cov.download_nonzero)} 篇），非零被引 ${pct(cov.citation_rate)}（${fmt(cov.citation_nonzero)} 篇），已核详情样本基金率 ${pct(cov.fund_rate)}（占全部切片 ${pct(cov.fund_raw_rate)}）。`;
+      }
+      if ($("cn-fund-cov-note")) {
+        const unknNoAbs = Number(cov.fund_unknown_no_abs || 0);
+        const unknExt = Number(cov.fund_unknown_ext || 0);
+        $("cn-fund-cov-note").innerHTML =
+          `<b>识别前提：</b>没有摘要或官网/知网详情字段无法识别基金。当前切片已核可识别样本 <b>${fmt(cov.fund_identifiable)}</b> 篇，其中有基金标注 <b class="text-[#002147]">${fmt(cov.fund_covered)}</b> 篇（有效基金率 <b>${pct(cov.fund_rate)}</b>）；另有 <button type="button" class="underline text-[#002147] font-semibold" data-cn-drill-fund="unknown" data-cn-drill-title="缺摘要或未采基金字段文献">${fmt(cov.fund_unknown)} 篇无法识别</button>（缺摘要/目录补采 ${fmt(unknNoAbs)} 篇 · 外源无基金字段 ${fmt(unknExt)} 篇），默认不计入无基金统计。`;
       }
 
       const ths = data.theories || [];
@@ -1123,7 +1133,9 @@
         )
         .join("");
 
-      const fb = data.fund_breakdown || [];
+      const fbAll = data.fund_breakdown || [];
+      const fbPlot = state.fundChartMode === "all" ? fbAll : fbAll.filter((x) => x.code !== "unknown");
+      state.lastFundsData = data;
       if (!data.total_works) {
         emptyChart("cn-fund-chart");
         emptyChart("cn-cited-scatter");
@@ -1133,11 +1145,36 @@
         mountChart(
           "cn-fund-chart",
           {
-            tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-            grid: { left: 108, right: 24, top: 14, bottom: 24 },
+            tooltip: {
+              trigger: "axis",
+              axisPointer: { type: "shadow" },
+              formatter: (arr) => {
+                const d = arr[0]?.data;
+                if (!d) return "";
+                const idShare = d.identifiable_share != null ? `<br/>占已核详情样本：<b>${pct(d.identifiable_share)}</b>` : "";
+                const fnShare = d.funded_share != null ? `<br/>占全部有基金论文：<b>${pct(d.funded_share)}</b>` : "";
+                return `<b>${esc(d.label)}</b><br/>论文数：<b>${fmt(d.value)}</b> 篇（占切片 ${pct(d.share)}）${idShare}${fnShare}`;
+              },
+            },
+            grid: { left: 126, right: 24, top: 14, bottom: 24 },
             xAxis: { type: "value", name: "论文数" },
-            yAxis: { type: "category", inverse: true, data: fb.map((x) => x.label) },
-            series: [{ type: "bar", itemStyle: { color: "#1f5a8a" }, data: fb.map((x) => ({ value: x.works, code: x.code, label: x.label })) }],
+            yAxis: { type: "category", inverse: true, data: fbPlot.map((x) => x.label) },
+            series: [
+              {
+                type: "bar",
+                data: fbPlot.map((x) => ({
+                  value: x.works,
+                  code: x.code,
+                  label: x.label,
+                  share: x.share,
+                  identifiable_share: x.identifiable_share,
+                  funded_share: x.funded_share,
+                  itemStyle: {
+                    color: x.code === "unknown" ? "#cbd5e1" : (x.code === "unfunded" ? "#64748b" : "#1f5a8a"),
+                  },
+                })),
+              },
+            ],
           },
           (p) => { if (p.data?.code) openWorksDrawer(`基金类别：${p.data.label}`, { fund_level: p.data.code }); }
         );
@@ -1345,7 +1382,7 @@
         ["启用期刊 / 近三年活跃", `${fmt(data.enabled_journals)} 刊 / ${fmt(data.recent_2024_2026_journals)} 刊`, `全区间有记录 ${fmt(data.active_journals)} 刊`],
         ["完整题录 / 目录补采", `${fmt(cov.full_meta_count)} / ${fmt(cov.toc_catalog_count)}`, `全库合计 ${fmt(cov.total)} 篇`],
         ["完整题录摘要 / 关键词", `${pct(cov.full_meta_abstract_rate)} / ${pct(cov.full_meta_keyword_rate)}`, `全库摘要 ${pct(cov.abstract_rate)}`],
-        ["完整题录机构 / 基金", `${pct(cov.full_meta_inst_rate)} / ${pct(cov.fund_rate)}`, `非零被引 ${pct(cov.citation_rate)}`],
+        ["完整题录机构 / 有效基金", `${pct(cov.full_meta_inst_rate)} / ${pct(cov.fund_rate)}`, `可识别样本 ${fmt(cov.fund_identifiable)} · 未采 ${fmt(cov.fund_unknown)}`],
       ];
       $("cn-quality-kpis").innerHTML = qCards
         .map(
@@ -1373,7 +1410,7 @@
             <td class="px-2.5 py-2 font-mono text-stone-600 whitespace-nowrap">${fmt(j.full_meta_works || 0)} / ${fmt(j.toc_catalog_works || 0)}</td>
             <td class="px-2.5 py-2 font-mono">${pct(j.abstract_rate)}</td>
             <td class="px-2.5 py-2 font-mono">${pct(j.inst_rate)}</td>
-            <td class="px-2.5 py-2 font-mono">${pct(j.fund_rate)}</td>
+            <td class="px-2.5 py-2 font-mono">${j.fund_rate == null ? '<span class="text-stone-400">未采</span>' : pct(j.fund_rate)}</td>
           </tr>`)
       );
     });
@@ -1509,6 +1546,18 @@
       document.querySelectorAll(".cn-topic-pane-btn").forEach((btn) => {
         btn.addEventListener("click", () => setTopicPane(btn.dataset.cnTopicPane));
       });
+      document.querySelectorAll(".cn-fund-mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.fundChartMode = btn.dataset.cnFundMode || "identifiable";
+          document.querySelectorAll(".cn-fund-mode-btn").forEach((b) => {
+            const on = b.dataset.cnFundMode === state.fundChartMode;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          loadMethodsTheory();
+        });
+      });
       $("cn-filter-more-btn")?.addEventListener("click", () => {
         const panel = $("cn-filter-more-panel");
         if (!panel) return;
@@ -1619,9 +1668,10 @@
           });
         }
 
-        const el = e.target.closest("[data-cn-drill-journal],[data-cn-drill-layer],[data-cn-drill-domain],[data-cn-drill-topic],[data-cn-drill-method],[data-cn-drill-theory],[data-cn-drill-object],[data-cn-drill-atype],[data-cn-drill-inst],[data-cn-drill-author]");
+        const el = e.target.closest("[data-cn-drill-journal],[data-cn-drill-layer],[data-cn-drill-domain],[data-cn-drill-topic],[data-cn-drill-method],[data-cn-drill-theory],[data-cn-drill-object],[data-cn-drill-atype],[data-cn-drill-inst],[data-cn-drill-author],[data-cn-drill-fund]");
         if (!el) return;
         const title = el.dataset.cnDrillTitle || "中文论文下钻";
+        if (el.dataset.cnDrillFund) return openWorksDrawer(title, { fund_level: el.dataset.cnDrillFund });
         if (el.dataset.cnDrillJournal) return openWorksDrawer(title, { journal_id: el.dataset.cnDrillJournal });
         if (el.dataset.cnDrillLayer) return openWorksDrawer(title, { layer: el.dataset.cnDrillLayer });
         if (el.dataset.cnDrillDomain) return openWorksDrawer(title, { domain_code: el.dataset.cnDrillDomain });

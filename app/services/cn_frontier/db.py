@@ -205,6 +205,7 @@ def init_cn_frontier_db() -> None:
             ("pages", "TEXT DEFAULT ''"),
             ("column_name", "TEXT DEFAULT ''"),
             ("data_tier", "TEXT NOT NULL DEFAULT 'full_meta'"),
+            ("fund_checked", "INTEGER NOT NULL DEFAULT 0"),
         ]
         for col, ddl in migrations:
             if col not in existing_cols:
@@ -305,6 +306,41 @@ def init_cn_frontier_db() -> None:
                 WHERE journal_id IS NOT NULL
                 """
             )
+            # v2.6.0: separate unidentifiable (missing abstract / TOC / unparsed foreign source) from verified unfunded
+            if prev_ver < "2.6.0":
+                conn.execute(
+                    """
+                    UPDATE cn_works
+                    SET fund_checked = 1
+                    WHERE TRIM(fund_raw) != ''
+                       OR (
+                           data_tier = 'full_meta'
+                           AND length(TRIM(abstract)) >= 15
+                           AND import_batch_id IN (
+                               SELECT id FROM cn_import_batches
+                               WHERE source_format IN (
+                                   'xlsx', 'csv', 'delimited_txt', 'cnki_refworks', 'cssci_txt',
+                                   'cnki_custom_txt', 'ris', 'bibtex', 'zip_bundle', 'official_oa', 'official_oa_v23_seed'
+                               )
+                           )
+                           AND lower(cnki_url) NOT LIKE '%ajcass.com%'
+                       )
+                    """
+                )
+                conn.execute(
+                    """
+                    UPDATE cn_works
+                    SET fund_level = 'unknown'
+                    WHERE fund_checked = 0 AND TRIM(fund_raw) = ''
+                    """
+                )
+                conn.execute(
+                    """
+                    UPDATE cn_works
+                    SET fund_level = 'unfunded'
+                    WHERE fund_checked = 1 AND TRIM(fund_raw) = ''
+                    """
+                )
             conn.execute("DELETE FROM cn_analysis_cache")
         conn.execute(
             "INSERT INTO cn_meta (key, value) VALUES ('workspace_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

@@ -371,6 +371,14 @@ def run_all_tests() -> None:
             assert toc_res["inserted"] == 2, toc_res
             assert client.get("/api/cn-frontier/overview?scope_mode=filtered&data_mode=full_meta&from_year=2020&to_year=2026").json()["totals"]["works"] == 7
             assert client.get("/api/cn-frontier/overview?scope_mode=filtered&data_mode=all&from_year=2020&to_year=2026").json()["totals"]["works"] == 9
+            # Verify fund_level separates 'unfunded' (checked detail w/o grant) from 'unknown' (no abstract / TOC catalog)
+            fc2 = client.get("/api/cn-frontier/funds-cited?scope_mode=filtered&from_year=2020&to_year=2026").json()
+            assert fc2["metadata_coverage"]["fund_covered"] == 5, fc2["metadata_coverage"]
+            assert fc2["metadata_coverage"]["fund_identifiable"] == 7, fc2["metadata_coverage"]
+            assert fc2["metadata_coverage"]["fund_unknown"] == 2, fc2["metadata_coverage"]  # 2 toc_test records without abstracts/fund
+            assert client.get("/api/cn-frontier/works?scope_mode=filtered&fund_level=funded&from_year=2020&to_year=2026").json()["total"] == 5
+            assert client.get("/api/cn-frontier/works?scope_mode=filtered&fund_level=unfunded&from_year=2020&to_year=2026").json()["total"] == 2
+            assert client.get("/api/cn-frontier/works?scope_mode=filtered&fund_level=unknown&from_year=2020&to_year=2026").json()["total"] == 2
 
             # 9. Admin add custom journal + reclassify + delete batch rollback
             add_j = client.post(
@@ -385,6 +393,7 @@ def run_all_tests() -> None:
             # 10. Frontend HTML & JS assets check
             home = client.get("/")
             assert home.status_code == 200 and 'id="frontier-workspace-cn"' in home.text and 'id="cn-diagnostic-board"' in home.text and 'id="cn-quality-heatmap"' in home.text and 'id="cn-frontier-index-tier"' in home.text and 'id="cn-tier-coauth-grid"' in home.text
+            assert 'id="cn-fund-cov-note"' in home.text and 'value="unknown"' in home.text
             assert "出版学研究工作区" in home.text and "全球出版学研究工作区" not in home.text
             assert "国际出版学研究工作区（L1+L2 · 16 刊）" in home.text and "中国出版学研究工作区（CN-L1～L4 · 50 刊）" in home.text
             assert client.get("/static/cn_frontier.js").status_code == 200
@@ -494,7 +503,7 @@ def run_all_tests() -> None:
 
         # Magtech v4 embedded JSON (dc.description + affList_cn + fundList_cn) & CASS AJCASS parser tests
         m4_art = parse_magtech_article(
-            '<html><head><meta name="dc.description" content="本文探讨中国特色预印本可信交流空间的构建策略与开放科学治理机制。"/>'
+            '<html><head><meta name="dc.description" content="<p class=&quot;MsoNormal&quot;>\n<span>本文探讨中国特色预印本可信交流空间的构建策略与开放科学治理机制。</span></p>"/>'
             '<meta name="dc.identifier" content="doi:10.12154/j.qbzlgz.2026.06.001"/></head><body>'
             '<div data-json="{&quot;affList_cn&quot;:[&quot;（1.华中师范大学信息管理学院武汉430079；2.中国科学技术信息研究所北京100038）&quot;],'
             '&quot;fundList_cn&quot;:[&quot;*本文系国家社会科学基金一般项目研究成果之一。&quot;],&quot;keywordList_cn&quot;:[&quot;预印本&quot;,&quot;开放科学&quot;]}"></div></body></html>',
@@ -503,6 +512,22 @@ def run_all_tests() -> None:
         assert "预印本可信交流空间" in m4_art["abstract"]
         assert m4_art["institutions"] == ["华中师范大学信息管理学院", "中国科学技术信息研究所"], m4_art["institutions"]
         assert "国家社会科学基金" in m4_art["fund_raw"] and m4_art["doi"] == "10.12154/j.qbzlgz.2026.06.001"
+        assert m4_art["fund_checked"] is True
+
+        # Classic Magtech J_content fund cell appearing AFTER nav tab "参考文献" + Bootstrap pull-left multi-grant block
+        m_jc = parse_magtech_article(
+            '<html><body><ul><li><a href="#tab3">参考文献</a></li></ul>'
+            '<b>摘要:</b><span class="J_zhaiyao"><p id="C1">这是出版文创与数字化传播研究的长篇摘要内容文本测试。</span>'
+            '<table><tr><td class="J_content"><STRONG>基金资助:</STRONG>教育部人文社会科学研究青年基金项目(25YJC860020)</td></tr></table></body></html>',
+            {"title": "测试科技与出版基金", "journal_name": "科技与出版", "pub_year": 2025, "authors": [], "institutions": [], "keywords": [], "abstract": "", "fund_raw": "", "doi": ""},
+        )
+        assert "教育部人文社会科学研究青年基金项目" in m_jc["fund_raw"] and "出版文创" in m_jc["abstract"], m_jc
+
+        m_pl = parse_magtech_article(
+            '<html><body><code>基金资助:</code><div class="pull-left"><span>本文系福建省社科基金项目</span>“走出去”(FJ2024)；<span>国家社科基金一般项目</span>(25BXW01)</div></body></html>',
+            {"title": "测试出版科学多基金", "journal_name": "出版科学", "pub_year": 2026, "authors": [], "institutions": [], "keywords": [], "abstract": "", "fund_raw": "", "doi": ""},
+        )
+        assert "国家社科基金一般项目" in m_pl["fund_raw"] and "FJ2024" in m_pl["fund_raw"], m_pl
 
         a_idx = parse_ajcass_index(
             '<a href="/Magazine/GetIssueContentList?year=2026&amp;issue=3">第3期</a><a href="/Magazine/GetIssueContentList?year=2018&amp;issue=1">旧</a>',

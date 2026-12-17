@@ -18,6 +18,7 @@ from .config import (
     CN_DISCIPLINE_LABELS,
     CN_DOMAINS,
     CN_DOMAIN_LABELS,
+    CN_FUNDED_CODES,
     CN_FUND_LEVELS,
     CN_INDEX_TIERS,
     CN_INDEX_TIER_LABELS,
@@ -43,7 +44,7 @@ from .config import (
 )
 from .db import get_cn_frontier_db
 
-CACHE_NS = "cn_v25:"
+CACHE_NS = "cn_v26:"
 
 _EFFECTIVE_SCOPE_SQL = """
 CASE
@@ -51,6 +52,9 @@ CASE
     ELSE w.scope_class
 END
 """
+
+_FUNDED_SQL = "w.fund_level IN ('nssfc', 'nsfc', 'moe', 'provincial', 'other_fund')"
+_FUND_CHECKED_SQL = "w.fund_level != 'unknown'"
 
 _INST_TYPE_LABELS = {code: label for code, label, _ in INST_TYPE_RULES}
 _INST_TYPE_LABELS["other"] = "其他/未详"
@@ -236,7 +240,11 @@ def _filters(
     if method_code:
         clauses.append("EXISTS (SELECT 1 FROM cn_work_methods wm WHERE wm.work_id = w.id AND wm.method_code = ?)")
         params.append(method_code)
-    if fund_level:
+    if fund_level == "funded":
+        clauses.append(_FUNDED_SQL)
+    elif fund_level == "no_fund":
+        clauses.append("w.fund_level IN ('unfunded', 'unknown')")
+    elif fund_level:
         clauses.append("w.fund_level = ?")
         params.append(fund_level)
     if province:
@@ -290,7 +298,10 @@ def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str,
                SUM(CASE WHEN w.data_tier = 'full_meta' AND w.keywords_json != '[]' AND w.keywords_json != '' THEN 1 ELSE 0 END) AS fm_keyword_covered,
                SUM(CASE WHEN w.citations > 0 THEN 1 ELSE 0 END) AS citation_nonzero,
                SUM(CASE WHEN w.downloads > 0 THEN 1 ELSE 0 END) AS download_nonzero,
-               SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS fund_covered,
+               SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS fund_covered,
+               SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_identifiable,
+               SUM(CASE WHEN w.fund_level = 'unknown' THEN 1 ELSE 0 END) AS fund_unknown,
+               SUM(CASE WHEN w.fund_level = 'unknown' AND (w.data_tier = 'toc_catalog' OR length(w.abstract) < 15) THEN 1 ELSE 0 END) AS fund_unknown_no_abs,
                COUNT(DISTINCT CASE WHEN w.pub_year >= 2024 THEN w.journal_name END) AS recent_2024_2026_journals
         {_base_from()}
         WHERE {where}
@@ -316,6 +327,11 @@ def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str,
     def _r(n: int, d: int = tot) -> float:
         return round(int(n or 0) / d, 4) if d else 0.0
 
+    fund_cov = int(row["fund_covered"] or 0)
+    fund_id = int(row["fund_identifiable"] or 0)
+    fund_unk = int(row["fund_unknown"] or 0)
+    fund_unk_no_abs = int(row["fund_unknown_no_abs"] or 0)
+
     return {
         "total": tot,
         "full_meta_count": fm_tot,
@@ -335,8 +351,13 @@ def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str,
         "citation_rate": _r(row["citation_nonzero"]),
         "download_nonzero": int(row["download_nonzero"] or 0),
         "download_rate": _r(row["download_nonzero"]),
-        "fund_covered": int(row["fund_covered"] or 0),
-        "fund_rate": _r(row["fund_covered"]),
+        "fund_covered": fund_cov,
+        "fund_identifiable": fund_id,
+        "fund_unknown": fund_unk,
+        "fund_unknown_no_abs": fund_unk_no_abs,
+        "fund_unknown_ext": max(fund_unk - fund_unk_no_abs, 0),
+        "fund_rate": _r(fund_cov, fund_id) if fund_id else 0.0,
+        "fund_raw_rate": _r(fund_cov),
         "method_covered": m_cov,
         "method_rate": _r(m_cov),
         "theory_covered": th_cov,
@@ -386,7 +407,7 @@ def _build_diagnostics(
             "dim": "数据分层",
             "metric": f"完整题录 {fm_n:,} · 目录补采 {toc_n:,}",
             "level": "ok" if fm_n > 0 else "warn",
-            "signal": f"完整题录摘要 {cov.get('full_meta_abstract_rate', 0)*100:.0f}% / 机构 {cov.get('full_meta_inst_rate', 0)*100:.0f}%，可一键切换仅看完整题录",
+            "signal": f"完整题录摘要 {cov.get('full_meta_abstract_rate', 0)*100:.0f}% / 基金有效率 {cov.get('fund_rate', 0)*100:.0f}%（缺摘要及未采基金字段已单独剥离分母）",
         },
         {
             "dim": "近三年覆盖",
@@ -572,7 +593,8 @@ def get_cn_overview(
                        COALESCE(SUM(w.downloads), 0) AS downloads,
                        COALESCE(ROUND(AVG(w.citations), 2), 0) AS mean_citations,
                        COALESCE(ROUND(AVG(w.downloads), 1), 0) AS mean_downloads,
-                       SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS funded_works,
+                       SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS funded_works,
+                       SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_checked_works,
                        COUNT(DISTINCT w.journal_name) AS active_journals,
                        COUNT(DISTINCT NULLIF(w.province, '')) AS provinces
                 {_base_from()}
@@ -590,7 +612,9 @@ def get_cn_overview(
             params,
         ).fetchone()[0]
         w_cnt = int(totals["works"] or 0)
+        fc_cnt = int(totals.get("fund_checked_works") or 0)
         totals["funded_share"] = round(int(totals["funded_works"] or 0) / w_cnt, 4) if w_cnt else 0.0
+        totals["funded_share_effective"] = round(int(totals["funded_works"] or 0) / fc_cnt, 4) if fc_cnt else 0.0
         cov = _compute_metadata_coverage(conn, where, params)
 
         annual_rows = conn.execute(
@@ -946,7 +970,8 @@ def get_cn_journals_and_topics(
                    COUNT(*) AS works,
                    COALESCE(ROUND(AVG(w.citations), 2), 0) AS mean_citations,
                    COALESCE(ROUND(AVG(w.downloads), 1), 0) AS mean_downloads,
-                   SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS funded_works,
+                   SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS funded_works,
+                   SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_checked_works,
                    SUM(CASE WHEN w.pub_year >= ? THEN 1 ELSE 0 END) AS recent_works,
                    SUM(CASE WHEN w.pub_year BETWEEN ? AND ? THEN 1 ELSE 0 END) AS base_works
             {_base_from()}
@@ -962,7 +987,10 @@ def get_cn_journals_and_topics(
             raw_c = raw_by_j.get(d["name"], d["works"])
             d["raw_works"] = raw_c
             d["inclusion_rate"] = round(d["works"] / max(raw_c, 1), 4)
-            d["funded_rate"] = round(d["funded_works"] / max(d["works"], 1), 4)
+            fc_w = int(d.get("fund_checked_works") or 0)
+            d["fund_checked_works"] = fc_w
+            d["funded_rate"] = round(d["funded_works"] / fc_w, 4) if fc_w > 0 else None
+            d["funded_raw_rate"] = round(d["funded_works"] / max(d["works"], 1), 4)
             d["growth_rate"] = _annualized_growth(d["recent_works"], r_yrs, d["base_works"], b_yrs)
             d["layer_code"] = CN_LAYERS.get(d["layer"], {}).get("code", d["layer"])
             d["layer_label"] = CN_LAYERS.get(d["layer"], {}).get("short", d["layer"])
@@ -1173,7 +1201,8 @@ def get_cn_regions_and_insts(
             SELECT w.province,
                    COUNT(*) AS works,
                    COALESCE(ROUND(AVG(w.citations), 2), 0) AS mean_citations,
-                   SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS funded_works,
+                   SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS funded_works,
+                   SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_checked_works,
                    SUM(CASE WHEN w.layer = 'cn_l1_core' THEN 1 ELSE 0 END) AS l1_works
             {_base_from()}
             WHERE {where} AND w.province != ''
@@ -1188,7 +1217,8 @@ def get_cn_regions_and_insts(
                 "works": int(r["works"]),
                 "share": round(int(r["works"]) / valid_prov_denom, 4),
                 "mean_citations": float(r["mean_citations"] or 0),
-                "funded_rate": round(int(r["funded_works"] or 0) / max(int(r["works"]), 1), 4),
+                "fund_checked_works": int(r["fund_checked_works"] or 0),
+                "funded_rate": round(int(r["funded_works"] or 0) / int(r["fund_checked_works"]), 4) if int(r["fund_checked_works"] or 0) > 0 else None,
                 "l1_share": round(int(r["l1_works"] or 0) / max(int(r["works"]), 1), 4),
             }
             for r in prov_rows
@@ -1216,7 +1246,8 @@ def get_cn_regions_and_insts(
                    MAX(wi.inst_type) AS inst_type,
                    COUNT(DISTINCT w.id) AS works,
                    COALESCE(ROUND(AVG(w.citations), 2), 0) AS mean_citations,
-                   SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS funded_works,
+                   SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS funded_works,
+                   SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_checked_works,
                    SUM(CASE WHEN w.layer = 'cn_l1_core' THEN 1 ELSE 0 END) AS l1_works
             {_base_from()}
             JOIN cn_work_institutions wi ON wi.work_id = w.id
@@ -1235,7 +1266,8 @@ def get_cn_regions_and_insts(
                 "inst_type_label": _INST_TYPE_LABELS.get(r["inst_type"] or "other", "其他"),
                 "works": int(r["works"]),
                 "mean_citations": float(r["mean_citations"] or 0),
-                "funded_rate": round(int(r["funded_works"] or 0) / max(int(r["works"]), 1), 4),
+                "fund_checked_works": int(r["fund_checked_works"] or 0),
+                "funded_rate": round(int(r["funded_works"] or 0) / int(r["fund_checked_works"]), 4) if int(r["fund_checked_works"] or 0) > 0 else None,
                 "l1_share": round(int(r["l1_works"] or 0) / max(int(r["works"]), 1), 4),
             }
             for r in inst_rows
@@ -1328,7 +1360,7 @@ def get_cn_authors(
                    COUNT(DISTINCT w.id) AS works,
                    COALESCE(SUM(w.citations), 0) AS citations,
                    COALESCE(SUM(w.downloads), 0) AS downloads,
-                   SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS funded_works,
+                   SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS funded_works,
                    MAX(NULLIF(w.first_institution, '')) AS primary_institution,
                    MAX(NULLIF(w.province, '')) AS province,
                    GROUP_CONCAT(DISTINCT w.layer) AS layers
@@ -1756,12 +1788,16 @@ def get_cn_funds_and_cited(
             params,
         ).fetchall()
         f_map = {r["fund_level"]: dict(r) for r in f_rows}
+        fund_ident_denom = max(int(cov.get("fund_identifiable") or 0), 1)
+        fund_cov_denom = max(int(cov.get("fund_covered") or 0), 1)
         fund_breakdown = [
             {
                 "code": code,
                 "label": label,
                 "works": int(f_map[code]["works"]) if code in f_map else 0,
                 "share": round((int(f_map[code]["works"]) if code in f_map else 0) / max(total_works, 1), 4),
+                "identifiable_share": round((int(f_map[code]["works"]) if code in f_map else 0) / fund_ident_denom, 4) if code != "unknown" else None,
+                "funded_share": round((int(f_map[code]["works"]) if code in f_map else 0) / fund_cov_denom, 4) if code in CN_FUNDED_CODES else None,
                 "mean_citations": float(f_map[code]["mean_citations"]) if code in f_map else 0.0,
             }
             for code, label in CN_FUND_LEVELS.items()
@@ -1774,7 +1810,8 @@ def get_cn_funds_and_cited(
                    SUM(CASE WHEN w.fund_level = 'nsfc' THEN 1 ELSE 0 END) AS nsfc,
                    SUM(CASE WHEN w.fund_level = 'moe' THEN 1 ELSE 0 END) AS moe,
                    SUM(CASE WHEN w.fund_level = 'provincial' THEN 1 ELSE 0 END) AS provincial,
-                   SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS funded
+                   SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS funded,
+                   SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS checked
             {_base_from()}
             WHERE {where} AND w.pub_year > 0
             GROUP BY w.pub_year ORDER BY w.pub_year
@@ -1782,7 +1819,10 @@ def get_cn_funds_and_cited(
             params,
         ).fetchall()
         fund_annual = [
-            {**dict(r), "funded_rate": round(int(r["funded"]) / max(int(r["total"]), 1), 4)}
+            {
+                **dict(r),
+                "funded_rate": round(int(r["funded"]) / int(r["checked"]), 4) if int(r["checked"] or 0) > 0 else None,
+            }
             for r in fa_rows
         ]
         items = conn.execute(
@@ -2016,7 +2056,8 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode:
                    SUM(CASE WHEN w.first_institution != '' THEN 1 ELSE 0 END) AS inst_cnt,
                    SUM(CASE WHEN w.citations > 0 THEN 1 ELSE 0 END) AS cite_cnt,
                    SUM(CASE WHEN w.downloads > 0 THEN 1 ELSE 0 END) AS dl_cnt,
-                   SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS fund_cnt
+                   SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS fund_cnt,
+                   SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_chk_cnt
             {_base_from()}
             WHERE (j.id IS NULL OR j.enabled = 1) AND (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?){tier_sql}
             GROUP BY w.journal_name
@@ -2090,7 +2131,9 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode:
                 "inst_rate": _pct(int(au.get("inst_cnt") or 0)),
                 "citation_rate": _pct(int(au.get("cite_cnt") or 0)),
                 "download_rate": _pct(int(au.get("dl_cnt") or 0)),
-                "fund_rate": _pct(int(au.get("fund_cnt") or 0)),
+                "fund_checked_works": int(au.get("fund_chk_cnt") or 0),
+                "fund_rate": round(int(au.get("fund_cnt") or 0) / int(au["fund_chk_cnt"]), 4) if int(au.get("fund_chk_cnt") or 0) > 0 else None,
+                "fund_raw_rate": _pct(int(au.get("fund_cnt") or 0)),
                 "by_year": y_map,
             }
         )

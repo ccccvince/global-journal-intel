@@ -721,6 +721,22 @@ def _authors_disjoint(a1: List[str], a2: List[str]) -> bool:
     return bool(s1 and s2 and s1.isdisjoint(s2))
 
 
+_FUND_CAPABLE_FORMATS = {
+    "xlsx",
+    "csv",
+    "delimited_txt",
+    "cnki_refworks",
+    "cssci_txt",
+    "cnki_custom_txt",
+    "ris",
+    "bibtex",
+    "zip_bundle",
+    "official_oa",
+    "official_oa_v23_seed",
+    "official_oa_fund_v26_seed",
+}
+
+
 def persist_cn_records(
     records: List[Dict[str, Any]],
     filename: str,
@@ -814,13 +830,23 @@ def persist_cn_records(
             # Upgrade tier automatically if rich metadata is present
             if rec_tier == "toc_catalog" and (len(abstract) >= 15 or norm_insts or keywords):
                 rec_tier = "full_meta"
+            is_ajcass = "ajcass.com" in cnki_url.lower()
+            rec_fund_checked = (
+                1
+                if (
+                    fund_raw
+                    or rec.get("fund_checked")
+                    or (source_format in _FUND_CAPABLE_FORMATS and rec_tier != "toc_catalog" and len(abstract) >= 15 and not is_ajcass)
+                )
+                else 0
+            )
 
             dkey = _dedup_key(title, jname, pub_year)
 
             existing = conn.execute(
                 """
                 SELECT id, pub_date, authors_json, institutions_json, first_institution, province,
-                       keywords_json, abstract, fund_raw, citations, downloads, doi, cnki_url,
+                       keywords_json, abstract, fund_raw, fund_checked, citations, downloads, doi, cnki_url,
                        issue, pages, column_name, data_tier
                 FROM cn_works WHERE dedup_key = ?
                 """,
@@ -836,7 +862,7 @@ def persist_cn_records(
                     existing = conn.execute(
                         """
                         SELECT id, pub_date, authors_json, institutions_json, first_institution, province,
-                               keywords_json, abstract, fund_raw, citations, downloads, doi, cnki_url,
+                               keywords_json, abstract, fund_raw, fund_checked, citations, downloads, doi, cnki_url,
                                issue, pages, column_name, data_tier
                         FROM cn_works WHERE dedup_key = ?
                         """,
@@ -871,6 +897,7 @@ def persist_cn_records(
                 else:
                     best_abs = abstract if len(abstract) > len(ext_abs) else ext_abs
                 best_fund = fund_raw if len(fund_raw) > len(existing["fund_raw"] or "") else (existing["fund_raw"] or "")
+                best_fund_checked = 1 if (int(existing["fund_checked"] or 0) or rec_fund_checked or bool(best_fund)) else 0
                 best_doi = doi or (existing["doi"] or "")
                 best_url = cnki_url or (existing["cnki_url"] or "")
                 best_pub_date = pub_date if len(pub_date) > len(existing["pub_date"] or "") else (existing["pub_date"] or "")
@@ -880,13 +907,19 @@ def persist_cn_records(
                 best_tier = "full_meta" if (existing["data_tier"] == "full_meta" or rec_tier == "full_meta") else "toc_catalog"
 
                 cls = classify_cn_work(title, best_kws, best_abs, layer, journal_name=jname, column_name=best_col, data_tier=best_tier)
+                best_fund_lvl = infer_fund_level(
+                    best_fund,
+                    fund_checked=bool(best_fund_checked),
+                    data_tier=best_tier,
+                    abstract=best_abs,
+                )
                 conn.execute(
                     """
                     UPDATE cn_works SET
                         journal_id = ?, journal_name = ?, layer = ?, core_tier = ?, pub_date = ?,
                         authors_json = ?, institutions_json = ?, first_institution = ?,
                         province = ?, inst_type = ?, keywords_json = ?,
-                        citations = ?, downloads = ?, abstract = ?, fund_raw = ?, fund_level = ?,
+                        citations = ?, downloads = ?, abstract = ?, fund_raw = ?, fund_checked = ?, fund_level = ?,
                         doi = ?, cnki_url = ?, issue = ?, pages = ?, column_name = ?, data_tier = ?,
                         pub_relevance = ?, article_type = ?, research_object = ?, research_orientation = ?,
                         disciplines_json = ?, theories_json = ?,
@@ -898,7 +931,7 @@ def persist_cn_records(
                         json.dumps(best_authors, ensure_ascii=False),
                         json.dumps(best_insts, ensure_ascii=False), best_first_inst,
                         best_prov, best_inst_type, json.dumps(best_kws, ensure_ascii=False),
-                        best_cites, best_dl, best_abs, best_fund, infer_fund_level(best_fund),
+                        best_cites, best_dl, best_abs, best_fund, best_fund_checked, best_fund_lvl,
                         best_doi, best_url, best_issue, best_pages, best_col, best_tier,
                         cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
                         json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
@@ -911,26 +944,31 @@ def persist_cn_records(
                 province = best_prov
                 updated += 1
             else:
-                fund_level = infer_fund_level(fund_raw)
+                fund_level = infer_fund_level(
+                    fund_raw,
+                    fund_checked=bool(rec_fund_checked),
+                    data_tier=rec_tier,
+                    abstract=abstract,
+                )
                 cls = classify_cn_work(title, keywords, abstract, layer, journal_name=jname, column_name=column_name, data_tier=rec_tier)
                 wcur = conn.execute(
                     """
                     INSERT INTO cn_works (
                         dedup_key, title, journal_id, journal_name, layer, core_tier,
                         pub_year, pub_date, authors_json, institutions_json, first_institution,
-                        province, inst_type, keywords_json, abstract, fund_raw, fund_level,
+                        province, inst_type, keywords_json, abstract, fund_raw, fund_checked, fund_level,
                         citations, downloads, doi, cnki_url, issue, pages, column_name, data_tier, doc_type,
                         pub_relevance, article_type, research_object, research_orientation,
                         disciplines_json, theories_json,
                         scope_class, scope_reason, human_final_scope, import_batch_id, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'article', ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'article', ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
                     """,
                     (
                         dkey, title, jrow["id"], jname, layer, core_tier,
                         pub_year, pub_date, json.dumps(authors, ensure_ascii=False),
                         json.dumps(norm_insts, ensure_ascii=False), first_inst,
                         province, inst_type, json.dumps(keywords, ensure_ascii=False),
-                        abstract, fund_raw, fund_level, citations, downloads, doi, cnki_url,
+                        abstract, fund_raw, rec_fund_checked, fund_level, citations, downloads, doi, cnki_url,
                         issue, pages, column_name, rec_tier,
                         cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
                         json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
@@ -1025,6 +1063,8 @@ ENRICH_SEED_ID = "cn_enrich_20261217"
 ENRICH_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{ENRICH_SEED_ID}.jsonl.gz"
 OA_V23_SEED_ID = "cn_oa_v23_20261217"
 OA_V23_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OA_V23_SEED_ID}.jsonl.gz"
+OA_FUND_V26_SEED_ID = "cn_oa_fund_v26_20261217"
+OA_FUND_V26_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OA_FUND_V26_SEED_ID}.jsonl.gz"
 
 
 def _import_toc_csv_seed(
@@ -1146,11 +1186,18 @@ def import_verified_toc_part2_seed(force: bool = False, chunk_size: int = 2500) 
     )
 
 
-def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> Dict[str, Any]:
-    """Idempotently load verified 2006–2026 OpenAlex + 12 Official OA Publisher Archive records in low-RAM chunks."""
-    if not OPEN_HIST_SEED_PATH.is_file():
+def _import_jsonl_seed(
+    seed_id: str,
+    seed_path: Path,
+    source_format: str,
+    batch_note: str,
+    force: bool = False,
+    chunk_size: int = 1500,
+) -> Dict[str, Any]:
+    """Idempotently load a gzipped JSONL seed in low-RAM chunks."""
+    if not seed_path.is_file():
         return {"skipped": True, "reason": "seed_file_missing"}
-    meta_key = f"seed_applied_{OPEN_HIST_SEED_ID}"
+    meta_key = f"seed_applied_{seed_id}"
     with get_cn_frontier_db() as conn:
         if not force:
             row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
@@ -1159,13 +1206,9 @@ def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> D
         cur = conn.execute(
             """
             INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
-            VALUES (?, 'open_2006_2023_seed', 0, 0, 0, 0, ?, ?)
+            VALUES (?, ?, 0, 0, 0, 0, ?, ?)
             """,
-            (
-                f"{OPEN_HIST_SEED_ID}.jsonl.gz",
-                "2006–2026 公开历史补采（OpenAlex 46 核验刊源 + 12 家官方开放获取期刊过刊库）",
-                _now(),
-            ),
+            (seed_path.name, source_format[:40], batch_note[:240], _now()),
         )
         batch_id = int(cur.lastrowid)
 
@@ -1173,8 +1216,7 @@ def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> D
     total_upd = 0
     total_skp = 0
     chunk: List[Dict[str, Any]] = []
-
-    with gzip.open(OPEN_HIST_SEED_PATH, "rt", encoding="utf-8") as f:
+    with gzip.open(seed_path, "rt", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -1187,8 +1229,8 @@ def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> D
             if len(chunk) >= chunk_size:
                 res = persist_cn_records(
                     chunk,
-                    filename=f"{OPEN_HIST_SEED_ID}.jsonl.gz",
-                    source_format="open_2006_2023_seed",
+                    filename=seed_path.name,
+                    source_format=source_format,
                     batch_id=batch_id,
                     data_tier="full_meta",
                 )
@@ -1199,8 +1241,8 @@ def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> D
     if chunk:
         res = persist_cn_records(
             chunk,
-            filename=f"{OPEN_HIST_SEED_ID}.jsonl.gz",
-            source_format="open_2006_2023_seed",
+            filename=seed_path.name,
+            source_format=source_format,
             batch_id=batch_id,
             data_tier="full_meta",
         )
@@ -1222,83 +1264,42 @@ def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> D
         "updated": total_upd,
         "skipped_rows": total_skp,
     }
+
+
+def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> Dict[str, Any]:
+    """Idempotently load verified 2006–2026 OpenAlex + 12 Official OA Publisher Archive records in low-RAM chunks."""
+    return _import_jsonl_seed(
+        OPEN_HIST_SEED_ID,
+        OPEN_HIST_SEED_PATH,
+        "open_2006_2023_seed",
+        "2006–2026 公开历史补采（OpenAlex 46 核验刊源 + 12 家官方开放获取期刊过刊库）",
+        force=force,
+        chunk_size=chunk_size,
+    )
 
 
 def import_oa_v23_seed(force: bool = False, chunk_size: int = 1500) -> Dict[str, Any]:
     """Idempotently load v2.3.0 official OA full-metadata seed (图书与情报 + 文献与数据学报 AJCASS + Magtech v4 富化)."""
-    if not OA_V23_SEED_PATH.is_file():
-        return {"skipped": True, "reason": "seed_file_missing"}
-    meta_key = f"seed_applied_{OA_V23_SEED_ID}"
-    with get_cn_frontier_db() as conn:
-        if not force:
-            row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
-            if row and row["value"] == "1":
-                return {"skipped": True, "reason": "already_applied"}
-        cur = conn.execute(
-            """
-            INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
-            VALUES (?, 'official_oa_v23_seed', 0, 0, 0, 0, ?, ?)
-            """,
-            (
-                f"{OA_V23_SEED_ID}.jsonl.gz",
-                "官方开放过刊 v2.3 富化补采（新增《图书与情报》《文献与数据学报》官网 + Magtech v4 摘要/第一机构/基金全量升级）",
-                _now(),
-            ),
-        )
-        batch_id = int(cur.lastrowid)
+    return _import_jsonl_seed(
+        OA_V23_SEED_ID,
+        OA_V23_SEED_PATH,
+        "official_oa_v23_seed",
+        "官方开放过刊 v2.3 富化补采（新增《图书与情报》《文献与数据学报》官网 + Magtech v4 摘要/第一机构/基金全量升级）",
+        force=force,
+        chunk_size=chunk_size,
+    )
 
-    total_ins = 0
-    total_upd = 0
-    total_skp = 0
-    chunk: List[Dict[str, Any]] = []
-    with gzip.open(OA_V23_SEED_PATH, "rt", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except Exception:
-                continue
-            chunk.append(rec)
-            if len(chunk) >= chunk_size:
-                res = persist_cn_records(
-                    chunk,
-                    filename=f"{OA_V23_SEED_ID}.jsonl.gz",
-                    source_format="official_oa_v23_seed",
-                    batch_id=batch_id,
-                    data_tier="full_meta",
-                )
-                total_ins += res["inserted"]
-                total_upd += res["updated"]
-                total_skp += res["skipped"]
-                chunk = []
-    if chunk:
-        res = persist_cn_records(
-            chunk,
-            filename=f"{OA_V23_SEED_ID}.jsonl.gz",
-            source_format="official_oa_v23_seed",
-            batch_id=batch_id,
-            data_tier="full_meta",
-        )
-        total_ins += res["inserted"]
-        total_upd += res["updated"]
-        total_skp += res["skipped"]
 
-    with get_cn_frontier_db() as conn:
-        conn.execute(
-            "INSERT INTO cn_meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
-            (meta_key,),
-        )
-        conn.execute("DELETE FROM cn_analysis_cache")
-
-    return {
-        "skipped": False,
-        "batch_id": batch_id,
-        "inserted": total_ins,
-        "updated": total_upd,
-        "skipped_rows": total_skp,
-    }
+def import_oa_fund_v26_seed(force: bool = False, chunk_size: int = 1500) -> Dict[str, Any]:
+    """Idempotently load v2.6.0 official OA fund & abstract recovery seed across Magtech/Founder portals."""
+    return _import_jsonl_seed(
+        OA_FUND_V26_SEED_ID,
+        OA_FUND_V26_SEED_PATH,
+        "official_oa_fund_v26_seed",
+        "官方开放期刊 v2.6 基金资助与详情页摘要精准补采（修复 Magtech 参考文献前置截断及多行标签问题）",
+        force=force,
+        chunk_size=chunk_size,
+    )
 
 
 def apply_verified_enrichment_seed(force: bool = False) -> Dict[str, Any]:
@@ -1494,7 +1495,7 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
         rows = conn.execute(
             """
             SELECT id, title, pub_year, pub_date, cnki_url, journal_id, journal_name, layer,
-                   keywords_json, abstract, fund_raw, institutions_json, column_name, data_tier
+                   keywords_json, abstract, fund_raw, fund_checked, institutions_json, column_name, data_tier
             FROM cn_works
             """
         ).fetchall()
@@ -1525,6 +1526,8 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                     insts.append(ni)
             col_name = r["column_name"] or ""
             dtier = r["data_tier"] or "full_meta"
+            f_raw = (r["fund_raw"] or "").strip()
+            f_chk = 1 if (f_raw or int(r["fund_checked"] or 0)) else 0
             cls = classify_cn_work(clean_title, kws, clean_abs, layer, journal_name=jname, column_name=col_name, data_tier=dtier)
             prov = ""
             for inst in insts:
@@ -1532,12 +1535,13 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                 if prov:
                     break
             first_inst = insts[0] if insts else ""
+            f_lvl = infer_fund_level(f_raw, fund_checked=bool(f_chk), data_tier=dtier, abstract=clean_abs)
             conn.execute(
                 """
                 UPDATE cn_works SET
                     title = ?, abstract = ?, pub_year = ?,
                     layer = ?, core_tier = ?, institutions_json = ?, first_institution = ?, province = ?, inst_type = ?,
-                    keywords_json = ?, fund_level = ?,
+                    keywords_json = ?, fund_checked = ?, fund_level = ?,
                     pub_relevance = ?, article_type = ?, research_object = ?, research_orientation = ?,
                     disciplines_json = ?, theories_json = ?,
                     scope_class = ?, scope_reason = ?, updated_at = ?
@@ -1546,7 +1550,7 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                 (
                     clean_title, clean_abs, pub_year,
                     layer, core_tier, json.dumps(insts, ensure_ascii=False), first_inst, prov, infer_inst_type(first_inst),
-                    json.dumps(kws, ensure_ascii=False), infer_fund_level(r["fund_raw"] or ""),
+                    json.dumps(kws, ensure_ascii=False), f_chk, f_lvl,
                     cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
                     json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
                     cls["scope_class"], cls["scope_reason"], now, wid,
