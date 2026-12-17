@@ -1023,6 +1023,8 @@ OPEN_HIST_SEED_ID = "cn_open_2006_2023"
 OPEN_HIST_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OPEN_HIST_SEED_ID}.jsonl.gz"
 ENRICH_SEED_ID = "cn_enrich_20261217"
 ENRICH_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{ENRICH_SEED_ID}.jsonl.gz"
+OA_V23_SEED_ID = "cn_oa_v23_20261217"
+OA_V23_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OA_V23_SEED_ID}.jsonl.gz"
 
 
 def _import_toc_csv_seed(
@@ -1199,6 +1201,83 @@ def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> D
             chunk,
             filename=f"{OPEN_HIST_SEED_ID}.jsonl.gz",
             source_format="open_2006_2023_seed",
+            batch_id=batch_id,
+            data_tier="full_meta",
+        )
+        total_ins += res["inserted"]
+        total_upd += res["updated"]
+        total_skp += res["skipped"]
+
+    with get_cn_frontier_db() as conn:
+        conn.execute(
+            "INSERT INTO cn_meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+            (meta_key,),
+        )
+        conn.execute("DELETE FROM cn_analysis_cache")
+
+    return {
+        "skipped": False,
+        "batch_id": batch_id,
+        "inserted": total_ins,
+        "updated": total_upd,
+        "skipped_rows": total_skp,
+    }
+
+
+def import_oa_v23_seed(force: bool = False, chunk_size: int = 1500) -> Dict[str, Any]:
+    """Idempotently load v2.3.0 official OA full-metadata seed (图书与情报 + 文献与数据学报 AJCASS + Magtech v4 富化)."""
+    if not OA_V23_SEED_PATH.is_file():
+        return {"skipped": True, "reason": "seed_file_missing"}
+    meta_key = f"seed_applied_{OA_V23_SEED_ID}"
+    with get_cn_frontier_db() as conn:
+        if not force:
+            row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
+            if row and row["value"] == "1":
+                return {"skipped": True, "reason": "already_applied"}
+        cur = conn.execute(
+            """
+            INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
+            VALUES (?, 'official_oa_v23_seed', 0, 0, 0, 0, ?, ?)
+            """,
+            (
+                f"{OA_V23_SEED_ID}.jsonl.gz",
+                "官方开放过刊 v2.3 富化补采（新增《图书与情报》《文献与数据学报》官网 + Magtech v4 摘要/第一机构/基金全量升级）",
+                _now(),
+            ),
+        )
+        batch_id = int(cur.lastrowid)
+
+    total_ins = 0
+    total_upd = 0
+    total_skp = 0
+    chunk: List[Dict[str, Any]] = []
+    with gzip.open(OA_V23_SEED_PATH, "rt", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            chunk.append(rec)
+            if len(chunk) >= chunk_size:
+                res = persist_cn_records(
+                    chunk,
+                    filename=f"{OA_V23_SEED_ID}.jsonl.gz",
+                    source_format="official_oa_v23_seed",
+                    batch_id=batch_id,
+                    data_tier="full_meta",
+                )
+                total_ins += res["inserted"]
+                total_upd += res["updated"]
+                total_skp += res["skipped"]
+                chunk = []
+    if chunk:
+        res = persist_cn_records(
+            chunk,
+            filename=f"{OA_V23_SEED_ID}.jsonl.gz",
+            source_format="official_oa_v23_seed",
             batch_id=batch_id,
             data_tier="full_meta",
         )

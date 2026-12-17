@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import json
 import os
 import re
 import time
@@ -198,10 +199,10 @@ def _is_blocked_or_captcha(resp: httpx.Response) -> bool:
     if resp.status_code != 200:
         return True
     url_low = str(resp.url).lower()
-    if any(k in url_low for k in ("captcha", "verify", "waf", "block", "login", "quit.aspx")):
+    if any(k in url_low for k in ("captcha", "verify", "waf", "block", "login", "quit.aspx", "weihu.htm")):
         return True
     text_head = (resp.text or "")[:2500].lower()
-    if any(k in text_head for k in ("human-captcha", "recaptcha", "turnstile", "hcaptcha", "403 forbidden")):
+    if any(k in text_head for k in ("human-captcha", "tianai-captcha", "recaptcha", "turnstile", "hcaptcha", "403 forbidden", "<title>安全验证</title>")):
         return True
     return False
 
@@ -457,8 +458,43 @@ def _extract_fund_from_text(text: str) -> str:
     return ""
 
 
+def _extract_magtech_v4_json_list(html_text: str, field_name: str) -> List[str]:
+    """Extract string array from Magtech v4 embedded HTML-escaped JSON (e.g. affList_cn / fundList_cn / keywordList_cn)."""
+    pat = rf'(?:&quot;|"){re.escape(field_name)}(?:&quot;|")\s*:\s*(\[[^\]]*\])'
+    m = re.search(pat, html_text)
+    if not m:
+        return []
+    raw_arr = html.unescape(m.group(1))
+    try:
+        vals = json.loads(raw_arr)
+        if isinstance(vals, list):
+            return [_clean_html_text(str(x)) for x in vals if str(x).strip()]
+    except Exception:
+        pass
+    return []
+
+
+def _clean_cn_affil_entry(raw: str) -> List[str]:
+    """Clean numbered Chinese affiliation lines like '（1.北京大学信息管理系 北京 100871；2.华中师范大学信息管理学院武汉430079）'."""
+    s = _clean_html_text(raw).strip("（）()[]【】 ")
+    if not s:
+        return []
+    parts = re.split(r"[;；\n]+|(?=\d+[\.、])", s)
+    out: List[str] = []
+    for part in parts:
+        p = re.sub(r"^\d+[\.、\s]+", "", part.strip()).strip("（）() ,，;；.")
+        # Strip city + 6-digit postcode attached directly after an institution suffix (keeping the suffix intact!)
+        p = re.sub(r"(大学|学院|研究院|研究所|科学院|图书馆|出版社|出版集团|编辑部|杂志社|中心|系|室)[,，\s]*[\u4e00-\u9fa5]{2,5}\s*\d{6}.*$", r"\1", p).strip(" ,，;；.")
+        # Also strip separated postal code / trailing city
+        p = re.sub(r"[,，\s]+\d{6}.*$", "", p).strip(" ,，;；.")
+        p = re.sub(r"[,，\s]+[\u4e00-\u9fa5]{2,5}$", "", p).strip(" ,，;；.")
+        if p and len(p) >= 2 and re.search(r"[\u4e00-\u9fa5]", p):
+            out.append(p)
+    return out
+
+
 def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any]:
-    """Enrich a Magtech article stub using <meta> tags and body HTML."""
+    """Enrich a Magtech article stub using <meta> tags (incl. dc.description), Magtech v4 JSON, and body HTML."""
     rec = dict(stub)
     metas = _extract_meta_tags(html_text)
 
@@ -467,6 +503,7 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
     kws_cn: List[str] = []
     pub_date = ""
     doi = ""
+    meta_desc_cn = ""
 
     for name, lang, content in metas:
         if not content:
@@ -476,24 +513,32 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
                 title_cn = content
         elif name == "dc.title" and not title_cn:
             title_cn = content
-        elif name in ("citation_authors", "citation_author", "dc.contributor") and lang in ("cn", "zh", ""):
+        elif name in ("citation_authors", "citation_author", "dc.contributor", "authors") and lang in ("cn", "zh", ""):
             if re.search(r"[\u4e00-\u9fa5]", content) or not authors_cn:
                 for a in _split_cn_authors(content):
                     if a not in authors_cn:
                         authors_cn.append(a)
-        elif name == "dc.keywords" and lang in ("cn", "zh", ""):
+        elif name in ("dc.keywords", "dc.subject") and lang in ("cn", "zh", ""):
             if re.search(r"[\u4e00-\u9fa5]", content):
                 kws_cn.extend(_split_keywords(content))
         elif name == "keywords" and not kws_cn and re.search(r"[\u4e00-\u9fa5]", content):
             kws_cn.extend(_split_keywords(content))
+        elif name in ("dc.description", "description") and re.search(r"[\u4e00-\u9fa5]", content):
+            cleaned_d = _clean_html_text(content)
+            if len(cleaned_d) > len(meta_desc_cn) and len(cleaned_d) >= 25:
+                meta_desc_cn = cleaned_d[:3000]
         elif name in ("citation_date", "dc.date") and not pub_date:
             pub_date = content[:24]
-        elif name in ("citation_doi", "dc.identifier") and "10." in content and not doi:
-            doi = content.strip()
+        elif name in ("citation_doi", "dc.identifier", "doi") and "10." in content and not doi:
+            doi = re.sub(r"^doi:\s*", "", content.strip(), flags=re.I)
 
     body = html_text.split("</head>", 1)[-1] if "</head>" in html_text.lower() else html_text
 
-    # Keywords fallback from body searchKeyword links
+    # Keywords fallback from Magtech v4 JSON or body searchKeyword links
+    if not kws_cn:
+        for k in _extract_magtech_v4_json_list(html_text, "keywordList_cn"):
+            if re.search(r"[\u4e00-\u9fa5]", k) and k not in kws_cn:
+                kws_cn.append(k)
     if not kws_cn:
         body_kws = re.findall(r"searchKeyword\([^,]+,\s*['\"]([^'\"]{2,32})['\"]\)", body)
         for k in body_kws:
@@ -505,7 +550,7 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
         if km:
             kws_cn.extend(_split_keywords(_clean_html_text(km.group(1))))
 
-    # Chinese abstract extraction
+    # Chinese abstract extraction (prefer body full text; fall back to dc.description meta!)
     abstract = ""
     for pat in (
         r"<strong[^>]*>\s*摘要[：:]?\s*</strong>(.*?)</(?:p|div|td)>",
@@ -519,22 +564,27 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
             if len(cand) >= 20 and re.search(r"[\u4e00-\u9fa5]", cand):
                 abstract = cand[:3000]
                 break
+    if len(meta_desc_cn) > len(abstract):
+        abstract = meta_desc_cn
 
-    # Institutions extraction (J_author_dizhi, address span, or 作者简介)
+    # Institutions extraction (Magtech v4 affList_cn JSON -> J_author_dizhi -> 作者简介)
     insts: List[str] = []
     seen_i: Set[str] = set()
-    for m in re.finditer(
-        r'class=["\'][^"\']*(?:J_author_dizhi|author_dizhi|address|affil)[^"\']*["\'][^>]*>(.*?)</(?:span|div|td|li|p)>',
-        body,
-        re.I | re.S,
-    ):
-        raw_txt = _clean_html_text(m.group(1))
-        for part in re.split(r"[;；\n]+", raw_txt):
-            part = re.sub(r"^\d+[\.、\s]+", "", part).strip()
-            part = re.sub(r"[,，]\s*\d{6}.*$", "", part).strip()
-            if part and re.search(r"[\u4e00-\u9fa5]", part) and part not in seen_i:
+    for raw_aff in _extract_magtech_v4_json_list(html_text, "affList_cn"):
+        for part in _clean_cn_affil_entry(raw_aff):
+            if part not in seen_i:
                 seen_i.add(part)
                 insts.append(part)
+    if not insts:
+        for m in re.finditer(
+            r'class=["\'][^"\']*(?:J_author_dizhi|author_dizhi|address|affil)[^"\']*["\'][^>]*>(.*?)</(?:span|div|td|li|p)>',
+            body,
+            re.I | re.S,
+        ):
+            for part in _clean_cn_affil_entry(m.group(1)):
+                if part not in seen_i:
+                    seen_i.add(part)
+                    insts.append(part)
     if not insts:
         bm = re.search(r"作者简介[：:]?\s*</[^>]+>(.*?)</(?:li|p|div|td)>", body, re.I | re.S)
         if not bm:
@@ -550,9 +600,14 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
                     seen_i.add(val)
                     insts.append(val)
 
-    # Fund extraction (avoid grabbing from References section)
-    pre_ref_body = re.split(r"(?:参考文献|References)", body, maxsplit=1)[0]
-    fund_raw = _extract_fund_from_text(_clean_html_text(pre_ref_body))
+    # Fund extraction (Magtech v4 fundList_cn JSON -> pre-reference body regex)
+    fund_raw = ""
+    v4_funds = _extract_magtech_v4_json_list(html_text, "fundList_cn")
+    if v4_funds:
+        fund_raw = "; ".join(f.lstrip("*＊ ") for f in v4_funds if len(f) >= 4)[:220]
+    if not fund_raw:
+        pre_ref_body = re.split(r"(?:参考文献|References)", body, maxsplit=1)[0]
+        fund_raw = _extract_fund_from_text(_clean_html_text(pre_ref_body))
 
     if title_cn:
         rec["title"] = title_cn
@@ -730,6 +785,117 @@ def parse_founder_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
     return rec
 
 
+def parse_ajcass_index(html_text: str, base_url: str, from_year: int, to_year: int) -> List[Tuple[int, str]]:
+    """Parse CASS AJCASS homepage/archive into deduplicated (year, GetIssueContentList URL) sorted newest-first."""
+    issues: List[Tuple[int, str]] = []
+    seen: Set[str] = set()
+    for m in re.finditer(r'href=["\']([^"\']*GetIssueContentList\?[^"\']*year=(\d{4})[^"\']*issue=(\d+)[^"\']*)["\']', html_text, re.I):
+        href, yr_s, iss_s = html.unescape(m.group(1)), m.group(2), m.group(3)
+        yr = int(yr_s)
+        if from_year <= yr <= to_year:
+            full = urljoin(base_url, href)
+            if full not in seen:
+                seen.add(full)
+                issues.append((yr, full))
+    issues.sort(key=lambda x: (x[0], int(re.search(r"issue=(\d+)", x[1]).group(1)) if re.search(r"issue=(\d+)", x[1]) else 0), reverse=True)
+    return issues
+
+
+def parse_ajcass_issue(html_text: str, issue_url: str, journal_name: str, fallback_year: int) -> List[Dict[str, Any]]:
+    """Parse CASS AJCASS GetIssueContentList page into article stubs."""
+    articles: List[Dict[str, Any]] = []
+    seen_urls: Set[str] = set()
+    iss_m = re.search(r"issue=(\d+)", issue_url, re.I)
+    issue_no = iss_m.group(1) if iss_m else ""
+
+    for blk in re.findall(r'<div[^>]+class=["\'][^"\']*\barticle\b[^"\']*["\'][^>]*>(.*?)</div>', html_text, re.I | re.S):
+        lm = re.search(r'<a[^>]+href=["\']([^"\']*/Magazine/Show\?id=\d+[^"\']*)["\'][^>]*>(.*?)</a>', blk, re.I | re.S)
+        if not lm:
+            continue
+        href = html.unescape(lm.group(1).strip())
+        # Strip inline author <span class="hod ..."> embedded inside AJCASS title anchor
+        title_html = re.sub(r'<span[^>]*class=["\'][^"\']*hod[^"\']*["\'][^>]*>.*?</span>', " ", lm.group(2), flags=re.I | re.S)
+        title = _clean_html_text(title_html)
+        if len(title) < 4 or title in ("[摘要]", "摘要"):
+            continue
+        full_url = urljoin(issue_url, href)
+        if full_url in seen_urls:
+            continue
+        seen_urls.add(full_url)
+
+        txt = _clean_html_text(blk)
+        ym = re.search(r"\b(20(?:0\d|1\d|2[0-6]))\b", txt)
+        yr = int(ym.group(1)) if ym else fallback_year
+        pm = re.search(r"Vol\.\s*\d+\s*:\s*([0-9\-]+)", txt, re.I)
+        pages = pm.group(1) if pm else ""
+        dm = re.search(r"\[PDF[^\]]*\]\s*\((\d+)\)", txt, re.I)
+        downloads = int(dm.group(1)) if dm else 0
+        pdate = f"{yr}-{issue_no.zfill(2)}" if (yr and issue_no.isdigit()) else str(yr or "")
+
+        articles.append(
+            {
+                "title": title,
+                "journal_name": journal_name,
+                "pub_year": yr,
+                "pub_date": pdate,
+                "issue": issue_no[:24],
+                "pages": pages[:32],
+                "authors": [],
+                "institutions": [],
+                "keywords": [],
+                "abstract": "",
+                "fund_raw": "",
+                "citations": 0,
+                "downloads": downloads,
+                "doi": "",
+                "cnki_url": full_url,
+                "_detail_url": full_url,
+            }
+        )
+    return articles
+
+
+def parse_ajcass_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any]:
+    """Enrich a CASS AJCASS article stub from /Magazine/Show?id=... detail table."""
+    rec = dict(stub)
+    rows = re.findall(r"<tr[^>]*>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>\s*</tr>", html_text, re.I | re.S)
+    for k_raw, v_raw in rows:
+        k = _clean_html_text(k_raw).rstrip("：: ")
+        v = _clean_html_text(v_raw)
+        if not v:
+            continue
+        if k == "摘要" and len(v) >= 15:
+            rec["abstract"] = v[:3000]
+        elif k == "作者":
+            clean_a = re.sub(r"[\d\*＊]+", " ", v)
+            auths = _split_cn_authors(clean_a)
+            if auths:
+                rec["authors"] = auths[:20]
+        elif k in ("作者单位", "单位"):
+            insts = _clean_cn_affil_entry(v)
+            if insts:
+                rec["institutions"] = insts[:10]
+        elif k in ("关键词", "关键字"):
+            raw_parts = re.split(r"[;；,，/、\s]+", v)
+            kws = sanitize_keywords(raw_parts)
+            if kws:
+                rec["keywords"] = kws[:15]
+        elif k.upper() == "DOI" and "10." in v:
+            rec["doi"] = re.sub(r"^doi:\s*", "", v.strip(), flags=re.I)[:120]
+        elif "年.(期)" in k:
+            ym = re.search(r"(20(?:0\d|1\d|2[0-6]))\.\((\d+)\):([0-9\-]+)", v)
+            if ym:
+                rec["pub_year"] = int(ym.group(1))
+                rec["issue"] = ym.group(2)
+                rec["pages"] = ym.group(3)[:32]
+                rec["pub_date"] = f"{ym.group(1)}-{ym.group(2).zfill(2)}"
+    if not rec.get("fund_raw"):
+        fund = _extract_fund_from_text(_clean_html_text(html_text))
+        if fund:
+            rec["fund_raw"] = fund
+    return rec
+
+
 # ---------------------------------------------------------------------------
 # Async Network Fetchers
 # ---------------------------------------------------------------------------
@@ -854,7 +1020,7 @@ async def _fetch_openalex_one_source(
 
 
 def _get_already_enriched_keys(journal_name: str) -> Set[str]:
-    """Return dedup_keys already having Chinese keywords + abstract/institution so incremental sync skips refetching."""
+    """Return dedup_keys already having Chinese abstract + keywords + institution so incremental sync skips refetching."""
     with get_cn_frontier_db() as conn:
         rows = conn.execute(
             """
@@ -862,6 +1028,7 @@ def _get_already_enriched_keys(journal_name: str) -> Set[str]:
             WHERE journal_name = ?
               AND length(abstract) >= 20
               AND keywords_json != '[]'
+              AND first_institution != ''
             """,
             (normalize_journal_name(journal_name),),
         ).fetchall()
@@ -895,6 +1062,8 @@ async def _fetch_oa_portal_journal(
     base_url = str(idx_resp.url)
     if cms == "magtech":
         issue_pairs = parse_magtech_index(idx_resp.text, base_url, oa_from_year, to_year)
+    elif cms == "ajcass":
+        issue_pairs = parse_ajcass_index(idx_resp.text, base_url, oa_from_year, to_year)
     else:
         issue_pairs = parse_founder_index(idx_resp.text, base_url, oa_from_year, to_year)
 
@@ -921,6 +1090,8 @@ async def _fetch_oa_portal_journal(
                 fail_streak = 0
                 if cms == "magtech":
                     return parse_magtech_issue(r.text, str(r.url), jname, yr)
+                if cms == "ajcass":
+                    return parse_ajcass_issue(r.text, str(r.url), jname, yr)
                 return parse_founder_issue(r.text, str(r.url), jname, yr)
             except Exception:
                 fail_streak += 1
@@ -979,6 +1150,8 @@ async def _fetch_oa_portal_journal(
                 detail_fails = 0
                 if cms == "magtech":
                     stubs[stub_idx] = parse_magtech_article(r.text, st)
+                elif cms == "ajcass":
+                    stubs[stub_idx] = parse_ajcass_article(r.text, st)
                 else:
                     stubs[stub_idx] = parse_founder_article(r.text, st)
             except Exception:

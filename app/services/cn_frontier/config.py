@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Tuple
 
-CN_WORKSPACE_VERSION = "2.2.0"
+CN_WORKSPACE_VERSION = "2.3.0"
 
 CN_DATA_MODES: Dict[str, str] = {
     "all": "全部数据（含目录补采）",
@@ -181,9 +181,9 @@ CN_JOURNALS: List[Dict[str, Any]] = [
     {"name": "大学图书馆学报", "issn": "1002-1027", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "北京大学 / 教育部高校图工委", "note": "交叉筛选学术资源采购、OA 转换协议、图书馆出版与机构知识库论文", "openalex_source_id": "S4306546666"},
     {"name": "情报理论与实践", "issn": "1000-7490", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国国防科学技术信息学会", "note": "交叉筛选学术期刊评价、数据出版与科研诚信监测论文", "openalex_source_id": "S4306513277", "oa_cms": "magtech", "oa_archive_url": "http://www.itapress.cn/CN/article/showOldVolumn.do"},
     {"name": "情报资料工作", "issn": "1002-0314", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国人民大学书报资料中心", "note": "交叉筛选人文社科学术出版、期刊评价与二次文献出版论文", "openalex_source_id": "S4306513260", "oa_cms": "magtech", "oa_archive_url": "http://qbzl.ruc.edu.cn/CN/article/showOldVolumn.do"},
-    {"name": "图书与情报", "issn": "1003-6938", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "甘肃省图书馆", "note": "交叉筛选阅读推广、古籍出版与开放获取政策论文", "openalex_source_id": "S4306546148"},
+    {"name": "图书与情报", "issn": "1003-6938", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "甘肃省图书馆", "note": "交叉筛选阅读推广、古籍出版与开放获取政策论文", "openalex_source_id": "S4306546148", "oa_cms": "magtech", "oa_archive_url": "https://tsyqb.gslib.com.cn/CN/article/showOldVolumn.do"},
     {"name": "数据分析与知识发现", "issn": "2096-3467", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国科学院文献情报中心", "note": "交叉筛选智能审稿、语义出版、学术文本挖掘与引文分析论文", "openalex_source_id": "S2764613313", "alt_openalex_source_ids": ["S4306554713"], "oa_cms": "magtech", "oa_archive_url": "https://manu44.magtech.com.cn/Jwk_infotech_wk3/CN/article/showOldVolumn.do"},
-    {"name": "文献与数据学报", "issn": "2096-6695", "layer": "cn_l3_lis", "core_tier": "CSSCI扩", "publisher": "中国社会科学院图书馆 / 社会科学文献出版社", "note": "交叉筛选科学数据出版、开放科学基础设施与数据期刊论文", "openalex_source_id": "S4210197453", "founded_year": 2019},
+    {"name": "文献与数据学报", "issn": "2096-6695", "layer": "cn_l3_lis", "core_tier": "CSSCI扩", "publisher": "中国社会科学院图书馆 / 社会科学文献出版社", "note": "交叉筛选科学数据出版、开放科学基础设施与数据期刊论文", "openalex_source_id": "S4210197453", "founded_year": 2019, "oa_cms": "ajcass", "oa_archive_url": "http://wxysjxb.ajcass.com/"},
     {"name": "图书馆论坛", "issn": "1002-1167", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "广东省立中山图书馆", "note": "交叉筛选出版史、古籍整理、阅读社会与开放出版论文", "openalex_source_id": "S2764714415", "oa_cms": "magtech", "oa_archive_url": "http://tsglt.zslib.com.cn/CN/article/showOldVolumn.do"},
     {"name": "图书馆杂志", "issn": "1000-4254", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "上海市图书馆学会 / 上海图书馆", "note": "交叉筛选图书馆出版、古籍文献整理与数字阅读论文", "openalex_source_id": "S4306546160"},
     {"name": "国家图书馆学刊", "issn": "1009-3125", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "国家图书馆", "note": "交叉筛选古籍出版保护、版本目录学与版权制度论文", "openalex_source_id": "S4306545919", "oa_cms": "founder", "oa_archive_url": "https://gtxk.nlc.cn/ch/reader/issue_browser.aspx"},
@@ -208,6 +208,7 @@ COMM_EXTENDED_JOURNALS = {j["name"] for j in CN_JOURNALS if j["layer"] == "cn_l4
 
 CN_JOURNAL_ALIASES: Dict[str, str] = {
     "大学出版": "现代出版",
+    "现代图书情报技术": "数据分析与知识发现",
     "现代传播(中国传媒大学学报)": "现代传播",
     "现代传播（中国传媒大学学报）": "现代传播",
     "现代传播-中国传媒大学学报": "现代传播",

@@ -273,6 +273,8 @@ def run_all_tests() -> None:
             assert qm_by_j["文献与数据学报"]["founded_year"] == 2019
             assert qm_by_j["传媒论坛"]["founded_year"] == 2018
             assert qm_by_j["图书馆论坛"]["has_oa_portal"] is True
+            assert qm_by_j["图书与情报"]["has_oa_portal"] is True
+            assert qm_by_j["文献与数据学报"]["has_oa_portal"] is True
             assert qm_by_j["新闻记者"]["has_openalex"] is True
             assert qm_by_j["全球传媒学刊"]["has_openalex"] is True
             j_pub = {j["name"]: j["publisher"] for j in meta0["journals"]}
@@ -341,6 +343,9 @@ def run_all_tests() -> None:
         # 11. Unit tests for OpenAlex mapper, Magtech & Founder HTML parsers, and non-destructive merge
         from app.services.cn_frontier.sync import (
             map_openalex_work_to_cn_record,
+            parse_ajcass_article,
+            parse_ajcass_index,
+            parse_ajcass_issue,
             parse_founder_article,
             parse_founder_index,
             parse_founder_issue,
@@ -435,6 +440,43 @@ def run_all_tests() -> None:
             f_iss[0],
         )
         assert f_art["institutions"] == ["中国新闻出版研究院"] and f_art["pub_date"] == "2026-03-10" and "集群化" in f_art["keywords"]
+
+        # Magtech v4 embedded JSON (dc.description + affList_cn + fundList_cn) & CASS AJCASS parser tests
+        m4_art = parse_magtech_article(
+            '<html><head><meta name="dc.description" content="本文探讨中国特色预印本可信交流空间的构建策略与开放科学治理机制。"/>'
+            '<meta name="dc.identifier" content="doi:10.12154/j.qbzlgz.2026.06.001"/></head><body>'
+            '<div data-json="{&quot;affList_cn&quot;:[&quot;（1.华中师范大学信息管理学院武汉430079；2.中国科学技术信息研究所北京100038）&quot;],'
+            '&quot;fundList_cn&quot;:[&quot;*本文系国家社会科学基金一般项目研究成果之一。&quot;],&quot;keywordList_cn&quot;:[&quot;预印本&quot;,&quot;开放科学&quot;]}"></div></body></html>',
+            {"title": "中国特色预印本可信交流空间构建策略研究", "journal_name": "情报资料工作", "pub_year": 2026, "authors": ["曾建勋"], "institutions": [], "keywords": [], "abstract": "", "fund_raw": "", "doi": ""},
+        )
+        assert "预印本可信交流空间" in m4_art["abstract"]
+        assert m4_art["institutions"] == ["华中师范大学信息管理学院", "中国科学技术信息研究所"], m4_art["institutions"]
+        assert "国家社会科学基金" in m4_art["fund_raw"] and m4_art["doi"] == "10.12154/j.qbzlgz.2026.06.001"
+
+        a_idx = parse_ajcass_index(
+            '<a href="/Magazine/GetIssueContentList?year=2026&amp;issue=3">第3期</a><a href="/Magazine/GetIssueContentList?year=2018&amp;issue=1">旧</a>',
+            "http://wxysjxb.ajcass.com/",
+            2019,
+            2026,
+        )
+        assert len(a_idx) == 1 and a_idx[0][0] == 2026, a_idx
+        a_iss = parse_ajcass_issue(
+            '<div class="article"><p><a href="/Magazine/Show?id=12345">芬兰出版论坛运行机制研究 <span class="hod pop">魏啸天1</span></a></p>'
+            '<p>2026 Vol.3:114-128 [PDF 900 KB](42)</p></div>',
+            "http://wxysjxb.ajcass.com/Magazine/GetIssueContentList?year=2026&issue=3",
+            "文献与数据学报",
+            2026,
+        )
+        assert len(a_iss) == 1 and a_iss[0]["title"] == "芬兰出版论坛运行机制研究" and a_iss[0]["downloads"] == 42, a_iss
+        a_art = parse_ajcass_article(
+            '<table><tr><td>摘要：</td><td>本文研究芬兰出版论坛在学术出版评价体系中的运行机制与治理经验。</td></tr>'
+            '<tr><td>作者：</td><td>魏啸天1 褚建勋2</td></tr>'
+            '<tr><td>作者单位：</td><td>（1.中国科学技术大学，合肥 230026）</td></tr>'
+            '<tr><td>关键词：</td><td>芬兰 出版论坛 科研评价</td></tr>'
+            '<tr><td>DOI：</td><td>10.31193/SSAP.J.ISSN.2096-6695.2026.03.09</td></tr></table>',
+            a_iss[0],
+        )
+        assert a_art["authors"] == ["魏啸天", "褚建勋"] and a_art["institutions"] == ["中国科学技术大学"] and "出版论坛" in a_art["keywords"], a_art
 
         # Verify non-destructive merge: OpenAlex citations (17) + Official OA Chinese keywords & abstract both preserved!
         persist_cn_records([oa_rec], filename="oa_step1", source_format="openalex_cn")
