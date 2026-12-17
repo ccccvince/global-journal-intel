@@ -86,7 +86,8 @@ def _split_authors(val: str) -> List[str]:
     out: List[str] = []
     seen = set()
     for p in parts:
-        cleaned = re.sub(r"[\*\d\(\)（）]+$", "", p.strip()).strip()
+        cleaned = re.sub(r"[\ue000-\uf8ff]+", "", p.strip())
+        cleaned = re.sub(r"[\*\d\(\)（）]+$", "", cleaned).strip()
         if cleaned and len(cleaned) <= 30 and cleaned not in seen:
             seen.add(cleaned)
             out.append(cleaned)
@@ -715,10 +716,42 @@ def _prefer_list(existing: List[str], incoming: List[str]) -> List[str]:
     return incoming if len(incoming) >= len(existing) else existing
 
 
+def _norm_author_tokens(authors: List[str]) -> Tuple[set[str], str]:
+    toks: set[str] = set()
+    parts: List[str] = []
+    for x in authors or []:
+        cleaned = re.sub(r"[\s\d\.\·\-\*\(\)（）&;#\ue000-\uf8ff]+", "", str(x or "")).lower()
+        cleaned = re.sub(r"(?:主编|编译|整理|记者|著|译|编|校|注)$", "", cleaned)
+        if cleaned:
+            toks.add(cleaned)
+            parts.append(cleaned)
+    return toks, "".join(parts)
+
+
+def _prefer_authors(existing: List[str], incoming: List[str]) -> List[str]:
+    """Merge author lists cleanly, replacing space-split single-CJK fragments or PUA glyphs with clean incoming names."""
+    if not incoming:
+        return existing
+    if not existing:
+        return incoming
+    ext_has_pua = any(re.search(r"[\ue000-\uf8ff]", str(x)) for x in existing)
+    ext_single_cjk = sum(1 for x in existing if len(str(x).strip()) == 1 and _has_cjk(str(x)))
+    inc_single_cjk = sum(1 for x in incoming if len(str(x).strip()) == 1 and _has_cjk(str(x)))
+    if (ext_has_pua or ext_single_cjk > inc_single_cjk) and sum(1 for x in incoming if _has_cjk(x)) > 0:
+        return incoming
+    return _prefer_list(existing, incoming)
+
+
 def _authors_disjoint(a1: List[str], a2: List[str]) -> bool:
-    s1 = {re.sub(r"\s+", "", x).lower() for x in a1 if x}
-    s2 = {re.sub(r"\s+", "", x).lower() for x in a2 if x}
-    return bool(s1 and s2 and s1.isdisjoint(s2))
+    s1, b1 = _norm_author_tokens(a1)
+    s2, b2 = _norm_author_tokens(a2)
+    if not (s1 and s2):
+        return False
+    if not s1.isdisjoint(s2):
+        return False
+    if b1 and b2 and (b1 == b2 or (min(len(b1), len(b2)) >= 2 and (b1 in b2 or b2 in b1))):
+        return False
+    return True
 
 
 _FUND_CAPABLE_FORMATS = {
@@ -737,6 +770,55 @@ _FUND_CAPABLE_FORMATS = {
 }
 
 
+def _fetch_existing_works_map(conn: Any, dkeys: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Batch-load existing cn_works rows keyed by dedup_key to avoid per-row SELECT round-trips."""
+    out: Dict[str, Dict[str, Any]] = {}
+    uniq = list(dict.fromkeys(k for k in dkeys if k))
+    for i in range(0, len(uniq), 450):
+        part = uniq[i : i + 450]
+        ph = ",".join("?" for _ in part)
+        rows = conn.execute(
+            f"""
+            SELECT id, dedup_key, pub_date, authors_json, institutions_json, first_institution, province,
+                   keywords_json, abstract, fund_raw, fund_checked, citations, downloads, doi, cnki_url,
+                   issue, pages, column_name, data_tier
+            FROM cn_works WHERE dedup_key IN ({ph})
+            """,
+            part,
+        ).fetchall()
+        for row in rows:
+            out[row["dedup_key"]] = dict(row)
+    return out
+
+
+_JUNCTION_SPECS: List[Tuple[str, str]] = [
+    ("cn_work_authors", "INSERT OR IGNORE INTO cn_work_authors (work_id, author_name, author_order) VALUES (?, ?, ?)"),
+    ("cn_work_institutions", "INSERT OR IGNORE INTO cn_work_institutions (work_id, institution_name, province, inst_type, inst_order) VALUES (?, ?, ?, ?, ?)"),
+    ("cn_work_keywords", "INSERT OR IGNORE INTO cn_work_keywords (work_id, keyword) VALUES (?, ?)"),
+    ("cn_work_domains", "INSERT OR IGNORE INTO cn_work_domains (work_id, domain_code) VALUES (?, ?)"),
+    ("cn_work_topics", "INSERT OR IGNORE INTO cn_work_topics (work_id, topic_code) VALUES (?, ?)"),
+    ("cn_work_methods", "INSERT OR IGNORE INTO cn_work_methods (work_id, method_code) VALUES (?, ?)"),
+    ("cn_work_disciplines", "INSERT OR IGNORE INTO cn_work_disciplines (work_id, discipline_code) VALUES (?, ?)"),
+    ("cn_work_theories", "INSERT OR IGNORE INTO cn_work_theories (work_id, theory_code) VALUES (?, ?)"),
+]
+
+
+def _flush_junction_batches(conn: Any, updated_wids: List[int], pending_junc: Dict[int, Dict[str, List[Tuple[Any, ...]]]]) -> None:
+    """Apply batched DELETEs for updated works and executemany INSERTs across all junction tables."""
+    if updated_wids:
+        for i in range(0, len(updated_wids), 450):
+            part = updated_wids[i : i + 450]
+            ph = ",".join("?" for _ in part)
+            for tbl, _ in _JUNCTION_SPECS:
+                conn.execute(f"DELETE FROM {tbl} WHERE work_id IN ({ph})", part)
+    for tbl, ins_sql in _JUNCTION_SPECS:
+        rows: List[Tuple[Any, ...]] = []
+        for entry in pending_junc.values():
+            rows.extend(entry[tbl])
+        if rows:
+            conn.executemany(ins_sql, rows)
+
+
 def persist_cn_records(
     records: List[Dict[str, Any]],
     filename: str,
@@ -752,6 +834,13 @@ def persist_cn_records(
     updated = 0
     skipped = 0
     layer_counts: Dict[str, int] = {}
+
+    prefetch_keys: List[str] = []
+    for rec in records:
+        t0 = (rec.get("title") or "").strip()
+        j0 = normalize_journal_name(rec.get("journal_name") or "")
+        if t0 and j0:
+            prefetch_keys.append(_dedup_key(t0, j0, int(rec.get("pub_year") or 0)))
 
     with get_cn_frontier_db() as conn:
         if batch_id is None:
@@ -773,6 +862,9 @@ def persist_cn_records(
             r["name"]: dict(r)
             for r in conn.execute("SELECT id, name, layer, core_tier, enabled FROM cn_journals").fetchall()
         }
+        existing_map = _fetch_existing_works_map(conn, prefetch_keys)
+        updated_wids: set[int] = set()
+        pending_junc: Dict[int, Dict[str, List[Tuple[Any, ...]]]] = {}
 
         for rec in records:
             title = (rec.get("title") or "").strip()
@@ -842,32 +934,32 @@ def persist_cn_records(
             )
 
             dkey = _dedup_key(title, jname, pub_year)
-
-            existing = conn.execute(
-                """
-                SELECT id, pub_date, authors_json, institutions_json, first_institution, province,
-                       keywords_json, abstract, fund_raw, fund_checked, citations, downloads, doi, cnki_url,
-                       issue, pages, column_name, data_tier
-                FROM cn_works WHERE dedup_key = ?
-                """,
-                (dkey,),
-            ).fetchone()
+            existing = existing_map.get(dkey)
 
             # Preserve genuinely distinct same-title-different-author papers in different issues (e.g. 20_同刊同年同题导入冲突)
             if existing and issue:
                 ext_authors_chk = json.loads(existing["authors_json"] or "[]")
                 ext_issue_chk = (existing["issue"] or "").strip()
-                if _authors_disjoint(ext_authors_chk, authors) and (not ext_issue_chk or ext_issue_chk != issue):
+                ext_tier_chk = (existing["data_tier"] or "full_meta").strip()
+                if _authors_disjoint(ext_authors_chk, authors) and (
+                    (ext_issue_chk and ext_issue_chk != issue)
+                    or (not ext_issue_chk and ext_tier_chk != "full_meta")
+                ):
                     dkey = _dedup_key(title, jname, pub_year, issue_suffix=issue)
-                    existing = conn.execute(
-                        """
-                        SELECT id, pub_date, authors_json, institutions_json, first_institution, province,
-                               keywords_json, abstract, fund_raw, fund_checked, citations, downloads, doi, cnki_url,
-                               issue, pages, column_name, data_tier
-                        FROM cn_works WHERE dedup_key = ?
-                        """,
-                        (dkey,),
-                    ).fetchone()
+                    existing = existing_map.get(dkey)
+                    if existing is None:
+                        row_iss = conn.execute(
+                            """
+                            SELECT id, dedup_key, pub_date, authors_json, institutions_json, first_institution, province,
+                                   keywords_json, abstract, fund_raw, fund_checked, citations, downloads, doi, cnki_url,
+                                   issue, pages, column_name, data_tier
+                            FROM cn_works WHERE dedup_key = ?
+                            """,
+                            (dkey,),
+                        ).fetchone()
+                        if row_iss:
+                            existing = dict(row_iss)
+                            existing_map[dkey] = existing
 
             is_new_insert = existing is None
             if existing:
@@ -876,7 +968,7 @@ def persist_cn_records(
                 ext_insts = json.loads(existing["institutions_json"] or "[]")
                 ext_kws = sanitize_keywords(json.loads(existing["keywords_json"] or "[]"))
 
-                best_authors = _prefer_list(ext_authors, authors)
+                best_authors = _prefer_authors(ext_authors, authors)
                 best_insts = _prefer_list(ext_insts, norm_insts)
                 best_kws = _prefer_list(ext_kws, keywords)
                 best_first_inst = best_insts[0] if best_insts else (existing["first_institution"] or "")
@@ -913,6 +1005,9 @@ def persist_cn_records(
                     data_tier=best_tier,
                     abstract=best_abs,
                 )
+                auth_json = json.dumps(best_authors, ensure_ascii=False)
+                inst_json = json.dumps(best_insts, ensure_ascii=False)
+                kw_json = json.dumps(best_kws, ensure_ascii=False)
                 conn.execute(
                     """
                     UPDATE cn_works SET
@@ -928,9 +1023,8 @@ def persist_cn_records(
                     """,
                     (
                         jrow["id"], jname, layer, core_tier, best_pub_date,
-                        json.dumps(best_authors, ensure_ascii=False),
-                        json.dumps(best_insts, ensure_ascii=False), best_first_inst,
-                        best_prov, best_inst_type, json.dumps(best_kws, ensure_ascii=False),
+                        auth_json, inst_json, best_first_inst,
+                        best_prov, best_inst_type, kw_json,
                         best_cites, best_dl, best_abs, best_fund, best_fund_checked, best_fund_lvl,
                         best_doi, best_url, best_issue, best_pages, best_col, best_tier,
                         cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
@@ -938,6 +1032,14 @@ def persist_cn_records(
                         cls["scope_class"], cls["scope_reason"], now, wid,
                     ),
                 )
+                existing_map[dkey] = {
+                    "id": wid, "dedup_key": dkey, "pub_date": best_pub_date,
+                    "authors_json": auth_json, "institutions_json": inst_json, "first_institution": best_first_inst,
+                    "province": best_prov, "keywords_json": kw_json, "abstract": best_abs,
+                    "fund_raw": best_fund, "fund_checked": best_fund_checked, "citations": best_cites, "downloads": best_dl,
+                    "doi": best_doi, "cnki_url": best_url, "issue": best_issue, "pages": best_pages, "column_name": best_col,
+                    "data_tier": best_tier,
+                }
                 authors = best_authors
                 norm_insts = best_insts
                 keywords = best_kws
@@ -951,6 +1053,9 @@ def persist_cn_records(
                     abstract=abstract,
                 )
                 cls = classify_cn_work(title, keywords, abstract, layer, journal_name=jname, column_name=column_name, data_tier=rec_tier)
+                auth_json = json.dumps(authors, ensure_ascii=False)
+                inst_json = json.dumps(norm_insts, ensure_ascii=False)
+                kw_json = json.dumps(keywords, ensure_ascii=False)
                 wcur = conn.execute(
                     """
                     INSERT INTO cn_works (
@@ -965,9 +1070,8 @@ def persist_cn_records(
                     """,
                     (
                         dkey, title, jrow["id"], jname, layer, core_tier,
-                        pub_year, pub_date, json.dumps(authors, ensure_ascii=False),
-                        json.dumps(norm_insts, ensure_ascii=False), first_inst,
-                        province, inst_type, json.dumps(keywords, ensure_ascii=False),
+                        pub_year, pub_date, auth_json, inst_json, first_inst,
+                        province, inst_type, kw_json,
                         abstract, fund_raw, rec_fund_checked, fund_level, citations, downloads, doi, cnki_url,
                         issue, pages, column_name, rec_tier,
                         cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
@@ -976,48 +1080,36 @@ def persist_cn_records(
                     ),
                 )
                 wid = int(wcur.lastrowid)
+                existing_map[dkey] = {
+                    "id": wid, "dedup_key": dkey, "pub_date": pub_date,
+                    "authors_json": auth_json, "institutions_json": inst_json, "first_institution": first_inst,
+                    "province": province, "keywords_json": kw_json, "abstract": abstract,
+                    "fund_raw": fund_raw, "fund_checked": rec_fund_checked, "citations": citations, "downloads": downloads,
+                    "doi": doi, "cnki_url": cnki_url, "issue": issue, "pages": pages, "column_name": column_name,
+                    "data_tier": rec_tier,
+                }
                 inserted += 1
 
-            # Sync junction tables cleanly (skip redundant DELETEs on brand-new INSERT rows for 2x bulk speed)
             if not is_new_insert:
-                conn.execute("DELETE FROM cn_work_authors WHERE work_id = ?", (wid,))
-                conn.execute("DELETE FROM cn_work_institutions WHERE work_id = ?", (wid,))
-                conn.execute("DELETE FROM cn_work_keywords WHERE work_id = ?", (wid,))
-                conn.execute("DELETE FROM cn_work_domains WHERE work_id = ?", (wid,))
-                conn.execute("DELETE FROM cn_work_topics WHERE work_id = ?", (wid,))
-                conn.execute("DELETE FROM cn_work_methods WHERE work_id = ?", (wid,))
-                conn.execute("DELETE FROM cn_work_disciplines WHERE work_id = ?", (wid,))
-                conn.execute("DELETE FROM cn_work_theories WHERE work_id = ?", (wid,))
+                updated_wids.add(wid)
 
-            for idx, a in enumerate(authors[:20], 1):
-                conn.execute("INSERT OR IGNORE INTO cn_work_authors (work_id, author_name, author_order) VALUES (?, ?, ?)", (wid, a, idx))
-
-            for idx, inst in enumerate(norm_insts[:10], 1):
-                inst_prov = infer_province(inst) or (province if idx == 1 else "")
-                conn.execute(
-                    "INSERT OR IGNORE INTO cn_work_institutions (work_id, institution_name, province, inst_type, inst_order) VALUES (?, ?, ?, ?, ?)",
-                    (wid, inst, inst_prov, infer_inst_type(inst), idx),
-                )
-
-            for kw in keywords[:15]:
-                conn.execute("INSERT OR IGNORE INTO cn_work_keywords (work_id, keyword) VALUES (?, ?)", (wid, kw))
-
-            for d in cls["domains"]:
-                conn.execute("INSERT OR IGNORE INTO cn_work_domains (work_id, domain_code) VALUES (?, ?)", (wid, d))
-
-            for tcode in cls["topics"]:
-                conn.execute("INSERT OR IGNORE INTO cn_work_topics (work_id, topic_code) VALUES (?, ?)", (wid, tcode))
-
-            for mcode in cls["methods"]:
-                conn.execute("INSERT OR IGNORE INTO cn_work_methods (work_id, method_code) VALUES (?, ?)", (wid, mcode))
-
-            for dcode in cls["disciplines"]:
-                conn.execute("INSERT OR IGNORE INTO cn_work_disciplines (work_id, discipline_code) VALUES (?, ?)", (wid, dcode))
-
-            for thcode in cls["theories"]:
-                conn.execute("INSERT OR IGNORE INTO cn_work_theories (work_id, theory_code) VALUES (?, ?)", (wid, thcode))
+            pending_junc[wid] = {
+                "cn_work_authors": [(wid, a, idx) for idx, a in enumerate(authors[:20], 1)],
+                "cn_work_institutions": [
+                    (wid, inst, infer_province(inst) or (province if idx == 1 else ""), infer_inst_type(inst), idx)
+                    for idx, inst in enumerate(norm_insts[:10], 1)
+                ],
+                "cn_work_keywords": [(wid, kw) for kw in keywords[:15]],
+                "cn_work_domains": [(wid, d) for d in cls["domains"]],
+                "cn_work_topics": [(wid, tcode) for tcode in cls["topics"]],
+                "cn_work_methods": [(wid, mcode) for mcode in cls["methods"]],
+                "cn_work_disciplines": [(wid, dcode) for dcode in cls["disciplines"]],
+                "cn_work_theories": [(wid, thcode) for thcode in cls["theories"]],
+            }
 
             layer_counts[layer] = layer_counts.get(layer, 0) + 1
+
+        _flush_junction_batches(conn, list(updated_wids), pending_junc)
 
         conn.execute(
             "UPDATE cn_import_batches SET inserted_count = inserted_count + ?, updated_count = updated_count + ?, skipped_count = skipped_count + ? WHERE id = ?",
@@ -1065,6 +1157,8 @@ OA_V23_SEED_ID = "cn_oa_v23_20261217"
 OA_V23_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OA_V23_SEED_ID}.jsonl.gz"
 OA_FUND_V26_SEED_ID = "cn_oa_fund_v26_20261217"
 OA_FUND_V26_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OA_FUND_V26_SEED_ID}.jsonl.gz"
+BACKFILL_2006_2026_V27_SEED_ID = "cn_backfill_2006_2026_v27"
+BACKFILL_2006_2026_V27_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{BACKFILL_2006_2026_V27_SEED_ID}.csv.gz"
 
 
 def _import_toc_csv_seed(
@@ -1297,6 +1391,17 @@ def import_oa_fund_v26_seed(force: bool = False, chunk_size: int = 1500) -> Dict
         OA_FUND_V26_SEED_PATH,
         "official_oa_fund_v26_seed",
         "官方开放期刊 v2.6 基金资助与详情页摘要精准补采（修复 Magtech 参考文献前置截断及多行标签问题）",
+        force=force,
+        chunk_size=chunk_size,
+    )
+
+
+def import_backfill_2006_2026_v27_seed(force: bool = False, chunk_size: int = 2500) -> Dict[str, Any]:
+    """Idempotently load v2.7.0 cleaned 2006-2026 multi-journal TOC backfill seed."""
+    return _import_toc_csv_seed(
+        BACKFILL_2006_2026_V27_SEED_ID,
+        BACKFILL_2006_2026_V27_SEED_PATH,
+        "2006—2026 国内期刊补采清洗入库（45刊132,861条有效多页题录：补齐早年/交叉刊目录与期号页码栏目，保持未采摘要记录为未知基金口径）",
         force=force,
         chunk_size=chunk_size,
     )

@@ -563,7 +563,108 @@ def run_all_tests() -> None:
             assert merged["citations"] == 17, dict(merged)
             assert "同行评议" in merged["keywords_json"] and "中文摘要" in merged["abstract"] and merged["province"] == "湖北", dict(merged)
 
-        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, 6-view analytics, exports & admin tests passed!")
+        # Verify v2.7 TOC enrichment does NOT duplicate open_hist space-split / OCR authors & heals broken authors while preserving fund/abstract
+        from app.services.cn_frontier.importer import BACKFILL_2006_2026_V27_SEED_PATH
+        import csv as _csv, gzip as _gzip
+
+        split_full_meta = {
+            "title": "谈图书馆采编业务外包测试",
+            "journal_name": "图书情报工作",
+            "pub_year": 2006,
+            "authors": ["程", "焕", "文\ue00b"],
+            "institutions": ["中山大学资讯管理系"],
+            "keywords": ["采编外包"],
+            "abstract": "探讨高校图书馆采编业务外包的可行性与质量控制规范机制。",
+            "fund_raw": "国家社会科学基金项目(05BTQ010)",
+            "citations": 12,
+            "doi": "10.0000/test-toc-merge",
+            "issue": "",
+            "pages": "",
+            "column_name": "",
+            "data_tier": "full_meta",
+        }
+        ocr_full_meta = {
+            "title": "利用计量分析评估领域研究实力测试",
+            "journal_name": "图书情报工作",
+            "pub_year": 2006,
+            "authors": ["花方"],
+            "institutions": ["清华大学图书馆"],
+            "keywords": ["科学计量"],
+            "abstract": "利用文献计量指标分析特定学科领域的研究实力与机构分布特征。",
+            "fund_raw": "",
+            "citations": 8,
+            "doi": "10.0000/test-ocr-merge",
+            "issue": "",
+            "pages": "",
+            "column_name": "",
+            "data_tier": "full_meta",
+        }
+        persist_cn_records([split_full_meta], filename="oa_hist_test", source_format="openalex_cn")
+        persist_cn_records([ocr_full_meta], filename="official_oa_test", source_format="official_oa")
+        persist_cn_records(
+            [
+                {
+                    "title": "谈图书馆采编业务外包测试",
+                    "journal_name": "图书情报工作",
+                    "pub_year": 2006,
+                    "authors": ["程焕文"],
+                    "institutions": [],
+                    "keywords": [],
+                    "abstract": "",
+                    "fund_raw": "",
+                    "issue": "1",
+                    "pages": "6-9",
+                    "column_name": "专题研究",
+                    "data_tier": "toc_catalog",
+                },
+                {
+                    "title": "利用计量分析评估领域研究实力测试",
+                    "journal_name": "图书情报工作",
+                    "pub_year": 2006,
+                    "authors": ["花芳"],
+                    "institutions": [],
+                    "keywords": [],
+                    "abstract": "",
+                    "fund_raw": "",
+                    "issue": "4",
+                    "pages": "82-85",
+                    "column_name": "情报研究",
+                    "data_tier": "toc_catalog",
+                },
+                {
+                    "title": "2006至2026年新增未知基金测试篇",
+                    "journal_name": "情报学报",
+                    "pub_year": 2024,
+                    "authors": ["李测试"],
+                    "institutions": [],
+                    "keywords": [],
+                    "abstract": "",
+                    "fund_raw": "",
+                    "issue": "8",
+                    "pages": "889-898",
+                    "column_name": "情报理论与方法",
+                    "data_tier": "toc_catalog",
+                },
+            ],
+            filename="toc_v27_test",
+            source_format="cnki_toc_seed",
+            data_tier="toc_catalog",
+        )
+        with cn_db.get_cn_frontier_db() as conn:
+            c1 = conn.execute("SELECT COUNT(*), MAX(authors_json), MAX(issue), MAX(fund_level), MAX(abstract) FROM cn_works WHERE title = ?", ("谈图书馆采编业务外包测试",)).fetchone()
+            assert c1[0] == 1 and c1[1] == '["程焕文"]' and c1[2] == "1" and c1[3] == "nssfc" and "可行性" in c1[4], tuple(c1)
+            c2 = conn.execute("SELECT COUNT(*), MAX(issue), MAX(fund_checked), MAX(fund_level) FROM cn_works WHERE title = ?", ("利用计量分析评估领域研究实力测试",)).fetchone()
+            assert c2[0] == 1 and c2[1] == "4" and c2[2] == 1 and c2[3] == "unfunded", tuple(c2)
+            c3 = conn.execute("SELECT COUNT(*), MAX(data_tier), MAX(fund_checked), MAX(fund_level) FROM cn_works WHERE title = ?", ("2006至2026年新增未知基金测试篇",)).fetchone()
+            assert c3[0] == 1 and c3[1] == "toc_catalog" and c3[2] == 0 and c3[3] == "unknown", tuple(c3)
+
+        assert BACKFILL_2006_2026_V27_SEED_PATH.is_file(), f"Missing seed file: {BACKFILL_2006_2026_V27_SEED_PATH}"
+        with _gzip.open(BACKFILL_2006_2026_V27_SEED_PATH, "rt", encoding="utf-8", newline="") as sf:
+            s_reader = _csv.DictReader(sf)
+            sample_rows = [next(s_reader) for _ in range(5)]
+            assert all(r["题名"] and r["期刊"] and r["年份"] and r["作者"] for r in sample_rows), sample_rows
+
+        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7 seed & dedup, 6-view analytics, exports & admin tests passed!")
 
 
 if __name__ == "__main__":

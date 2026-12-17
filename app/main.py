@@ -70,6 +70,7 @@ from .services.cn_frontier.analytics import get_cn_funds_and_cited, get_cn_overv
 from .services.cn_frontier.db import get_cn_frontier_db, init_cn_frontier_db
 from .services.cn_frontier.importer import (
     apply_verified_enrichment_seed,
+    import_backfill_2006_2026_v27_seed,
     import_oa_fund_v26_seed,
     import_oa_v23_seed,
     import_open_2006_2023_seed,
@@ -386,7 +387,10 @@ async def _warmup_cn_frontier_if_empty() -> None:
     if os.getenv("CN_FRONTIER_AUTO_WARMUP", "1").strip() == "0":
         return
     try:
-        await asyncio.sleep(20)
+        for _ in range(12):
+            await asyncio.sleep(5)
+            if _is_active_slot():
+                break
         if not _is_active_slot():
             return
         with get_cn_frontier_db() as conn:
@@ -400,6 +404,7 @@ async def _warmup_cn_frontier_if_empty() -> None:
         await asyncio.to_thread(apply_verified_enrichment_seed)
         await asyncio.to_thread(import_oa_v23_seed)
         await asyncio.to_thread(import_oa_fund_v26_seed)
+        await asyncio.to_thread(import_backfill_2006_2026_v27_seed)
         # Pre-warm primary cached views so first visitors get instant responses
         for y1 in (2016, 2006):
             await asyncio.to_thread(get_cn_overview, from_year=y1, to_year=2026)
