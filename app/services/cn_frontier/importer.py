@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import re
+import unicodedata
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -688,9 +689,50 @@ def classify_cn_work(
     }
 
 
+_TITLE_FOOTNOTE_SUP_RE = re.compile(
+    r"<sup\b[^>]*>\s*(?:<xref\b[^>]*>.*?</xref>|[*†‡§]+|\[?\d{1,2}\]?)\s*</sup>|<xref\b[^>]*>.*?</xref>",
+    re.I | re.S,
+)
+_TITLE_TRUNCATED_TAG_RE = re.compile(
+    r"(?:<sup\b[^>]*>\s*)?<(?:sup|xref|bold|b|i|em|strong|span|font|sub|div|p|br)\b[^>]*$|<sup\b[^>]*>\s*<xref\b.*$",
+    re.I | re.S,
+)
+_TITLE_BLOCK_TAG_RE = re.compile(
+    r"</?(?:div|p|br)\b[^>]*>|#br#",
+    re.I,
+)
+_TITLE_HTML_TAG_RE = re.compile(
+    r"</?(?:bold|b|i|em|strong|span|font|xref|sub|sup|small|u)\b[^>]*>",
+    re.I,
+)
+_TITLE_RETRACT_TAG_RE = re.compile(r"\s*【[^】]*(?:撤稿|学术不端)[^】]*】\s*$")
+_TITLE_TRAILING_MARK_RE = re.compile(r"\s*[*†‡]+\s*$")
+
+
+def clean_cn_title(title: str) -> str:
+    """Strip inline OA footnote/formatting HTML tags (including truncated meta-tag tails) and trailing asterisks from CN titles."""
+    s = (title or "").strip()
+    if not s:
+        return ""
+    s = _TITLE_FOOTNOTE_SUP_RE.sub("", s)
+    s = _TITLE_TRUNCATED_TAG_RE.sub("", s)
+    s = _TITLE_BLOCK_TAG_RE.sub(" ", s)
+    s = _TITLE_HTML_TAG_RE.sub("", s)
+    s = _TITLE_TRAILING_MARK_RE.sub("", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _norm_title_for_dedup(title: str) -> str:
+    """Canonicalize title for dedup: strip OA HTML tags/retraction suffixes, apply NFKC (fullwidth/Roman numerals), strip punctuation."""
+    t = clean_cn_title(title or "")
+    t = _TITLE_RETRACT_TAG_RE.sub("", t)
+    t = unicodedata.normalize("NFKC", t)
+    return re.sub(r"[\s\W_]+", "", t.lower())
+
+
 def _dedup_key(title: str, journal_name: str, pub_year: int, issue_suffix: str = "") -> str:
-    norm_t = re.sub(r"[\s\W_]+", "", (title or "").lower())
-    norm_j = re.sub(r"[\s\W_]+", "", (journal_name or "").lower())
+    norm_t = _norm_title_for_dedup(title)
+    norm_j = re.sub(r"[\s\W_]+", "", unicodedata.normalize("NFKC", journal_name or "").lower())
     raw = f"{norm_t}|{norm_j}|{pub_year}"
     if issue_suffix:
         raw += f"|iss:{re.sub(r'[^0-9a-zA-Z]+', '', issue_suffix).lower()}"
@@ -729,17 +771,28 @@ def _norm_author_tokens(authors: List[str]) -> Tuple[set[str], str]:
 
 
 def _prefer_authors(existing: List[str], incoming: List[str]) -> List[str]:
-    """Merge author lists cleanly, replacing space-split single-CJK fragments or PUA glyphs with clean incoming names."""
+    """Merge author lists cleanly, preferring de-duplicated CJK names without PUA glyphs, single-char splits, or internal spaces."""
     if not incoming:
         return existing
     if not existing:
         return incoming
-    ext_has_pua = any(re.search(r"[\ue000-\uf8ff]", str(x)) for x in existing)
-    ext_single_cjk = sum(1 for x in existing if len(str(x).strip()) == 1 and _has_cjk(str(x)))
-    inc_single_cjk = sum(1 for x in incoming if len(str(x).strip()) == 1 and _has_cjk(str(x)))
-    if (ext_has_pua or ext_single_cjk > inc_single_cjk) and sum(1 for x in incoming if _has_cjk(x)) > 0:
-        return incoming
-    return _prefer_list(existing, incoming)
+
+    def _auth_quality(lst: List[str]) -> Tuple[int, int, int, int, int, int]:
+        has_pua = any(re.search(r"[\ue000-\uf8ff]", str(x)) for x in lst)
+        single_cjk = sum(1 for x in lst if len(str(x).strip()) == 1 and _has_cjk(str(x)))
+        cjk_count = sum(1 for x in lst if _has_cjk(str(x)))
+        cjk_with_space = sum(1 for x in lst if _has_cjk(str(x)) and " " in str(x).strip())
+        dup_items = len(lst) - len({re.sub(r"\s+", "", str(x)) for x in lst})
+        return (
+            0 if has_pua else 1,
+            -dup_items,
+            -single_cjk if cjk_count > 0 else 0,
+            -cjk_with_space,
+            cjk_count,
+            len(lst),
+        )
+
+    return incoming if _auth_quality(incoming) > _auth_quality(existing) else existing
 
 
 def _authors_disjoint(a1: List[str], a2: List[str]) -> bool:
@@ -837,7 +890,7 @@ def persist_cn_records(
 
     prefetch_keys: List[str] = []
     for rec in records:
-        t0 = (rec.get("title") or "").strip()
+        t0 = clean_cn_title(rec.get("title") or "")
         j0 = normalize_journal_name(rec.get("journal_name") or "")
         if t0 and j0:
             prefetch_keys.append(_dedup_key(t0, j0, int(rec.get("pub_year") or 0)))
@@ -867,7 +920,7 @@ def persist_cn_records(
         pending_junc: Dict[int, Dict[str, List[Tuple[Any, ...]]]] = {}
 
         for rec in records:
-            title = (rec.get("title") or "").strip()
+            title = clean_cn_title(rec.get("title") or "")
             jname = normalize_journal_name(rec.get("journal_name") or "")
             if not title or not jname:
                 skipped += 1
@@ -1405,6 +1458,468 @@ def import_backfill_2006_2026_v27_seed(force: bool = False, chunk_size: int = 25
         force=force,
         chunk_size=chunk_size,
     )
+
+
+def _merge_duplicate_group(
+    rows: List[Dict[str, Any]],
+    journal_cache: Dict[str, Dict[str, Any]],
+    now: str,
+) -> Dict[str, Any]:
+    """Elect authoritative bibliographic identity and non-destructively merge all fields across duplicate rows."""
+    id_src = max(
+        rows,
+        key=lambda r: (
+            1 if (r["issue"] or "").strip() else 0,
+            1 if (r["pages"] or "").strip() else 0,
+            -(int(r["pub_year"] or 0) if int(r["pub_year"] or 0) > 0 else 9999),
+            -int(r["id"]),
+        ),
+    )
+    winner = max(
+        rows,
+        key=lambda r: (
+            1 if (r["human_final_scope"] or "").strip() else 0,
+            1 if (r["data_tier"] or "") == "full_meta" else 0,
+            -int(r["id"]),
+        ),
+    )
+    ordered = [id_src] + [r for r in rows if r["id"] != id_src["id"]]
+
+    def _title_rank(r: Dict[str, Any]) -> Tuple[int, int, int, int, int]:
+        raw_t = (r["title"] or "").strip()
+        ct = clean_cn_title(raw_t)
+        fw_alnum = sum(
+            1
+            for ch in ct
+            if ("\uff10" <= ch <= "\uff19")
+            or ("\uff21" <= ch <= "\uff3a")
+            or ("\uff41" <= ch <= "\uff5a")
+            or ("\u2160" <= ch <= "\u216f")
+        )
+        return (
+            0 if _TITLE_RETRACT_TAG_RE.search(raw_t) else 1,
+            0 if "<" in raw_t else 1,
+            1 if fw_alnum == 0 else 0,
+            1 if raw_t == ct else 0,
+            len(ct),
+        )
+
+    best_raw_title = max(ordered, key=_title_rank)["title"] or ""
+    best_title = _TITLE_RETRACT_TAG_RE.sub("", clean_cn_title(best_raw_title)).strip() or clean_cn_title(best_raw_title) or best_raw_title.strip()
+
+    best_authors: List[str] = []
+    best_insts: List[str] = []
+    best_kws: List[str] = []
+    best_abs = ""
+    best_fund = ""
+    best_fund_checked = 0
+    best_cites = 0
+    best_dl = 0
+    best_doi = ""
+    best_url = ""
+    best_human = ""
+    best_tier = "toc_catalog"
+
+    for r in ordered:
+        r_auth = [re.sub(r"[\ue000-\uf8ff]+", "", str(a)).strip() for a in json.loads(r["authors_json"] or "[]")]
+        r_auth = [a for a in r_auth if a]
+        best_authors = _prefer_authors(best_authors, r_auth)
+
+        r_inst_raw = json.loads(r["institutions_json"] or "[]")
+        r_inst_norm: List[str] = []
+        seen_ni = set()
+        for ri in r_inst_raw:
+            ni = normalize_institution(ri)
+            if ni and ni not in seen_ni:
+                seen_ni.add(ni)
+                r_inst_norm.append(ni)
+        best_insts = _prefer_list(best_insts, r_inst_norm)
+
+        r_kws = sanitize_keywords(json.loads(r["keywords_json"] or "[]"))
+        best_kws = _prefer_list(best_kws, r_kws)
+
+        r_abs = (r["abstract"] or "").strip()
+        if r_abs and (_has_cjk(r_abs) and not _has_cjk(best_abs)):
+            best_abs = r_abs
+        elif not (best_abs and _has_cjk(best_abs) and not _has_cjk(r_abs)) and len(r_abs) > len(best_abs):
+            best_abs = r_abs
+
+        r_fund = (r["fund_raw"] or "").strip()
+        if len(r_fund) > len(best_fund):
+            best_fund = r_fund
+        if int(r["fund_checked"] or 0):
+            best_fund_checked = 1
+
+        best_cites = max(best_cites, int(r["citations"] or 0))
+        best_dl = max(best_dl, int(r["downloads"] or 0))
+        if not best_doi and (r["doi"] or "").strip():
+            best_doi = (r["doi"] or "").strip()
+        if not best_url and (r["cnki_url"] or "").strip():
+            best_url = (r["cnki_url"] or "").strip()
+        if not best_human and (r["human_final_scope"] or "").strip():
+            best_human = (r["human_final_scope"] or "").strip()
+        if (r["data_tier"] or "") == "full_meta":
+            best_tier = "full_meta"
+
+    if best_fund:
+        best_fund_checked = 1
+
+    best_authors = [re.sub(r"[\ue000-\uf8ff]+", "", str(a)).strip() for a in best_authors if re.sub(r"[\ue000-\uf8ff]+", "", str(a)).strip()]
+    best_first_inst = best_insts[0] if best_insts else ""
+    best_prov = ""
+    for inst in best_insts:
+        best_prov = infer_province(inst)
+        if best_prov:
+            break
+    if not best_prov:
+        best_prov = next(((r["province"] or "").strip() for r in ordered if (r["province"] or "").strip()), "")
+    best_inst_type = infer_inst_type(best_first_inst)
+
+    best_issue = next(((r["issue"] or "").strip() for r in ordered if (r["issue"] or "").strip()), "")[:24]
+    best_pages = next(((r["pages"] or "").strip() for r in ordered if (r["pages"] or "").strip()), "")[:32]
+    best_col = next(((r["column_name"] or "").strip() for r in ordered if (r["column_name"] or "").strip()), "")[:80]
+
+    best_year = int(id_src["pub_year"] or 0)
+    if best_year <= 0:
+        pos_years = [int(r["pub_year"] or 0) for r in ordered if int(r["pub_year"] or 0) > 0]
+        best_year = min(pos_years) if pos_years else 0
+    best_pub_date = (id_src["pub_date"] or "").strip()
+    if (not best_pub_date or (best_year and not best_pub_date.startswith(str(best_year)))) and best_year:
+        best_pub_date = f"{best_year}-{best_issue.zfill(2)}" if best_issue.isdigit() else str(best_year)
+
+    jname = normalize_journal_name(id_src["journal_name"] or winner["journal_name"] or "")
+    jrow = journal_cache.get(jname)
+    jid = int(jrow["id"]) if jrow else int(winner["journal_id"])
+    layer = jrow["layer"] if jrow else (winner["layer"] or "cn_l2_general")
+    core_tier = (jrow.get("core_tier") or "") if jrow else (winner["core_tier"] or "")
+
+    cls = classify_cn_work(best_title, best_kws, best_abs, layer, journal_name=jname, column_name=best_col, data_tier=best_tier)
+    fund_lvl = infer_fund_level(best_fund, fund_checked=bool(best_fund_checked), data_tier=best_tier, abstract=best_abs)
+
+    junc = {
+        "cn_work_authors": [(int(winner["id"]), a, idx) for idx, a in enumerate(best_authors[:20], 1)],
+        "cn_work_institutions": [
+            (int(winner["id"]), inst, infer_province(inst) or (best_prov if idx == 1 else ""), infer_inst_type(inst), idx)
+            for idx, inst in enumerate(best_insts[:10], 1)
+        ],
+        "cn_work_keywords": [(int(winner["id"]), kw) for kw in best_kws[:15]],
+        "cn_work_domains": [(int(winner["id"]), d) for d in cls["domains"]],
+        "cn_work_topics": [(int(winner["id"]), tcode) for tcode in cls["topics"]],
+        "cn_work_methods": [(int(winner["id"]), mcode) for mcode in cls["methods"]],
+        "cn_work_disciplines": [(int(winner["id"]), dcode) for dcode in cls["disciplines"]],
+        "cn_work_theories": [(int(winner["id"]), thcode) for thcode in cls["theories"]],
+    }
+
+    return {
+        "winner_id": int(winner["id"]),
+        "loser_ids": [int(r["id"]) for r in rows if int(r["id"]) != int(winner["id"])],
+        "title": best_title,
+        "journal_id": jid,
+        "journal_name": jname,
+        "layer": layer,
+        "core_tier": core_tier,
+        "pub_year": best_year,
+        "pub_date": best_pub_date[:24],
+        "authors_json": json.dumps(best_authors, ensure_ascii=False),
+        "institutions_json": json.dumps(best_insts, ensure_ascii=False),
+        "first_institution": best_first_inst,
+        "province": best_prov,
+        "inst_type": best_inst_type,
+        "keywords_json": json.dumps(best_kws, ensure_ascii=False),
+        "abstract": best_abs,
+        "fund_raw": best_fund,
+        "fund_checked": best_fund_checked,
+        "fund_level": fund_lvl,
+        "citations": best_cites,
+        "downloads": best_dl,
+        "doi": best_doi,
+        "cnki_url": best_url,
+        "issue": best_issue,
+        "pages": best_pages,
+        "column_name": best_col,
+        "data_tier": best_tier,
+        "human_final_scope": best_human,
+        "cls": cls,
+        "junc": junc,
+    }
+
+
+def deduplicate_and_rekey_cn_works(force: bool = False) -> Dict[str, Any]:
+    """One-time idempotent migration (v2.7.1): clean inline HTML/footnote tags in titles, apply NFKC dedup keys, and merge cross-source/cross-year duplicates non-destructively."""
+    meta_key = "migration_dedup_v271"
+    now = _now()
+
+    with get_cn_frontier_db() as conn:
+        if not force:
+            row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
+            if row and row["value"] == "1":
+                return {"skipped": True, "reason": "already_applied"}
+
+        light_rows = conn.execute(
+            "SELECT id, dedup_key, title, journal_name, pub_year, issue, authors_json, data_tier FROM cn_works"
+        ).fetchall()
+        if not light_rows:
+            conn.execute("INSERT INTO cn_meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'", (meta_key,))
+            return {"skipped": False, "merged_groups": 0, "deleted_rows": 0, "cleaned_titles": 0}
+
+        journal_cache: Dict[str, Dict[str, Any]] = {
+            r["name"]: dict(r)
+            for r in conn.execute("SELECT id, name, layer, core_tier, enabled FROM cn_journals").fetchall()
+        }
+
+        items_by_id: Dict[int, Dict[str, Any]] = {}
+        occupied_dkey: Dict[str, int] = {}
+        by_jyt: Dict[Tuple[str, int, str], List[int]] = {}
+
+        for r in light_rows:
+            wid = int(r["id"])
+            nj = normalize_journal_name(r["journal_name"] or "")
+            raw_t = (r["title"] or "").strip()
+            clean_t = clean_cn_title(raw_t)
+            norm_t = _norm_title_for_dedup(raw_t)
+            yr = int(r["pub_year"] or 0)
+            iss = (r["issue"] or "").strip()
+            auths = json.loads(r["authors_json"] or "[]")
+            dkey = r["dedup_key"]
+            occupied_dkey[dkey] = wid
+            items_by_id[wid] = {
+                "id": wid,
+                "dkey": dkey,
+                "raw_title": raw_t,
+                "clean_title": clean_t,
+                "norm_t": norm_t,
+                "nj": nj,
+                "year": yr,
+                "issue": iss,
+                "auths": auths,
+            }
+            if norm_t and nj:
+                by_jyt.setdefault((nj, yr, norm_t), []).append(wid)
+
+        # Pass A: Same (journal, year, clean_norm_title) clustering (keep genuine disjoint-author different-issue rows distinct)
+        pass_a_clusters: List[List[int]] = []
+        grouped_wids = set()
+        for (_, yr, _), wids in by_jyt.items():
+            if len(wids) == 1:
+                pass_a_clusters.append(wids)
+                grouped_wids.add(wids[0])
+                continue
+            sub_clusters: List[List[int]] = []
+            for wid in wids:
+                it = items_by_id[wid]
+                placed = False
+                for cl in sub_clusters:
+                    can_merge = True
+                    for mid in cl:
+                        mit = items_by_id[mid]
+                        if (
+                            mit["issue"]
+                            and it["issue"]
+                            and mit["issue"] != it["issue"]
+                            and mit["auths"]
+                            and it["auths"]
+                            and _authors_disjoint(mit["auths"], it["auths"])
+                        ):
+                            can_merge = False
+                            break
+                    if can_merge:
+                        cl.append(wid)
+                        placed = True
+                        break
+                if not placed:
+                    sub_clusters.append([wid])
+            for cl in sub_clusters:
+                pass_a_clusters.append(cl)
+                grouped_wids.update(cl)
+
+        for wid in items_by_id:
+            if wid not in grouped_wids:
+                pass_a_clusters.append([wid])
+
+        # Pass B: Cross-year (+/-2 yr) clustering across Pass-A canonical clusters (len(norm_t) >= 6)
+        by_jt_clusters: Dict[Tuple[str, str], List[int]] = {}
+        cl_rep: List[Tuple[str, int, List[str], List[int]]] = []
+        for idx, cl in enumerate(pass_a_clusters):
+            rep = items_by_id[cl[0]]
+            merged_auths: List[str] = []
+            for wid in cl:
+                merged_auths = _prefer_authors(merged_auths, items_by_id[wid]["auths"])
+            cl_rep.append((rep["nj"], rep["year"], merged_auths, cl))
+            if len(rep["norm_t"]) >= 6 and rep["year"] > 0 and rep["nj"]:
+                by_jt_clusters.setdefault((rep["nj"], rep["norm_t"]), []).append(idx)
+
+        final_groups: List[List[int]] = []
+        used_cluster_idx = set()
+        for (_, _), cidxs in by_jt_clusters.items():
+            if len(cidxs) <= 1:
+                continue
+            yrs = {cl_rep[ci][1] for ci in cidxs}
+            if len(yrs) <= 1:
+                continue
+            # Union-Find across cross-year pairs
+            parent = list(range(len(cidxs)))
+
+            def _find(x: int) -> int:
+                while parent[x] != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+
+            for i in range(len(cidxs)):
+                ci = cidxs[i]
+                _, yi, ai, _ = cl_rep[ci]
+                for j in range(i + 1, len(cidxs)):
+                    cj = cidxs[j]
+                    _, yj, aj, _ = cl_rep[cj]
+                    if 0 < abs(yi - yj) <= 2 and (not ai or not aj or not _authors_disjoint(ai, aj)):
+                        ri, rj = _find(i), _find(j)
+                        if ri != rj:
+                            parent[rj] = ri
+
+            comp_map: Dict[int, List[int]] = {}
+            for i, ci in enumerate(cidxs):
+                comp_map.setdefault(_find(i), []).extend(cl_rep[ci][3])
+                used_cluster_idx.add(ci)
+            for wlist in comp_map.values():
+                final_groups.append(wlist)
+
+        for idx, cl in enumerate(pass_a_clusters):
+            if idx not in used_cluster_idx:
+                final_groups.append(cl)
+
+        merge_groups = [g for g in final_groups if len(g) > 1]
+        loser_ids: List[int] = []
+        merged_payloads: List[Dict[str, Any]] = []
+
+        # Fetch full rows ONLY for merge groups in small batches to stay low-RAM on e2-micro
+        for i in range(0, len(merge_groups), 150):
+            batch_groups = merge_groups[i : i + 150]
+            all_ids = [wid for g in batch_groups for wid in g]
+            ph = ",".join("?" for _ in all_ids)
+            full_map = {
+                int(r["id"]): dict(r)
+                for r in conn.execute(f"SELECT * FROM cn_works WHERE id IN ({ph})", all_ids).fetchall()
+            }
+            for g in batch_groups:
+                rows = [full_map[wid] for wid in g if wid in full_map]
+                if len(rows) < 2:
+                    continue
+                mg = _merge_duplicate_group(rows, journal_cache, now)
+                merged_payloads.append(mg)
+                loser_ids.extend(mg["loser_ids"])
+
+        # Step 1 of write phase: DELETE all losers FIRST so target dedup_keys never fail UNIQUE constraint
+        for i in range(0, len(loser_ids), 450):
+            part = loser_ids[i : i + 450]
+            ph = ",".join("?" for _ in part)
+            for tbl, _ in _JUNCTION_SPECS:
+                conn.execute(f"DELETE FROM {tbl} WHERE work_id IN ({ph})", part)
+            conn.execute(f"DELETE FROM cn_works WHERE id IN ({ph})", part)
+            for lid in part:
+                old_k = items_by_id[lid]["dkey"]
+                if occupied_dkey.get(old_k) == lid:
+                    occupied_dkey.pop(old_k, None)
+
+        # Step 2: UPDATE winners + rebuild their junction rows
+        winner_ids = []
+        winner_junc: Dict[int, Dict[str, List[Tuple[Any, ...]]]] = {}
+        merged_winner_set = set()
+        for mg in merged_payloads:
+            wid = mg["winner_id"]
+            merged_winner_set.add(wid)
+            winner_ids.append(wid)
+            winner_junc[wid] = mg["junc"]
+
+            old_k = items_by_id[wid]["dkey"]
+            if occupied_dkey.get(old_k) == wid:
+                occupied_dkey.pop(old_k, None)
+            target_k = _dedup_key(mg["title"], mg["journal_name"], mg["pub_year"])
+            if target_k in occupied_dkey and occupied_dkey[target_k] != wid:
+                target_k = _dedup_key(mg["title"], mg["journal_name"], mg["pub_year"], issue_suffix=mg["issue"] or str(wid))
+            occupied_dkey[target_k] = wid
+
+            cls = mg["cls"]
+            conn.execute(
+                """
+                UPDATE cn_works SET
+                    dedup_key = ?, title = ?, journal_id = ?, journal_name = ?, layer = ?, core_tier = ?,
+                    pub_year = ?, pub_date = ?, authors_json = ?, institutions_json = ?, first_institution = ?,
+                    province = ?, inst_type = ?, keywords_json = ?, abstract = ?, fund_raw = ?, fund_checked = ?, fund_level = ?,
+                    citations = ?, downloads = ?, doi = ?, cnki_url = ?, issue = ?, pages = ?, column_name = ?, data_tier = ?,
+                    pub_relevance = ?, article_type = ?, research_object = ?, research_orientation = ?,
+                    disciplines_json = ?, theories_json = ?, scope_class = ?, scope_reason = ?, human_final_scope = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    target_k, mg["title"], mg["journal_id"], mg["journal_name"], mg["layer"], mg["core_tier"],
+                    mg["pub_year"], mg["pub_date"], mg["authors_json"], mg["institutions_json"], mg["first_institution"],
+                    mg["province"], mg["inst_type"], mg["keywords_json"], mg["abstract"], mg["fund_raw"], mg["fund_checked"], mg["fund_level"],
+                    mg["citations"], mg["downloads"], mg["doi"], mg["cnki_url"], mg["issue"], mg["pages"], mg["column_name"], mg["data_tier"],
+                    cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
+                    json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
+                    cls["scope_class"], cls["scope_reason"], mg["human_final_scope"], now, wid,
+                ),
+            )
+        if winner_ids or winner_junc:
+            _flush_junction_batches(conn, winner_ids, winner_junc)
+
+        # Step 3: Clean dirty titles & re-key single survivors whose title or dedup_key changed
+        single_updates: List[Tuple[str, str, str, int]] = []
+        loser_set = set(loser_ids)
+        for wid, it in items_by_id.items():
+            if wid in loser_set or wid in merged_winner_set:
+                continue
+            ct = it["clean_title"] or it["raw_title"]
+            base_k = _dedup_key(ct, it["nj"], it["year"])
+            need_title = ct != it["raw_title"]
+            old_base_like = hashlib.sha1(
+                f"{re.sub(r'[\\s\\W_]+', '', it['raw_title'].lower())}|{re.sub(r'[\\s\\W_]+', '', it['nj'].lower())}|{it['year']}".encode("utf-8")
+            ).hexdigest()
+            had_iss_suffix = it["dkey"] != old_base_like and bool(it["issue"])
+            desired_k = (
+                _dedup_key(ct, it["nj"], it["year"], issue_suffix=it["issue"])
+                if had_iss_suffix
+                else base_k
+            )
+            if desired_k != it["dkey"]:
+                if occupied_dkey.get(it["dkey"]) == wid:
+                    occupied_dkey.pop(it["dkey"], None)
+                if desired_k in occupied_dkey and occupied_dkey[desired_k] != wid:
+                    desired_k = _dedup_key(ct, it["nj"], it["year"], issue_suffix=it["issue"] or str(wid))
+                occupied_dkey[desired_k] = wid
+            if need_title or desired_k != it["dkey"]:
+                single_updates.append((ct, desired_k, now, wid))
+
+        if single_updates:
+            conn.executemany(
+                "UPDATE cn_works SET title = ?, dedup_key = ?, updated_at = ? WHERE id = ?",
+                single_updates,
+            )
+        cleaned_single = len(single_updates)
+
+        conn.execute(
+            """
+            INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
+            VALUES (?, 'dedup_migration_v271', ?, 0, ?, ?, ?, ?)
+            """,
+            (
+                "dedup_rekey_v271",
+                len(light_rows),
+                len(merged_payloads) + cleaned_single,
+                len(loser_ids),
+                f"v2.7.1 跨源智能去重合并：合并 {len(merged_payloads)} 组（清除重复 {len(loser_ids)} 条），清理单条标题/索引键 {cleaned_single} 条",
+                now,
+            ),
+        )
+        conn.execute("INSERT INTO cn_meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'", (meta_key,))
+        conn.execute("DELETE FROM cn_analysis_cache")
+
+    return {
+        "skipped": False,
+        "merged_groups": len(merged_payloads),
+        "deleted_rows": len(loser_ids),
+        "cleaned_titles": cleaned_single,
+    }
 
 
 def apply_verified_enrichment_seed(force: bool = False) -> Dict[str, Any]:

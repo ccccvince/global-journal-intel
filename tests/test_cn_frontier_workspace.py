@@ -664,7 +664,68 @@ def run_all_tests() -> None:
             sample_rows = [next(s_reader) for _ in range(5)]
             assert all(r["题名"] and r["期刊"] and r["年份"] and r["作者"] for r in sample_rows), sample_rows
 
-        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7 seed & dedup, 6-view analytics, exports & admin tests passed!")
+        # Verify v2.7.1 deduplicate_and_rekey_cn_works merges pre-existing HTML/NFKC/retraction/cross-year duplicates safely while keeping distinct-author twins
+        from app.services.cn_frontier.importer import deduplicate_and_rekey_cn_works
+
+        with cn_db.get_cn_frontier_db() as conn:
+            jid_kjc = conn.execute("SELECT id FROM cn_journals WHERE name = '科技与出版'").fetchone()["id"]
+            jid_tsq = conn.execute("SELECT id FROM cn_journals WHERE name = '图书与情报'").fetchone()["id"]
+            jid_gt = conn.execute("SELECT id FROM cn_journals WHERE name = '国家图书馆学刊'").fetchone()["id"]
+            jid_qb = conn.execute("SELECT id FROM cn_journals WHERE name = '情报学报'").fetchone()["id"]
+            # Insert raw legacy uncleaned duplicate rows directly in SQLite (simulating pre-v2.7.1 DB state)
+            legacy_rows = [
+                # 1) Truncated HTML <sup><xref ref-type= + trailing * + cross-year 2024 vs 2023 #12 (3 copies -> 1 winner in 2023 #12 preserving abstract & fund)
+                ("kjc_html_2024", "习近平文化思想引领高质量发展<sup><xref ref-type=", jid_kjc, "科技与出版", "cn_l1_core", "CSSCI/北核", 2024, "2024", '["韩云波"]', '["西南大学"]', "西南大学", "重庆", "university", '["文化思想"]', "这是官方详情页采集的中文摘要文本。", "国家社会科学基金重点项目(24AXW009)", 1, "nssfc", 0, 0, "10.16510/test.1", "https://portal/1", "", "", "", "full_meta"),
+                ("kjc_star_2024", "习近平文化思想引领高质量发展 *", jid_kjc, "科技与出版", "cn_l1_core", "CSSCI/北核", 2024, "2024", '["韩云波"]', "[]", "", "", "other", "[]", "", "", 0, "unknown", 5, 100, "", "", "", "", "", "full_meta"),
+                ("kjc_toc_2023", "习近平文化思想引领高质量发展", jid_kjc, "科技与出版", "cn_l1_core", "CSSCI/北核", 2023, "2023-12", '["韩云波"]', "[]", "", "", "other", "[]", "", "", 0, "unknown", 0, 0, "", "", "12", "5-12", "专稿", "toc_catalog"),
+                # 2) <bold> tag same-year twin
+                ("qb_bold_2023", "基于<bold>BERT</bold>的文献检索实验", jid_qb, "情报学报", "cn_l3_lis", "CSSCI/北核", 2023, "2023", '["周潇"]', '["南京大学"]', "南京大学", "江苏", "university", '["BERT"]', "这是情报学报完整摘要内容测试。", "国家自科基金(72104001)", 1, "nsfc", 3, 50, "", "", "", "", "", "full_meta"),
+                ("qb_clean_2023", "基于 BERT 的文献检索实验", jid_qb, "情报学报", "cn_l3_lis", "CSSCI/北核", 2023, "2023-11", '["周潇"]', "[]", "", "", "other", "[]", "", "", 0, "unknown", 0, 0, "", "", "11", "110-120", "情报技术", "toc_catalog"),
+                # 3) NFKC fullwidth vs halfwidth
+                ("gt_fw_2018", "国际标准（ ＩＳＯ ２１１２７：２０１４ ）测试", jid_gt, "国家图书馆学刊", "cn_l3_lis", "CSSCI/北核", 2018, "2018", '["毛雅君"]', '["国家图书馆"]', "国家图书馆", "北京", "research_inst", '["ISO"]', "本体标准比较分析摘要测试内容。", "", 1, "unfunded", 2, 10, "", "", "", "", "", "full_meta"),
+                ("gt_hw_2018", "国际标准(ISO 21127:2014)测试", jid_gt, "国家图书馆学刊", "cn_l3_lis", "CSSCI/北核", 2018, "2018-03", '["毛雅君"]', "[]", "", "", "other", "[]", "", "", 0, "unknown", 0, 0, "", "", "3", "33-40", "标准研究", "toc_catalog"),
+                # 4) Cross-year reversed print year (2019 #3 vs oa 2018 '') -> 2019 #3 wins!
+                ("tsq_oa_2018", "跨年在线首发倒置测试长标题论文", jid_tsq, "图书与情报", "cn_l3_lis", "CSSCI/北核", 2018, "2018", '["侯 冬"]', '["西北民族大学"]', "西北民族大学", "甘肃", "university", '["数字人文"]', "跨年合并时保留完整摘要的测试文本。", "", 1, "unfunded", 4, 20, "", "", "", "", "", "full_meta"),
+                ("tsq_toc_2019", "跨年在线首发倒置测试长标题论文", jid_tsq, "图书与情报", "cn_l3_lis", "CSSCI/北核", 2019, "2019-03", '["侯冬"]', "[]", "", "", "other", "[]", "", "", 0, "unknown", 0, 0, "", "", "3", "80-88", "文献研究", "toc_catalog"),
+                # 5) Standalone dirty <bold> row without twin -> cleaned in place without deleting
+                ("qb_solo_2022", "单条无重复<bold>Altmetrics</bold>清理测试", jid_qb, "情报学报", "cn_l3_lis", "CSSCI/北核", 2022, "2022", '["向菲"]', "[]", "", "", "other", "[]", "完整摘要长度超过十五个汉字的单独记录测试。", "", 1, "unfunded", 0, 0, "", "", "", "", "", "full_meta"),
+            ]
+            for row_t in legacy_rows:
+                conn.execute(
+                    """
+                    INSERT INTO cn_works (
+                        dedup_key, title, journal_id, journal_name, layer, core_tier, pub_year, pub_date,
+                        authors_json, institutions_json, first_institution, province, inst_type, keywords_json,
+                        abstract, fund_raw, fund_checked, fund_level, citations, downloads, doi, cnki_url,
+                        issue, pages, column_name, data_tier, doc_type, pub_relevance, article_type,
+                        research_object, research_orientation, disciplines_json, theories_json, scope_class,
+                        scope_reason, human_final_scope, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'article', 'direct', 'empirical', 'journal', 'empirical_publishing_system', '[]', '[]', 'core_publishing', 'test', '', '2026-01-01', '2026-01-01')
+                    """,
+                    row_t,
+                )
+
+        dedup_res = deduplicate_and_rekey_cn_works()
+        assert not dedup_res.get("skipped") and dedup_res["merged_groups"] == 4 and dedup_res["deleted_rows"] == 5 and dedup_res["cleaned_titles"] >= 1, dedup_res
+        dedup_again = deduplicate_and_rekey_cn_works()
+        assert dedup_again.get("skipped") and dedup_again.get("reason") == "already_applied", dedup_again
+
+        with cn_db.get_cn_frontier_db() as conn:
+            r1 = conn.execute("SELECT COUNT(*), MAX(pub_year), MAX(issue), MAX(fund_level), MAX(citations), MAX(title) FROM cn_works WHERE title LIKE '习近平文化思想%'").fetchone()
+            assert tuple(r1) == (1, 2023, "12", "nssfc", 5, "习近平文化思想引领高质量发展"), tuple(r1)
+            r2 = conn.execute("SELECT COUNT(*), MAX(title), MAX(issue), MAX(fund_level) FROM cn_works WHERE title LIKE '%BERT%检索实验%'").fetchone()
+            assert r2[0] == 1 and "<" not in r2[1] and "BERT" in r2[1] and r2[2] == "11" and r2[3] == "nsfc", tuple(r2)
+            r3 = conn.execute("SELECT COUNT(*), MAX(issue), MAX(fund_level) FROM cn_works WHERE title LIKE '国际标准%ISO 21127%'").fetchone()
+            assert tuple(r3) == (1, "3", "unfunded"), tuple(r3)
+            r4 = conn.execute("SELECT COUNT(*), MAX(pub_year), MAX(issue), MAX(authors_json), MAX(fund_level) FROM cn_works WHERE title = '跨年在线首发倒置测试长标题论文'").fetchone()
+            assert tuple(r4) == (1, 2019, "3", '["侯冬"]', "unfunded"), tuple(r4)
+            r5 = conn.execute("SELECT COUNT(*), MAX(title) FROM cn_works WHERE title LIKE '%Altmetrics%清理测试'").fetchone()
+            assert tuple(r5) == (1, "单条无重复Altmetrics清理测试"), tuple(r5)
+            # Genuine distinct-author twins from earlier still preserved!
+            r_twins = conn.execute("SELECT COUNT(*) FROM cn_works WHERE title = '人工智能时代科技期刊预防学术不端行为的策略研究'").fetchone()[0]
+            assert r_twins == 2, r_twins
+
+        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7/v2.7.1 dedup & rekey, 6-view analytics, exports & admin tests passed!")
 
 
 if __name__ == "__main__":
