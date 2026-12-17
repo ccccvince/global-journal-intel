@@ -843,6 +843,7 @@ def persist_cn_records(
                         (dkey,),
                     ).fetchone()
 
+            is_new_insert = existing is None
             if existing:
                 wid = int(existing["id"])
                 ext_authors = json.loads(existing["authors_json"] or "[]")
@@ -939,12 +940,20 @@ def persist_cn_records(
                 wid = int(wcur.lastrowid)
                 inserted += 1
 
-            # Sync junction tables cleanly
-            conn.execute("DELETE FROM cn_work_authors WHERE work_id = ?", (wid,))
+            # Sync junction tables cleanly (skip redundant DELETEs on brand-new INSERT rows for 2x bulk speed)
+            if not is_new_insert:
+                conn.execute("DELETE FROM cn_work_authors WHERE work_id = ?", (wid,))
+                conn.execute("DELETE FROM cn_work_institutions WHERE work_id = ?", (wid,))
+                conn.execute("DELETE FROM cn_work_keywords WHERE work_id = ?", (wid,))
+                conn.execute("DELETE FROM cn_work_domains WHERE work_id = ?", (wid,))
+                conn.execute("DELETE FROM cn_work_topics WHERE work_id = ?", (wid,))
+                conn.execute("DELETE FROM cn_work_methods WHERE work_id = ?", (wid,))
+                conn.execute("DELETE FROM cn_work_disciplines WHERE work_id = ?", (wid,))
+                conn.execute("DELETE FROM cn_work_theories WHERE work_id = ?", (wid,))
+
             for idx, a in enumerate(authors[:20], 1):
                 conn.execute("INSERT OR IGNORE INTO cn_work_authors (work_id, author_name, author_order) VALUES (?, ?, ?)", (wid, a, idx))
 
-            conn.execute("DELETE FROM cn_work_institutions WHERE work_id = ?", (wid,))
             for idx, inst in enumerate(norm_insts[:10], 1):
                 inst_prov = infer_province(inst) or (province if idx == 1 else "")
                 conn.execute(
@@ -952,27 +961,21 @@ def persist_cn_records(
                     (wid, inst, inst_prov, infer_inst_type(inst), idx),
                 )
 
-            conn.execute("DELETE FROM cn_work_keywords WHERE work_id = ?", (wid,))
             for kw in keywords[:15]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_keywords (work_id, keyword) VALUES (?, ?)", (wid, kw))
 
-            conn.execute("DELETE FROM cn_work_domains WHERE work_id = ?", (wid,))
             for d in cls["domains"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_domains (work_id, domain_code) VALUES (?, ?)", (wid, d))
 
-            conn.execute("DELETE FROM cn_work_topics WHERE work_id = ?", (wid,))
             for tcode in cls["topics"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_topics (work_id, topic_code) VALUES (?, ?)", (wid, tcode))
 
-            conn.execute("DELETE FROM cn_work_methods WHERE work_id = ?", (wid,))
             for mcode in cls["methods"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_methods (work_id, method_code) VALUES (?, ?)", (wid, mcode))
 
-            conn.execute("DELETE FROM cn_work_disciplines WHERE work_id = ?", (wid,))
             for dcode in cls["disciplines"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_disciplines (work_id, discipline_code) VALUES (?, ?)", (wid, dcode))
 
-            conn.execute("DELETE FROM cn_work_theories WHERE work_id = ?", (wid,))
             for thcode in cls["theories"]:
                 conn.execute("INSERT OR IGNORE INTO cn_work_theories (work_id, theory_code) VALUES (?, ?)", (wid, thcode))
 
@@ -1014,13 +1017,25 @@ def import_cn_records(
 
 TOC_SEED_ID = "cnki_toc_20261217"
 TOC_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{TOC_SEED_ID}.csv.gz"
+TOC_PART2_SEED_ID = "cnki_toc_20261217_part2"
+TOC_PART2_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{TOC_PART2_SEED_ID}.csv.gz"
+OPEN_HIST_SEED_ID = "cn_open_2006_2023"
+OPEN_HIST_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OPEN_HIST_SEED_ID}.jsonl.gz"
+ENRICH_SEED_ID = "cn_enrich_20261217"
+ENRICH_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{ENRICH_SEED_ID}.jsonl.gz"
 
 
-def import_verified_toc_seed(force: bool = False, chunk_size: int = 2500) -> Dict[str, Any]:
-    """Idempotently load the verified 37,317-record CNKI/CQVIP catalog backfill seed in low-RAM chunks."""
-    if not TOC_SEED_PATH.is_file():
+def _import_toc_csv_seed(
+    seed_id: str,
+    seed_path: Path,
+    batch_note: str,
+    force: bool = False,
+    chunk_size: int = 2500,
+) -> Dict[str, Any]:
+    """Idempotently load a verified gzipped TOC catalog CSV seed in low-RAM chunks."""
+    if not seed_path.is_file():
         return {"skipped": True, "reason": "seed_file_missing"}
-    meta_key = f"seed_applied_{TOC_SEED_ID}"
+    meta_key = f"seed_applied_{seed_id}"
     with get_cn_frontier_db() as conn:
         if not force:
             row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
@@ -1031,11 +1046,7 @@ def import_verified_toc_seed(force: bool = False, chunk_size: int = 2500) -> Dic
             INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
             VALUES (?, 'cnki_toc_seed', 0, 0, 0, 0, ?, ?)
             """,
-            (
-                f"{TOC_SEED_ID}.csv.gz",
-                "公开目录核对补采（41刊 1,908期 37,317篇候选，标记为 toc_catalog 目录层级，不混淆富元数据分母）",
-                _now(),
-            ),
+            (f"{seed_id}.csv.gz", batch_note[:240], _now()),
         )
         batch_id = int(cur.lastrowid)
 
@@ -1044,7 +1055,7 @@ def import_verified_toc_seed(force: bool = False, chunk_size: int = 2500) -> Dic
     total_skp = 0
     chunk: List[Dict[str, Any]] = []
 
-    with gzip.open(TOC_SEED_PATH, "rt", encoding="utf-8", newline="") as f:
+    with gzip.open(seed_path, "rt", encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
             yr = _parse_year(row.get("年份") or "")
@@ -1074,7 +1085,7 @@ def import_verified_toc_seed(force: bool = False, chunk_size: int = 2500) -> Dic
             if len(chunk) >= chunk_size:
                 res = persist_cn_records(
                     chunk,
-                    filename=f"{TOC_SEED_ID}.csv.gz",
+                    filename=f"{seed_id}.csv.gz",
                     source_format="cnki_toc_seed",
                     batch_id=batch_id,
                     data_tier="toc_catalog",
@@ -1086,7 +1097,7 @@ def import_verified_toc_seed(force: bool = False, chunk_size: int = 2500) -> Dic
     if chunk:
         res = persist_cn_records(
             chunk,
-            filename=f"{TOC_SEED_ID}.csv.gz",
+            filename=f"{seed_id}.csv.gz",
             source_format="cnki_toc_seed",
             batch_id=batch_id,
             data_tier="toc_catalog",
@@ -1108,6 +1119,290 @@ def import_verified_toc_seed(force: bool = False, chunk_size: int = 2500) -> Dic
         "inserted": total_ins,
         "updated": total_upd,
         "skipped_rows": total_skp,
+    }
+
+
+def import_verified_toc_seed(force: bool = False, chunk_size: int = 2500) -> Dict[str, Any]:
+    """Idempotently load the verified 37,317-record CNKI/CQVIP catalog backfill seed (Batch 1)."""
+    return _import_toc_csv_seed(
+        TOC_SEED_ID,
+        TOC_SEED_PATH,
+        "公开目录核对补采（第一批：41刊 1,908期 37,317篇候选，标记为 toc_catalog 目录层级）",
+        force=force,
+        chunk_size=chunk_size,
+    )
+
+
+def import_verified_toc_part2_seed(force: bool = False, chunk_size: int = 2500) -> Dict[str, Any]:
+    """Idempotently load the verified 30,601-record continuation TOC catalog backfill seed (Batch 2)."""
+    return _import_toc_csv_seed(
+        TOC_PART2_SEED_ID,
+        TOC_PART2_SEED_PATH,
+        "公开目录续采核对补采（第二批：新增 884期 30,601篇历史候选，覆盖 2016–2023 空白刊年）",
+        force=force,
+        chunk_size=chunk_size,
+    )
+
+
+def import_open_2006_2023_seed(force: bool = False, chunk_size: int = 1500) -> Dict[str, Any]:
+    """Idempotently load verified 2006–2026 OpenAlex + 12 Official OA Publisher Archive records in low-RAM chunks."""
+    if not OPEN_HIST_SEED_PATH.is_file():
+        return {"skipped": True, "reason": "seed_file_missing"}
+    meta_key = f"seed_applied_{OPEN_HIST_SEED_ID}"
+    with get_cn_frontier_db() as conn:
+        if not force:
+            row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
+            if row and row["value"] == "1":
+                return {"skipped": True, "reason": "already_applied"}
+        cur = conn.execute(
+            """
+            INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
+            VALUES (?, 'open_2006_2023_seed', 0, 0, 0, 0, ?, ?)
+            """,
+            (
+                f"{OPEN_HIST_SEED_ID}.jsonl.gz",
+                "2006–2026 公开历史补采（OpenAlex 46 核验刊源 + 12 家官方开放获取期刊过刊库）",
+                _now(),
+            ),
+        )
+        batch_id = int(cur.lastrowid)
+
+    total_ins = 0
+    total_upd = 0
+    total_skp = 0
+    chunk: List[Dict[str, Any]] = []
+
+    with gzip.open(OPEN_HIST_SEED_PATH, "rt", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            chunk.append(rec)
+            if len(chunk) >= chunk_size:
+                res = persist_cn_records(
+                    chunk,
+                    filename=f"{OPEN_HIST_SEED_ID}.jsonl.gz",
+                    source_format="open_2006_2023_seed",
+                    batch_id=batch_id,
+                    data_tier="full_meta",
+                )
+                total_ins += res["inserted"]
+                total_upd += res["updated"]
+                total_skp += res["skipped"]
+                chunk = []
+    if chunk:
+        res = persist_cn_records(
+            chunk,
+            filename=f"{OPEN_HIST_SEED_ID}.jsonl.gz",
+            source_format="open_2006_2023_seed",
+            batch_id=batch_id,
+            data_tier="full_meta",
+        )
+        total_ins += res["inserted"]
+        total_upd += res["updated"]
+        total_skp += res["skipped"]
+
+    with get_cn_frontier_db() as conn:
+        conn.execute(
+            "INSERT INTO cn_meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+            (meta_key,),
+        )
+        conn.execute("DELETE FROM cn_analysis_cache")
+
+    return {
+        "skipped": False,
+        "batch_id": batch_id,
+        "inserted": total_ins,
+        "updated": total_upd,
+        "skipped_rows": total_skp,
+    }
+
+
+def apply_verified_enrichment_seed(force: bool = False) -> Dict[str, Any]:
+    """Idempotently backfill verified abstracts (901) & first institutions (293) onto existing records without overwriting richer data."""
+    if not ENRICH_SEED_PATH.is_file():
+        return {"skipped": True, "reason": "seed_file_missing"}
+    meta_key = f"seed_applied_{ENRICH_SEED_ID}"
+    now = _now()
+    matched = 0
+    abs_filled = 0
+    inst_filled = 0
+    unmatched = 0
+
+    with get_cn_frontier_db() as conn:
+        if not force:
+            row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
+            if row and row["value"] == "1":
+                return {"skipped": True, "reason": "already_applied"}
+
+        with gzip.open(ENRICH_SEED_PATH, "rt", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except Exception:
+                    continue
+                jname = normalize_journal_name(item.get("journal_name") or "")
+                yr = int(item.get("pub_year") or 0)
+                title = (item.get("title") or "").strip()
+                if not jname or not title:
+                    continue
+
+                dkey = _dedup_key(title, jname, yr)
+                existing = conn.execute(
+                    """
+                    SELECT id, title, journal_name, layer, pub_year, abstract, keywords_json,
+                           institutions_json, first_institution, province, cnki_url, column_name, data_tier
+                    FROM cn_works WHERE dedup_key = ?
+                    """,
+                    (dkey,),
+                ).fetchone()
+
+                if not existing and item.get("orig_id"):
+                    cand = conn.execute(
+                        """
+                        SELECT id, title, journal_name, layer, pub_year, abstract, keywords_json,
+                               institutions_json, first_institution, province, cnki_url, column_name, data_tier
+                        FROM cn_works WHERE id = ?
+                        """,
+                        (int(item["orig_id"]),),
+                    ).fetchone()
+                    if cand and cand["journal_name"] == jname and int(cand["pub_year"] or 0) == yr:
+                        existing = cand
+
+                if not existing:
+                    unmatched += 1
+                    continue
+
+                wid = int(existing["id"])
+                ext_abs = (existing["abstract"] or "").strip()
+                new_abs = (item.get("abstract") or "").strip()
+                best_abs = ext_abs
+                abs_changed = False
+                if new_abs and (len(ext_abs) < 15 or (len(new_abs) > len(ext_abs) and _has_cjk(new_abs) and not _has_cjk(ext_abs))):
+                    best_abs = new_abs
+                    abs_changed = True
+
+                ext_insts = json.loads(existing["institutions_json"] or "[]")
+                ext_first = (existing["first_institution"] or "").strip()
+                raw_first = (item.get("first_institution") or "").strip()
+                raw_list = item.get("institutions") or []
+                norm_incoming: List[str] = []
+                seen_ni = set()
+                for ri in ([raw_first] if raw_first else []) + list(raw_list):
+                    ni = normalize_institution(ri)
+                    if ni and ni not in seen_ni:
+                        seen_ni.add(ni)
+                        norm_incoming.append(ni)
+
+                best_insts = ext_insts
+                best_first = ext_first
+                best_prov = (existing["province"] or "").strip()
+                inst_changed = False
+                if norm_incoming and not ext_first:
+                    best_insts = norm_incoming
+                    best_first = norm_incoming[0]
+                    for ri in ([raw_first] if raw_first else []) + list(raw_list) + norm_incoming:
+                        p = infer_province(ri)
+                        if p:
+                            best_prov = p
+                            break
+                    inst_changed = True
+
+                best_url = (existing["cnki_url"] or "").strip() or (item.get("source_url") or "").strip()
+                if not abs_changed and not inst_changed:
+                    matched += 1
+                    continue
+
+                kws = sanitize_keywords(json.loads(existing["keywords_json"] or "[]"))
+                best_tier = "full_meta"
+                cls = classify_cn_work(
+                    existing["title"],
+                    kws,
+                    best_abs,
+                    existing["layer"],
+                    journal_name=existing["journal_name"],
+                    column_name=existing["column_name"] or "",
+                    data_tier=best_tier,
+                )
+                conn.execute(
+                    """
+                    UPDATE cn_works SET
+                        abstract = ?, institutions_json = ?, first_institution = ?,
+                        province = ?, inst_type = ?, cnki_url = ?, data_tier = ?,
+                        pub_relevance = ?, article_type = ?, research_object = ?, research_orientation = ?,
+                        disciplines_json = ?, theories_json = ?,
+                        scope_class = ?, scope_reason = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        best_abs,
+                        json.dumps(best_insts, ensure_ascii=False),
+                        best_first,
+                        best_prov,
+                        infer_inst_type(best_first),
+                        best_url,
+                        best_tier,
+                        cls["pub_relevance"],
+                        cls["article_type"],
+                        cls["research_object"],
+                        cls["research_orientation"],
+                        json.dumps(cls["disciplines"], ensure_ascii=False),
+                        json.dumps(cls["theories"], ensure_ascii=False),
+                        cls["scope_class"],
+                        cls["scope_reason"],
+                        now,
+                        wid,
+                    ),
+                )
+                if inst_changed:
+                    conn.execute("DELETE FROM cn_work_institutions WHERE work_id = ?", (wid,))
+                    for idx, inst in enumerate(best_insts[:10], 1):
+                        iprov = infer_province(inst) or (best_prov if idx == 1 else "")
+                        conn.execute(
+                            "INSERT OR IGNORE INTO cn_work_institutions (work_id, institution_name, province, inst_type, inst_order) VALUES (?, ?, ?, ?, ?)",
+                            (wid, inst, iprov, infer_inst_type(inst), idx),
+                        )
+                conn.execute("DELETE FROM cn_work_domains WHERE work_id = ?", (wid,))
+                for d in cls["domains"]:
+                    conn.execute("INSERT OR IGNORE INTO cn_work_domains (work_id, domain_code) VALUES (?, ?)", (wid, d))
+                conn.execute("DELETE FROM cn_work_topics WHERE work_id = ?", (wid,))
+                for tcode in cls["topics"]:
+                    conn.execute("INSERT OR IGNORE INTO cn_work_topics (work_id, topic_code) VALUES (?, ?)", (wid, tcode))
+                conn.execute("DELETE FROM cn_work_methods WHERE work_id = ?", (wid,))
+                for mcode in cls["methods"]:
+                    conn.execute("INSERT OR IGNORE INTO cn_work_methods (work_id, method_code) VALUES (?, ?)", (wid, mcode))
+                conn.execute("DELETE FROM cn_work_disciplines WHERE work_id = ?", (wid,))
+                for dcode in cls["disciplines"]:
+                    conn.execute("INSERT OR IGNORE INTO cn_work_disciplines (work_id, discipline_code) VALUES (?, ?)", (wid, dcode))
+                conn.execute("DELETE FROM cn_work_theories WHERE work_id = ?", (wid,))
+                for thcode in cls["theories"]:
+                    conn.execute("INSERT OR IGNORE INTO cn_work_theories (work_id, theory_code) VALUES (?, ?)", (wid, thcode))
+
+                matched += 1
+                if abs_changed:
+                    abs_filled += 1
+                if inst_changed:
+                    inst_filled += 1
+
+        conn.execute(
+            "INSERT INTO cn_meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+            (meta_key,),
+        )
+        conn.execute("DELETE FROM cn_analysis_cache")
+
+    return {
+        "skipped": False,
+        "matched": matched,
+        "abstracts_filled": abs_filled,
+        "institutions_filled": inst_filled,
+        "unmatched": unmatched,
     }
 
 

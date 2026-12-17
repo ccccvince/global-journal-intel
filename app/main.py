@@ -67,7 +67,13 @@ from .services.frontier.routes import (
 )
 from .services.frontier.sync import sync_frontier
 from .services.cn_frontier.db import get_cn_frontier_db, init_cn_frontier_db
-from .services.cn_frontier.importer import import_verified_toc_seed, reclassify_all_cn_works
+from .services.cn_frontier.importer import (
+    apply_verified_enrichment_seed,
+    import_open_2006_2023_seed,
+    import_verified_toc_part2_seed,
+    import_verified_toc_seed,
+    reclassify_all_cn_works,
+)
 from .services.cn_frontier.routes import cn_admin_router, cn_router
 from .services.cn_frontier.sync import sync_cn_frontier
 from .services.article_reader import (
@@ -386,6 +392,13 @@ async def _warmup_cn_frontier_if_empty() -> None:
         if needs_re and cnt > 0:
             await asyncio.to_thread(reclassify_all_cn_works)
         await asyncio.to_thread(import_verified_toc_seed)
+        await asyncio.to_thread(import_verified_toc_part2_seed)
+        await asyncio.to_thread(import_open_2006_2023_seed)
+        await asyncio.to_thread(apply_verified_enrichment_seed)
+        # Pre-warm primary cached views so first visitors get instant responses
+        for y1 in (2016, 2006):
+            await asyncio.to_thread(get_cn_overview, from_year=y1, to_year=2026)
+            await asyncio.to_thread(get_cn_quality_matrix, from_year=y1, to_year=2026)
         if cnt == 0:
             await _scheduled_cn_frontier_sync()
     except Exception:

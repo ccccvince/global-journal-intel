@@ -149,17 +149,21 @@ def init_cn_frontier_db() -> None:
                 PRIMARY KEY (work_id, domain_code)
             );
 
+            CREATE INDEX IF NOT EXISTS idx_cn_wd_code ON cn_work_domains(domain_code);
+
             CREATE TABLE IF NOT EXISTS cn_work_topics (
                 work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
                 topic_code TEXT NOT NULL,
                 PRIMARY KEY (work_id, topic_code)
             );
+            CREATE INDEX IF NOT EXISTS idx_cn_wt_code ON cn_work_topics(topic_code);
 
             CREATE TABLE IF NOT EXISTS cn_work_methods (
                 work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
                 method_code TEXT NOT NULL,
                 PRIMARY KEY (work_id, method_code)
             );
+            CREATE INDEX IF NOT EXISTS idx_cn_wm_code ON cn_work_methods(method_code);
 
             CREATE TABLE IF NOT EXISTS cn_work_disciplines (
                 work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
@@ -210,6 +214,11 @@ def init_cn_frontier_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_obj ON cn_works(research_object)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_orient ON cn_works(research_orientation)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_tier ON cn_works(data_tier)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_yr_scope_tier ON cn_works(pub_year, scope_class, data_tier)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_jname_yr ON cn_works(journal_name, pub_year)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_wd_code ON cn_work_domains(domain_code)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_wt_code ON cn_work_topics(topic_code)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_wm_code ON cn_work_methods(method_code)")
 
         now = _now()
         for j in CN_JOURNALS:
@@ -220,7 +229,7 @@ def init_cn_frontier_db() -> None:
                 ON CONFLICT(name) DO UPDATE SET
                     issn = CASE WHEN excluded.issn != '' THEN excluded.issn ELSE cn_journals.issn END,
                     core_tier = excluded.core_tier,
-                    publisher = CASE WHEN cn_journals.publisher = '' THEN excluded.publisher ELSE cn_journals.publisher END,
+                    publisher = CASE WHEN excluded.publisher != '' THEN excluded.publisher ELSE cn_journals.publisher END,
                     note = excluded.note,
                     updated_at = excluded.updated_at
                 """,
@@ -250,9 +259,10 @@ def init_cn_frontier_db() -> None:
         prev_ver_row = conn.execute("SELECT value FROM cn_meta WHERE key = 'workspace_version'").fetchone()
         prev_ver = prev_ver_row[0] if prev_ver_row else ""
         if prev_ver != CN_WORKSPACE_VERSION:
-            conn.execute(
-                "INSERT INTO cn_meta (key, value) VALUES ('needs_reclassify_v2', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
-            )
+            if prev_ver < "2.1.0":
+                conn.execute(
+                    "INSERT INTO cn_meta (key, value) VALUES ('needs_reclassify_v2', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
+                )
             conn.execute("DELETE FROM cn_analysis_cache")
         conn.execute(
             "INSERT INTO cn_meta (key, value) VALUES ('workspace_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

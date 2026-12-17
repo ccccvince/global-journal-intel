@@ -267,6 +267,16 @@ def run_all_tests() -> None:
 
             qm = client.get("/api/cn-frontier/quality-matrix?from_year=2020&to_year=2026").json()
             assert qm["enabled_journals"] == 49 and len(qm["journals"]) == 49 and len(qm["years"]) == 7
+            qm_by_j = {j["name"]: j for j in qm["journals"]}
+            assert qm_by_j["中国数字出版"]["founded_year"] == 2023
+            assert qm_by_j["数字出版研究"]["founded_year"] == 2022
+            assert qm_by_j["文献与数据学报"]["founded_year"] == 2019
+            assert qm_by_j["传媒论坛"]["founded_year"] == 2018
+            assert qm_by_j["图书馆论坛"]["has_oa_portal"] is True
+            assert qm_by_j["新闻记者"]["has_openalex"] is True
+            assert qm_by_j["全球传媒学刊"]["has_openalex"] is True
+            j_pub = {j["name"]: j["publisher"] for j in meta0["journals"]}
+            assert "中国社会科学院" in j_pub["文献与数据学报"]
 
             # 6. Provinces, institutions & co-authorship graph (中国科学院 must be research_inst, NOT university!)
             ri = client.get("/api/cn-frontier/regions-insts?from_year=2020&to_year=2026").json()

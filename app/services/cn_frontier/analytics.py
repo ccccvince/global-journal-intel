@@ -40,7 +40,7 @@ from .config import (
 )
 from .db import get_cn_frontier_db
 
-CACHE_NS = "cn_v21:"
+CACHE_NS = "cn_v22:"
 
 _EFFECTIVE_SCOPE_SQL = """
 CASE
@@ -1475,57 +1475,63 @@ def get_cn_compare_intl(
     fund_level: str = "",
     data_mode: str = "all",
 ) -> Dict[str, Any]:
-    """Verified Sino-Foreign comparison using SQL COUNT(DISTINCT work_id) on verified T01–T28 codes + 4-orientation profile."""
+    """Verified Sino-Foreign comparison using single-pass distinct work_id counting on verified T01–T28 codes + 4-orientation profile."""
     from ..frontier.analytics import _filters as intl_filters
     from ..frontier.analytics import _base_joins as intl_base_joins
     from ..frontier.db import get_frontier_db
+
+    ckey = f"cmp|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}"
+    cached = _cache_get(ckey)
+    if cached:
+        return cached
 
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
-    bucket_to_cn_topics: Dict[str, List[str]] = defaultdict(list)
+    cn_topic_to_buckets: Dict[str, List[str]] = defaultdict(list)
     for tc, _, b, _ in CN_TOPICS:
-        bucket_to_cn_topics[b].append(tc)
+        cn_topic_to_buckets[tc].append(b)
 
     with get_cn_frontier_db() as conn:
         cn_total = int(conn.execute(f"SELECT COUNT(*) {_base_from()} WHERE {where}", params).fetchone()[0])
-        cn_bucket_counts: Dict[str, int] = {}
-        for bcode, _, _, _, _ in SINO_FOREIGN_COMPARE_BUCKETS:
-            tcs = bucket_to_cn_topics.get(bcode, [])
-            if not tcs:
-                cn_bucket_counts[bcode] = 0
-            else:
-                ph = ",".join("?" for _ in tcs)
-                cn_bucket_counts[bcode] = int(
-                    conn.execute(
-                        f"SELECT COUNT(DISTINCT w.id) {_base_from()} JOIN cn_work_topics wt ON wt.work_id = w.id WHERE {where} AND wt.topic_code IN ({ph})",
-                        params + tcs,
-                    ).fetchone()[0]
-                )
+        cn_bucket_sets: Dict[str, set] = defaultdict(set)
+        for wid, tc in conn.execute(
+            f"SELECT w.id, wt.topic_code {_base_from()} JOIN cn_work_topics wt ON wt.work_id = w.id WHERE {where}",
+            params,
+        ).fetchall():
+            for b in cn_topic_to_buckets.get(tc, ()):
+                cn_bucket_sets[b].add(wid)
+        cn_bucket_counts: Dict[str, int] = {b: len(cn_bucket_sets.get(b, ())) for b, _, _, _, _ in SINO_FOREIGN_COMPARE_BUCKETS}
+
         cn_orient_rows = conn.execute(
             f"SELECT w.research_orientation, COUNT(*) AS cnt {_base_from()} WHERE {where} GROUP BY w.research_orientation",
             params,
         ).fetchall()
         cn_orient_map = {r["research_orientation"]: int(r["cnt"]) for r in cn_orient_rows}
 
-    # Query International L1+L2 corpus directly with strict COUNT(DISTINCT w.id) — ZERO double-counting!
+    # Query International L1+L2 corpus directly in ONE pass with strict work_id deduplication — ZERO double-counting!
+    intl_topic_to_buckets: Dict[str, List[str]] = defaultdict(list)
+    for bcode, _, intl_codes, comp_status, _ in SINO_FOREIGN_COMPARE_BUCKETS:
+        if intl_codes and comp_status != "unmapped":
+            for ic in intl_codes:
+                intl_topic_to_buckets[ic].append(bcode)
+
     intl_where, intl_params = intl_filters("filtered", from_year, to_year, ["article", "review"])
     with get_frontier_db() as iconn:
         intl_total = int(iconn.execute(f"SELECT COUNT(*) {intl_base_joins()} WHERE {intl_where}", intl_params).fetchone()[0])
-        intl_bucket_counts: Dict[str, Optional[int]] = {}
-        for bcode, _, intl_codes, comp_status, _ in SINO_FOREIGN_COMPARE_BUCKETS:
-            if not intl_codes or comp_status == "unmapped":
-                intl_bucket_counts[bcode] = None
-            else:
-                ph = ",".join("?" for _ in intl_codes)
-                intl_bucket_counts[bcode] = int(
-                    iconn.execute(
-                        f"SELECT COUNT(DISTINCT w.id) {intl_base_joins()} JOIN frontier_work_topics wt ON wt.work_id = w.id WHERE {intl_where} AND wt.topic_code IN ({ph})",
-                        intl_params + intl_codes,
-                    ).fetchone()[0]
-                )
+        intl_bucket_sets: Dict[str, set] = defaultdict(set)
+        for wid, ic in iconn.execute(
+            f"SELECT w.id, wt.topic_code {intl_base_joins()} JOIN frontier_work_topics wt ON wt.work_id = w.id WHERE {intl_where}",
+            intl_params,
+        ).fetchall():
+            for b in intl_topic_to_buckets.get(ic, ()):
+                intl_bucket_sets[b].add(wid)
+        intl_bucket_counts: Dict[str, Optional[int]] = {
+            bcode: (None if (not intl_codes or comp_status == "unmapped") else len(intl_bucket_sets.get(bcode, ())))
+            for bcode, _, intl_codes, comp_status, _ in SINO_FOREIGN_COMPARE_BUCKETS
+        }
         intl_orient_rows = iconn.execute(
             f"""
             SELECT o.orientation, COUNT(DISTINCT w.id) AS cnt
@@ -1586,7 +1592,7 @@ def get_cn_compare_intl(
         else f"同年份可比口径，多议题按论文 ID 去重；研究取向基于有效已判定样本 {cn_orient_valid:,} 篇（不含目录待补摘要项）"
     )
 
-    return {
+    payload = {
         "from_year": from_year,
         "to_year": to_year,
         "cn_total_works": cn_total,
@@ -1597,6 +1603,8 @@ def get_cn_compare_intl(
         "items": rows,
         "orientation_compare": orientation_compare,
     }
+    _cache_set(ckey, payload)
+    return payload
 
 
 def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode: str = "all") -> Dict[str, Any]:
@@ -1694,6 +1702,7 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode:
                 "layer": j["layer"],
                 "layer_code": CN_LAYERS.get(j["layer"], {}).get("code", j["layer"]),
                 "core_tier": j["core_tier"] or "",
+                "founded_year": int(cfg.get("founded_year") or 0),
                 "hybrid_filter": bool(cfg.get("hybrid_filter")),
                 "has_oa_portal": bool(cfg.get("oa_archive_url")),
                 "has_openalex": bool(cfg.get("openalex_source_id")),

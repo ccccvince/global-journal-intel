@@ -1146,9 +1146,15 @@
 
     const rows = (data.journals || []).map((j) => {
       const rowTot = years.reduce((acc, y) => acc + (j.by_year?.[String(y)]?.[mode] || 0), 0);
+      const foundedYr = Number(j.founded_year || 0);
       const cells = years
         .map((y) => {
           const v = j.by_year?.[String(y)]?.[mode] || 0;
+          if (!v && foundedYr && y < foundedYr) {
+            return `<td class="p-0.5 border-b border-stone-100 text-center">
+              <span title="《${esc(j.name)}》创刊于 ${foundedYr} 年" class="block w-full py-1 px-0.5 text-[10px] rounded-xs select-none" style="background:#f8fafc;color:#cbd5e1;">未创刊</span>
+            </td>`;
+          }
           return `<td class="p-0.5 border-b border-stone-100 text-center">
             <button type="button" ${v ? `data-cn-heat-jid="${j.journal_id}" data-cn-heat-yr="${y}" data-cn-heat-mode="${mode}"` : "disabled"} class="w-full py-1 px-1 font-mono text-[11px] rounded-xs transition" style="${heatBg(v)}">${v || "—"}</button>
           </td>`;
@@ -1156,7 +1162,7 @@
         .join("");
       return `<tr class="hover:bg-stone-50">
         <td class="px-2.5 py-1 border-b border-stone-100 sticky left-0 bg-white whitespace-nowrap z-10">
-          <button type="button" class="text-left hover:text-[#002147] font-medium" data-cn-heat-jid="${j.journal_id}" data-cn-heat-mode="${mode}">${layerBadge(j.layer)} 《${esc(j.name)}》</button>
+          <button type="button" class="text-left hover:text-[#002147] font-medium" data-cn-heat-jid="${j.journal_id}" data-cn-heat-mode="${mode}">${layerBadge(j.layer)} 《${esc(j.name)}》${foundedYr ? `<span class="ml-1 text-[10px] text-stone-400 font-mono">(${foundedYr}创)</span>` : ""}</button>
         </td>
         ${cells}
         <td class="px-2 py-1 text-right font-mono font-semibold text-[#002147] border-b border-stone-100">${fmt(rowTot)}</td>
@@ -1197,6 +1203,9 @@
         )
         .join("");
 
+      if ($("cn-quality-heatmap-title")) {
+        $("cn-quality-heatmap-title").textContent = `${fmt(data.enabled_journals)} 种现刊 × 年度（${data.from_year}–${data.to_year}）覆盖热力矩阵`;
+      }
       renderQualityHeatmap();
 
       $("cn-quality-audit-table").innerHTML = tableShell(
