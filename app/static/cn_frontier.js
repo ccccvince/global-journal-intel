@@ -5,6 +5,7 @@
   const state = {
     mounted: false,
     view: "overview",
+    topicPane: "topics",
     meta: null,
     charts: {},
     chartObservers: {},
@@ -46,6 +47,7 @@
   function params(extra = {}) {
     const p = new URLSearchParams({
       scope_mode: $("cn-frontier-scope")?.value || "filtered",
+      data_mode: $("cn-frontier-data-mode")?.value || "all",
       from_year: $("cn-frontier-from")?.value || "2016",
       to_year: $("cn-frontier-to")?.value || "2026",
     });
@@ -184,9 +186,9 @@
       if (syncSt.running) {
         lbl.textContent = `国内库自动同步中（${syncSt.journals_done || 0}/${syncSt.journals_total || 0} 刊 · 已入库 ${fmt(total)} 篇）`;
       } else if (total > 0) {
-        lbl.textContent = `全库 ${fmt(total)} 篇（出版核心+交叉 ${fmt(core)} 篇 · 启用 ${fmt(c.enabled_journals)} 刊）`;
+        lbl.textContent = `全库 ${fmt(total)} 篇（出版 ${fmt(core)} · 完整 ${fmt(c.full_meta_works || 0)} · ${fmt(c.enabled_journals)} 刊）`;
       } else {
-        lbl.textContent = `已预置四层 ${fmt(c.enabled_journals || 50)} 种国内期刊目录 · 准备同步`;
+        lbl.textContent = `已预置 ${fmt(c.enabled_journals || 49)} 种现刊 · 准备同步`;
       }
     }
     const guide = $("cn-empty-guide");
@@ -200,7 +202,7 @@
       }
     }
     if ($("cn-catalog-total-badge")) {
-      $("cn-catalog-total-badge").textContent = `内置 ${fmt(c.enabled_journals || 50)} 种国内刊 · 可扩展`;
+      $("cn-catalog-total-badge").textContent = `${fmt(c.enabled_journals || 49)} 种现刊 · 展开 ▾`;
     }
     populateJournalDropdown();
     renderFourLayerCatalog();
@@ -260,37 +262,32 @@
       const t = data.totals || {};
       const cov = data.metadata_coverage || {};
 
-      if ($("cn-ov-coverage-pill")) {
-        $("cn-ov-coverage-pill").textContent = `摘要 ${pct(cov.abstract_rate)} · 机构 ${pct(cov.inst_rate)} · 被引非零 ${pct(cov.citation_rate)} · 近三年活跃 ${fmt(cov.recent_2024_2026_journals)} 刊`;
-      }
-
-      $("cn-diagnostic-board").innerHTML = (data.diagnostics || [])
+      const cards = [
+        ["当前切片文献", fmt(t.works), `基金标注 ${fmt(t.funded_works)} 篇 · 摘要 ${pct(cov.abstract_rate)}`],
+        ["活跃期刊", `${fmt(t.active_journals)} 刊`, `2024–2026 活跃 ${fmt(cov.recent_2024_2026_journals)} 刊`],
+        ["完整题录 / 目录补采", `${fmt(cov.full_meta_count)} / ${fmt(cov.toc_catalog_count)}`, `完整题录摘要 ${pct(cov.full_meta_abstract_rate)} · 机构 ${pct(cov.full_meta_inst_rate)}`],
+        ["学者 / 机构", `${fmt(t.authors)} 人`, `${fmt(t.institutions)} 机构 · ${fmt(t.provinces)} 省市`],
+      ];
+      $("cn-frontier-kpis").innerHTML = cards
         .map(
-          (d) => `<div class="border ${d.level === "warn" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"} p-3 space-y-1">
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-bold text-[#111827]">${esc(d.dim)}</span>
-              <span class="text-[10px] font-semibold px-1.5 py-0.5 ${d.level === "warn" ? "bg-white text-amber-800 border border-amber-200" : "bg-white text-emerald-800 border border-emerald-200"}">${d.level === "warn" ? "需关注" : "稳健"}</span>
-            </div>
-            <div class="font-mono text-[11px] font-semibold text-[#002147]">${esc(d.metric)}</div>
-            <p class="text-[11px] text-stone-600 leading-relaxed">${esc(d.signal)}</p>
+          ([label, val, note], idx) => `<div class="bg-white border border-[#cbd5e1] p-3.5">
+            <div class="text-[11px] text-stone-500">${esc(label)}</div>
+            <div class="font-editorial text-xl sm:text-2xl font-bold ${idx === 0 ? "text-[#002147]" : "text-[#111827]"} mt-1">${val}</div>
+            <div class="text-[11px] text-stone-400 mt-1 truncate">${esc(note)}</div>
           </div>`
         )
         .join("");
 
-      const cards = [
-        ["当前切片中文论文", fmt(t.works), `基金标注率 ${pct(t.funded_share)}（${fmt(t.funded_works)} 篇）`],
-        ["累计下载 / 覆盖率", fmt(t.downloads), `非零下载覆盖 ${pct(cov.download_rate)}（${fmt(cov.download_nonzero)} 篇）`],
-        ["累计被引 / 覆盖率", fmt(t.citations), `非零被引仅 ${pct(cov.citation_rate)}，慎作质量对比`],
-        ["活跃期刊 / 机构覆盖", `${fmt(t.active_journals)} 刊`, `有效机构 ${pct(cov.inst_rate)}（${fmt(t.institutions)} 家）`],
-        ["活跃学者 / 省市", `${fmt(t.authors)} 人`, `覆盖 ${fmt(t.provinces)} 省市 · 摘要 ${pct(cov.abstract_rate)}`],
-      ];
-      $("cn-frontier-kpis").innerHTML = cards
+      const diagTargets = { "对象结构": "positioning", "文本实证度": "positioning", "数据分层": "quality", "近三年覆盖": "quality" };
+      $("cn-diagnostic-board").innerHTML = (data.diagnostics || [])
         .map(
-          ([label, val, note], idx) => `<div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-4">
-            <div class="text-[11px] text-stone-500">${esc(label)}</div>
-            <div class="font-editorial text-xl sm:text-2xl font-bold ${idx === 0 ? "text-[#002147]" : "text-[#111827]"} mt-1">${val}</div>
-            <div class="text-[11px] text-stone-500 mt-1">${esc(note)}</div>
-          </div>`
+          (d) => `<button type="button" data-cn-jump-view="${diagTargets[d.dim] || "positioning"}" class="text-left border ${d.level === "warn" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"} hover:border-[#002147] px-3 py-2.5 transition">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-[#111827]">${esc(d.dim)}</span>
+              <span class="font-mono text-[11px] font-semibold text-[#002147]">${esc(d.metric)}</span>
+            </div>
+            <div class="text-[11px] text-stone-600 mt-1 line-clamp-1">${esc(d.signal)}</div>
+          </button>`
         )
         .join("");
 
@@ -392,6 +389,7 @@
 
     const p = new URLSearchParams({
       scope_mode,
+      data_mode: $("cn-frontier-data-mode")?.value || "all",
       from_year: $("cn-frontier-from")?.value || "2016",
       to_year: $("cn-frontier-to")?.value || "2026",
       q_mode: $("cn-s-qmode")?.value || "or",
@@ -444,10 +442,12 @@
                   ${layerBadge(w.layer)}
                   ${relBadge(w.pub_relevance)}
                   <span class="font-semibold text-[#002147]">《${esc(w.journal_name)}》</span>
-                  <span class="font-mono text-stone-500">${esc(w.pub_year || "—")}</span>
-                  ${w.article_type_label ? `<span class="px-1.5 py-0.5 bg-stone-100 text-stone-600 text-[10px]">${esc(w.article_type_label)}</span>` : ""}
-                  ${w.object_label ? `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-stone-600 text-[10px]">${esc(w.object_label)}</span>` : ""}
-                  <span class="text-stone-400">· 被引 ${fmt(w.citations)} / 下载 ${fmt(w.downloads)}</span>
+                  <span class="font-mono text-stone-500">${esc(w.pub_year || "—")}${w.issue ? `(${esc(w.issue)})` : ""}${w.pages ? `:${esc(w.pages)}` : ""}</span>
+                  ${w.data_tier === "toc_catalog" ? `<span class="px-1.5 py-0.5 bg-stone-100 text-stone-500 text-[10px]">目录补采</span>` : ""}
+                  ${w.column_name ? `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-stone-500 text-[10px]">${esc(w.column_name)}</span>` : ""}
+                  ${w.article_type_label && w.article_type !== "toc_pending" ? `<span class="px-1.5 py-0.5 bg-stone-100 text-stone-600 text-[10px]">${esc(w.article_type_label)}</span>` : ""}
+                  ${w.object_label && w.research_object !== "general_pub" ? `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-stone-600 text-[10px]">${esc(w.object_label)}</span>` : ""}
+                  ${(w.citations || w.downloads) ? `<span class="text-stone-400">· 引 ${fmt(w.citations)} / 载 ${fmt(w.downloads)}</span>` : ""}
                 </div>
                 <div class="font-semibold text-sm text-[#111827] leading-snug">
                   ${w.cnki_url ? `<a href="${esc(safeHttpUrl(w.cnki_url) || "#")}" target="_blank" rel="noopener" class="hover:text-[#002147] hover:underline">${esc(w.title)}</a>` : esc(w.title)}
@@ -493,6 +493,7 @@
       const p = new URLSearchParams({
         from_year: $("cn-frontier-from")?.value || "2016",
         to_year: $("cn-frontier-to")?.value || "2026",
+        data_mode: $("cn-frontier-data-mode")?.value || "all",
       });
       if ($("cn-frontier-exclude-general")?.checked) p.set("exclude_general", "true");
       const data = await api(`/api/cn-frontier/positioning?${p}`, { signal });
@@ -1173,6 +1174,7 @@
       const p = new URLSearchParams({
         from_year: $("cn-frontier-from")?.value || "2016",
         to_year: $("cn-frontier-to")?.value || "2026",
+        data_mode: $("cn-frontier-data-mode")?.value || "all",
       });
       const data = await api(`/api/cn-frontier/quality-matrix?${p}`, { signal });
       if (isStale()) return;
@@ -1180,11 +1182,10 @@
 
       const cov = data.global_coverage || {};
       const qCards = [
-        ["启用期刊 / 有记录", `${fmt(data.enabled_journals)} / ${fmt(data.active_journals)}`, `2024–2026 活跃 ${fmt(data.recent_2024_2026_journals)} 刊`],
-        ["摘要完整率", pct(cov.abstract_rate), `${fmt(cov.abstract_covered)} / ${fmt(cov.total)} 篇`],
-        ["关键词完整率", pct(cov.keyword_rate), `${fmt(cov.keyword_covered)} / ${fmt(cov.total)} 篇`],
-        ["第一机构完整率", pct(cov.inst_rate), `${fmt(cov.inst_covered)} / ${fmt(cov.total)} 篇`],
-        ["被引 / 下载非零率", `${pct(cov.citation_rate)} / ${pct(cov.download_rate)}`, `基金标注率 ${pct(cov.fund_rate)}`],
+        ["启用期刊 / 近三年活跃", `${fmt(data.enabled_journals)} 刊 / ${fmt(data.recent_2024_2026_journals)} 刊`, `全区间有记录 ${fmt(data.active_journals)} 刊`],
+        ["完整题录 / 目录补采", `${fmt(cov.full_meta_count)} / ${fmt(cov.toc_catalog_count)}`, `全库合计 ${fmt(cov.total)} 篇`],
+        ["完整题录摘要 / 关键词", `${pct(cov.full_meta_abstract_rate)} / ${pct(cov.full_meta_keyword_rate)}`, `全库摘要 ${pct(cov.abstract_rate)}`],
+        ["完整题录机构 / 基金", `${pct(cov.full_meta_inst_rate)} / ${pct(cov.fund_rate)}`, `非零被引 ${pct(cov.citation_rate)}`],
       ];
       $("cn-quality-kpis").innerHTML = qCards
         .map(
@@ -1199,23 +1200,18 @@
       renderQualityHeatmap();
 
       $("cn-quality-audit-table").innerHTML = tableShell(
-        ["期刊名称", "渠道分层", "采集渠道", "覆盖年份", "入库 / 纳入", "摘要率", "关键词率", "机构率", "被引非零", "下载非零", "基金率"],
-        (data.journals || []).map((j) => {
-          const srcs = [j.has_oa_portal ? "开放官网" : "", j.has_openalex ? "OpenAlex" : ""].filter(Boolean).join("+") || "手工补录";
-          return `<tr class="border-t border-stone-100 hover:bg-stone-50">
-            <td class="px-2.5 py-2 font-medium text-[#111827] whitespace-nowrap">《${esc(j.name)}》${j.hybrid_filter ? `<span class="ml-1 text-[10px] text-amber-800">(逐篇滤)</span>` : ""}</td>
+        ["期刊名称", "ISSN", "分层", "覆盖年份", "总计 / 纳入", "完整 / 目录", "摘要率", "机构率", "基金率"],
+        (data.journals || []).map((j) => `<tr class="border-t border-stone-100 hover:bg-stone-50">
+            <td class="px-2.5 py-2 font-medium text-[#111827] whitespace-nowrap">《${esc(j.name)}》${j.hybrid_filter ? `<span class="ml-1 text-[10px] text-amber-800">(逐篇)</span>` : ""}</td>
+            <td class="px-2.5 py-2 font-mono text-[11px] text-stone-500 whitespace-nowrap">${esc(j.issn || "—")}</td>
             <td class="px-2.5 py-2 whitespace-nowrap">${layerBadge(j.layer)}</td>
-            <td class="px-2.5 py-2 text-[11px] text-stone-500 whitespace-nowrap">${esc(srcs)}</td>
-            <td class="px-2.5 py-2 font-mono text-stone-600 whitespace-nowrap">${j.min_year ? `${j.min_year}–${j.max_year} (${j.years_covered}年)` : "暂无记录"}</td>
+            <td class="px-2.5 py-2 font-mono text-stone-600 whitespace-nowrap">${j.min_year ? `${j.min_year}–${j.max_year} (${j.years_covered}年)` : "—"}</td>
             <td class="px-2.5 py-2 font-mono whitespace-nowrap">${fmt(j.raw_works)} / <b class="text-[#002147]">${fmt(j.included_works)}</b></td>
+            <td class="px-2.5 py-2 font-mono text-stone-600 whitespace-nowrap">${fmt(j.full_meta_works || 0)} / ${fmt(j.toc_catalog_works || 0)}</td>
             <td class="px-2.5 py-2 font-mono">${pct(j.abstract_rate)}</td>
-            <td class="px-2.5 py-2 font-mono">${pct(j.keyword_rate)}</td>
             <td class="px-2.5 py-2 font-mono">${pct(j.inst_rate)}</td>
-            <td class="px-2.5 py-2 font-mono">${pct(j.citation_rate)}</td>
-            <td class="px-2.5 py-2 font-mono">${pct(j.download_rate)}</td>
             <td class="px-2.5 py-2 font-mono">${pct(j.fund_rate)}</td>
-          </tr>`;
-        })
+          </tr>`)
       );
     });
   }
@@ -1272,8 +1268,8 @@
                 ${layerBadge(w.layer)}
                 ${relBadge(w.pub_relevance)}
                 <span class="font-semibold text-[#002147]">《${esc(w.journal_name)}》</span>
-                <span class="font-mono text-stone-400">${esc(w.pub_year || "—")}</span>
-                <span class="text-stone-400">· 被引 ${fmt(w.citations)} / 下载 ${fmt(w.downloads)}</span>
+                <span class="font-mono text-stone-400">${esc(w.pub_year || "—")}${w.issue ? `(${esc(w.issue)})` : ""}${w.pages ? `:${esc(w.pages)}` : ""}</span>
+                ${w.data_tier === "toc_catalog" ? `<span class="px-1.5 py-0.5 bg-white border border-stone-200 text-stone-500 text-[10px]">目录补采</span>` : `<span class="text-stone-400">· 引 ${fmt(w.citations)} / 载 ${fmt(w.downloads)}</span>`}
               </div>
               <div class="font-semibold text-sm text-[#111827] leading-snug">${esc(w.title)}</div>
               <div class="text-[11px] text-stone-600">${esc((w.authors || []).join("、"))}${w.first_institution ? ` · ${esc(w.first_institution)}` : ""}${w.province ? `（${esc(w.province)}）` : ""}</div>
@@ -1292,9 +1288,24 @@
     }
   }
 
+  function setTopicPane(pane) {
+    state.topicPane = pane === "methods" ? "methods" : "topics";
+    $("cn-pane-topics")?.classList.toggle("hidden", state.topicPane !== "topics");
+    $("cn-pane-methods")?.classList.toggle("hidden", state.topicPane !== "methods");
+    document.querySelectorAll(".cn-topic-pane-btn").forEach((b) => {
+      const on = b.dataset.cnTopicPane === state.topicPane;
+      b.classList.toggle("bg-[#002147]", on);
+      b.classList.toggle("text-white", on);
+      b.classList.toggle("text-[#374151]", !on);
+    });
+    if (state.topicPane === "methods") loadMethodsTheory();
+    else loadTopics();
+  }
+
   function switchView(view) {
-    // Map legacy view names seamlessly
-    const alias = { journals_topics: "topics", regions_insts: "community", authors: "community", funds_cited: "methods_theory" };
+    // Map legacy view names seamlessly into the streamlined 7-tab structure
+    const wantMethodsPane = view === "methods_theory" || view === "funds_cited";
+    const alias = { journals_topics: "topics", regions_insts: "community", authors: "community", funds_cited: "topics", methods_theory: "topics" };
     state.view = alias[view] || view || "overview";
     document.querySelectorAll(".cn-frontier-view").forEach((el) => el.classList.add("hidden"));
     $(`cn-frontier-view-${state.view}`)?.classList.remove("hidden");
@@ -1308,9 +1319,8 @@
     if (state.view === "overview") loadOverview();
     if (state.view === "search") loadSearch(state.searchPage || 1);
     if (state.view === "positioning") loadPositioning();
-    if (state.view === "topics") loadTopics();
+    if (state.view === "topics") setTopicPane(wantMethodsPane ? "methods" : state.topicPane);
     if (state.view === "community") loadCommunity();
-    if (state.view === "methods_theory") loadMethodsTheory();
     if (state.view === "compare_intl") loadCompareIntl();
     if (state.view === "quality") loadQuality();
   }
@@ -1333,8 +1343,24 @@
       document.querySelectorAll(".cn-frontier-sub-btn").forEach((btn) => {
         btn.addEventListener("click", () => switchView(btn.dataset.cnView));
       });
+      document.querySelectorAll(".cn-topic-pane-btn").forEach((btn) => {
+        btn.addEventListener("click", () => setTopicPane(btn.dataset.cnTopicPane));
+      });
+      $("cn-filter-more-btn")?.addEventListener("click", () => {
+        const panel = $("cn-filter-more-panel");
+        if (!panel) return;
+        const hidden = panel.classList.toggle("hidden");
+        $("cn-filter-more-btn").setAttribute("aria-expanded", String(!hidden));
+        $("cn-filter-more-btn").textContent = hidden ? "更多筛选 ▾" : "收起筛选 ▴";
+      });
+      $("cn-s-adv-btn")?.addEventListener("click", () => {
+        const panel = $("cn-s-adv-panel");
+        if (!panel) return;
+        const hidden = panel.classList.toggle("hidden");
+        $("cn-s-adv-btn").textContent = hidden ? "按刊群 / 学科 / 类型筛选 ▾" : "收起高级筛选 ▴";
+      });
       $("cn-frontier-apply")?.addEventListener("click", () => switchView(state.view));
-      ["cn-frontier-scope", "cn-frontier-domain", "cn-frontier-article-type", "cn-frontier-fund", "cn-frontier-exclude-general", "cn-frontier-exclude-lis", "cn-frontier-exclude-comm"].forEach((id) => {
+      ["cn-frontier-scope", "cn-frontier-data-mode", "cn-frontier-domain", "cn-frontier-article-type", "cn-frontier-fund", "cn-frontier-exclude-general", "cn-frontier-exclude-lis", "cn-frontier-exclude-comm"].forEach((id) => {
         $(id)?.addEventListener("change", () => switchView(state.view));
       });
       document.querySelectorAll(".cn-year-preset").forEach((btn) => {
@@ -1376,10 +1402,10 @@
         loadSearch(1);
       });
       $("cn-search-export-csv")?.addEventListener("click", () => {
-        window.location.href = `/api/cn-frontier/export/works.csv?${buildSearchParams(1, 25000)}`;
+        window.location.href = `/api/cn-frontier/export/works.csv?${buildSearchParams(1, 55000)}`;
       });
       $("cn-search-export-bib")?.addEventListener("click", () => {
-        window.location.href = `/api/cn-frontier/export/bibtex?${buildSearchParams(1, 25000)}`;
+        window.location.href = `/api/cn-frontier/export/bibtex?${buildSearchParams(1, 55000)}`;
       });
 
       $("cn-inst-type-filter")?.addEventListener("change", loadCommunity);

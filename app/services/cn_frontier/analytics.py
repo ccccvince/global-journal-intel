@@ -13,6 +13,7 @@ from .config import (
     CN_ARTICLE_TYPES,
     CN_ARTICLE_TYPE_LABELS,
     CN_CONCEPTS,
+    CN_DATA_MODES,
     CN_DISCIPLINES,
     CN_DISCIPLINE_LABELS,
     CN_DOMAINS,
@@ -39,7 +40,7 @@ from .config import (
 )
 from .db import get_cn_frontier_db
 
-CACHE_NS = "cn_v2:"
+CACHE_NS = "cn_v21:"
 
 _EFFECTIVE_SCOPE_SQL = """
 CASE
@@ -126,9 +127,14 @@ def _filters(
     q: str = "",
     q_mode: str = "or",
     exact_year: Optional[int] = None,
+    data_mode: str = "all",
 ) -> Tuple[str, List[Any]]:
     clauses = ["(j.id IS NULL OR j.enabled = 1)"]
     params: List[Any] = []
+    if data_mode == "full_meta":
+        clauses.append("w.data_tier = 'full_meta'")
+    elif data_mode == "toc_catalog":
+        clauses.append("w.data_tier = 'toc_catalog'")
     if exact_year is not None:
         clauses.append("w.pub_year = ?")
         params.append(int(exact_year))
@@ -234,8 +240,8 @@ def _filters(
             term_sqls = []
             for t in terms:
                 like = f"%{t}%"
-                term_sqls.append("(w.title LIKE ? OR w.abstract LIKE ? OR w.keywords_json LIKE ? OR w.authors_json LIKE ? OR w.journal_name LIKE ? OR w.doi LIKE ?)")
-                params.extend([like, like, like, like, like, like])
+                term_sqls.append("(w.title LIKE ? OR w.abstract LIKE ? OR w.keywords_json LIKE ? OR w.authors_json LIKE ? OR w.journal_name LIKE ? OR w.column_name LIKE ? OR w.doi LIKE ?)")
+                params.extend([like, like, like, like, like, like, like])
             joiner = " AND " if q_mode == "and" else " OR "
             clauses.append(f"({joiner.join(term_sqls)})")
 
@@ -250,10 +256,15 @@ def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str,
     row = conn.execute(
         f"""
         SELECT COUNT(*) AS total,
+               SUM(CASE WHEN w.data_tier = 'full_meta' THEN 1 ELSE 0 END) AS full_meta_count,
+               SUM(CASE WHEN w.data_tier = 'toc_catalog' THEN 1 ELSE 0 END) AS toc_catalog_count,
                SUM(CASE WHEN w.first_institution != '' THEN 1 ELSE 0 END) AS inst_covered,
                SUM(CASE WHEN w.province != '' THEN 1 ELSE 0 END) AS province_covered,
                SUM(CASE WHEN length(w.abstract) >= 15 THEN 1 ELSE 0 END) AS abstract_covered,
                SUM(CASE WHEN w.keywords_json != '[]' AND w.keywords_json != '' THEN 1 ELSE 0 END) AS keyword_covered,
+               SUM(CASE WHEN w.data_tier = 'full_meta' AND w.first_institution != '' THEN 1 ELSE 0 END) AS fm_inst_covered,
+               SUM(CASE WHEN w.data_tier = 'full_meta' AND length(w.abstract) >= 15 THEN 1 ELSE 0 END) AS fm_abstract_covered,
+               SUM(CASE WHEN w.data_tier = 'full_meta' AND w.keywords_json != '[]' AND w.keywords_json != '' THEN 1 ELSE 0 END) AS fm_keyword_covered,
                SUM(CASE WHEN w.citations > 0 THEN 1 ELSE 0 END) AS citation_nonzero,
                SUM(CASE WHEN w.downloads > 0 THEN 1 ELSE 0 END) AS download_nonzero,
                SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS fund_covered,
@@ -264,6 +275,8 @@ def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str,
         params,
     ).fetchone()
     tot = int(row["total"] or 0)
+    fm_tot = int(row["full_meta_count"] or 0)
+    toc_tot = int(row["toc_catalog_count"] or 0)
     m_cov = int(
         conn.execute(
             f"SELECT COUNT(DISTINCT w.id) {_base_from()} JOIN cn_work_methods wm ON wm.work_id = w.id WHERE {where}",
@@ -277,11 +290,13 @@ def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str,
         ).fetchone()[0]
     )
 
-    def _r(n: int) -> float:
-        return round(int(n or 0) / tot, 4) if tot else 0.0
+    def _r(n: int, d: int = tot) -> float:
+        return round(int(n or 0) / d, 4) if d else 0.0
 
     return {
         "total": tot,
+        "full_meta_count": fm_tot,
+        "toc_catalog_count": toc_tot,
         "inst_covered": int(row["inst_covered"] or 0),
         "inst_rate": _r(row["inst_covered"]),
         "province_covered": int(row["province_covered"] or 0),
@@ -290,6 +305,9 @@ def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str,
         "abstract_rate": _r(row["abstract_covered"]),
         "keyword_covered": int(row["keyword_covered"] or 0),
         "keyword_rate": _r(row["keyword_covered"]),
+        "full_meta_inst_rate": _r(row["fm_inst_covered"], fm_tot),
+        "full_meta_abstract_rate": _r(row["fm_abstract_covered"], fm_tot),
+        "full_meta_keyword_rate": _r(row["fm_keyword_covered"], fm_tot),
         "citation_nonzero": int(row["citation_nonzero"] or 0),
         "citation_rate": _r(row["citation_nonzero"]),
         "download_nonzero": int(row["download_nonzero"] or 0),
@@ -311,51 +329,47 @@ def _build_diagnostics(
     article_types: List[Dict[str, Any]],
     layer_purity: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Build the 7-dimension Disciplinary Positioning Diagnostic Board dynamically from real data."""
-    obj_map = {x["code"]: x for x in objects}
-    at_map = {x["code"]: x for x in article_types}
-    journal_share = obj_map.get("journal", {}).get("share", 0.0)
-    book_share = obj_map.get("book", {}).get("share", 0.0)
-    emp_theory_share = at_map.get("empirical", {}).get("share", 0.0) + at_map.get("theoretical", {}).get("share", 0.0)
-    ind_policy_share = at_map.get("industry", {}).get("share", 0.0) + at_map.get("policy", {}).get("share", 0.0)
+    """Build concise, dual-layer-aware disciplinary positioning diagnostics (4 crisp signals)."""
+    spec_objs = [x for x in objects if x["code"] not in ("general_pub", "other_comm")]
+    spec_obj_tot = max(sum(x["works"] for x in spec_objs), 1)
+    obj_map = {x["code"]: x["works"] for x in spec_objs}
+    journal_share = obj_map.get("journal", 0) / spec_obj_tot
+    book_share = obj_map.get("book", 0) / spec_obj_tot
+
+    typed_ats = [x for x in article_types if x["code"] != "toc_pending"]
+    typed_tot = max(sum(x["works"] for x in typed_ats), 1)
+    at_map = {x["code"]: x["works"] for x in typed_ats}
+    emp_theory_share = (at_map.get("empirical", 0) + at_map.get("theoretical", 0)) / typed_tot
+    ind_policy_share = (at_map.get("industry", 0) + at_map.get("policy", 0)) / typed_tot
+
     rec_j = cov.get("recent_2024_2026_journals", 0)
+    fm_n = cov.get("full_meta_count", 0)
+    toc_n = cov.get("toc_catalog_count", 0)
 
     return [
         {
-            "dim": "对象集中度",
-            "metric": f"期刊对象占比 {journal_share*100:.1f}% · 图书/专著 {book_share*100:.1f}%",
+            "dim": "对象结构",
+            "metric": f"期刊 {journal_share*100:.1f}% · 图书 {book_share*100:.1f}%",
             "level": "warn" if journal_share >= 0.35 else "ok",
-            "signal": "高度“期刊中心化”，学术期刊/科技期刊研究占主导，图书、出版社经营与阅读史相对偏少" if journal_share >= 0.35 else "研究对象分布相对均衡，兼顾期刊、图书与数字平台",
+            "signal": "已细分对象中期刊占比偏高，图书与出版企业研究相对偏少" if journal_share >= 0.35 else "期刊、图书与数字平台研究分布相对均衡",
         },
         {
-            "dim": "研究文本结构",
-            "metric": f"实证+理论 {emp_theory_share*100:.1f}% vs 行业实务+政策 {ind_policy_share*100:.1f}%",
+            "dim": "文本实证度",
+            "metric": f"实证+理论 {emp_theory_share*100:.1f}% · 实务+政策 {ind_policy_share*100:.1f}%",
             "level": "warn" if ind_policy_share >= 0.55 else "ok",
-            "signal": "行业办刊经验与政策对策类文本占比较高，分析学科知识增量时建议按文章类型拆分统计" if ind_policy_share >= 0.55 else "实证与理论研究占比稳健",
+            "signal": "按已判定题录计算（已剥离目录待补摘要记录）",
         },
         {
-            "dim": "方法与理论供给",
-            "metric": f"方法可识别 {cov['method_rate']*100:.1f}% · 理论显式提及 {cov['theory_rate']*100:.1f}%",
-            "level": "warn" if cov["theory_rate"] < 0.15 or cov["method_rate"] < 0.30 else "ok",
-            "signal": "部分早期文献缺摘要导致方法/理论识别偏低；同时反映出版学本土理论显式建构仍有提升空间",
+            "dim": "数据分层",
+            "metric": f"完整题录 {fm_n:,} · 目录补采 {toc_n:,}",
+            "level": "ok" if fm_n > 0 else "warn",
+            "signal": f"完整题录摘要 {cov.get('full_meta_abstract_rate', 0)*100:.0f}% / 机构 {cov.get('full_meta_inst_rate', 0)*100:.0f}%，可一键切换仅看完整题录",
         },
         {
-            "dim": "机构与被引覆盖",
-            "metric": f"机构覆盖 {cov['inst_rate']*100:.1f}% · 被引非零 {cov['citation_rate']*100:.1f}%",
-            "level": "warn" if cov["inst_rate"] < 0.5 or cov["citation_rate"] < 0.3 else "ok",
-            "signal": "机构与被引元数据覆盖不足时请勿将低均被引视为学术质量，榜单均已标注有效样本分母",
-        },
-        {
-            "dim": "2024–2026 采集覆盖",
-            "metric": f"近三年活跃入库 {rec_j} 刊（摘要覆盖 {cov['abstract_rate']*100:.1f}%）",
-            "level": "warn" if rec_j < 15 else "ok",
-            "signal": "部分新传/普刊 2022 后开放接口缺失，看近年增速前请先核对「数据质量与覆盖矩阵」" if rec_j < 15 else "近三年跨层覆盖较充分，可开展年度趋势比较",
-        },
-        {
-            "dim": "跨刊边界过滤",
-            "metric": f"传媒综合普刊(6刊)+图情/新传按论文级逐篇判定",
-            "level": "ok",
-            "signal": "已取消传媒综合普刊整刊纳入，同步收窄误收（如影视影评）并拓宽书刊/读库等漏收召回",
+            "dim": "近三年覆盖",
+            "metric": f"2024–2026 活跃 {rec_j} 刊",
+            "level": "ok" if rec_j >= 35 else "warn",
+            "signal": "49 种现刊近三年目录已全面覆盖（含 6 刊传媒普刊逐篇过滤）" if rec_j >= 35 else "部分期刊近三年待补录，请查看「数据覆盖」",
         },
     ]
 
@@ -370,6 +384,8 @@ def get_cn_meta() -> Dict[str, Any]:
                     (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND ({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing') AS core_works,
                     (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_relevance = 'direct') AS direct_works,
                     (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_relevance != 'noise') AS research_works,
+                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.data_tier = 'full_meta') AS full_meta_works,
+                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.data_tier = 'toc_catalog') AS toc_catalog_works,
                     (SELECT COUNT(*) FROM cn_journals WHERE enabled = 1) AS enabled_journals,
                     (SELECT COUNT(*) FROM cn_import_batches) AS batch_count,
                     (SELECT MIN(pub_year) FROM cn_works WHERE pub_year > 0) AS min_year,
@@ -407,6 +423,7 @@ def get_cn_meta() -> Dict[str, Any]:
         "layers": CN_LAYERS,
         "layer_order": CN_LAYER_ORDER,
         "scope_modes": CN_SCOPE_MODES,
+        "data_modes": CN_DATA_MODES,
         "relevance_levels": CN_RELEVANCE_LEVELS,
         "article_types": [{"code": c, "name": n, "desc": d} for c, n, d in CN_ARTICLE_TYPES],
         "research_objects": [{"code": c, "name": n} for c, n, _ in CN_RESEARCH_OBJECTS],
@@ -425,12 +442,13 @@ def get_cn_meta() -> Dict[str, Any]:
     }
 
 
-def _compute_cn_prisma(conn, from_year: int, to_year: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def _compute_cn_prisma(conn, from_year: int, to_year: int, data_mode: str = "all") -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    tier_sql = " AND w.data_tier = 'full_meta'" if data_mode == "full_meta" else (" AND w.data_tier = 'toc_catalog'" if data_mode == "toc_catalog" else "")
     rows = conn.execute(
         f"""
         SELECT w.layer, w.pub_relevance, ({_EFFECTIVE_SCOPE_SQL}) AS eff, COUNT(*) AS cnt
         {_base_from()}
-        WHERE (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?) AND (j.id IS NULL OR j.enabled = 1)
+        WHERE (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?) AND (j.id IS NULL OR j.enabled = 1){tier_sql}
         GROUP BY w.layer, w.pub_relevance, eff
         """,
         [from_year, to_year],
@@ -494,8 +512,9 @@ def get_cn_overview(
     fund_level: str = "",
     article_type: str = "",
     research_object: str = "",
+    data_mode: str = "all",
 ) -> Dict[str, Any]:
-    key = f"ov|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{article_type}|{research_object}"
+    key = f"ov|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{article_type}|{research_object}|{data_mode}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -504,7 +523,7 @@ def get_cn_overview(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level,
-        article_type=article_type, research_object=research_object,
+        article_type=article_type, research_object=research_object, data_mode=data_mode,
     )
     with get_cn_frontier_db() as conn:
         totals = dict(
@@ -598,7 +617,7 @@ def get_cn_overview(
         ]
         article_types.sort(key=lambda x: x["works"], reverse=True)
 
-        prisma, layer_purity = _compute_cn_prisma(conn, from_year, to_year)
+        prisma, layer_purity = _compute_cn_prisma(conn, from_year, to_year, data_mode=data_mode)
 
     diagnostics = _build_diagnostics(w_cnt, cov, research_objects, article_types, layer_purity)
 
@@ -622,23 +641,25 @@ def get_cn_positioning(
     from_year: int = 2016,
     to_year: int = 2026,
     exclude_general: bool = False,
+    data_mode: str = "all",
 ) -> Dict[str, Any]:
     """Disciplinary positioning analytics: publishing studies in communication & LIS, objects, article types, orientations & boundary cases."""
-    key = f"pos|{from_year}|{to_year}|{int(exclude_general)}"
+    key = f"pos|{from_year}|{to_year}|{int(exclude_general)}|{data_mode}"
     cached = _cache_get(key)
     if cached:
         return cached
 
-    comm_core_where = "w.layer = 'cn_l4_comm' AND w.pub_relevance != 'noise'"
+    tier_sql = " AND w.data_tier = 'full_meta'" if data_mode == "full_meta" else (" AND w.data_tier = 'toc_catalog'" if data_mode == "toc_catalog" else "")
+    comm_core_where = f"w.layer = 'cn_l4_comm' AND w.pub_relevance != 'noise'{tier_sql}"
     comm_ext_list = sorted(COMM_EXTENDED_JOURNALS)
     comm_ext_placeholders = ",".join("?" for _ in comm_ext_list)
-    comm_ext_where = f"(w.layer = 'cn_l4_comm' OR w.journal_name IN ({comm_ext_placeholders})) AND w.pub_relevance != 'noise'"
-    lis_where = "w.layer = 'cn_l3_lis' AND w.pub_relevance != 'noise'"
+    comm_ext_where = f"(w.layer = 'cn_l4_comm' OR w.journal_name IN ({comm_ext_placeholders})) AND w.pub_relevance != 'noise'{tier_sql}"
+    lis_where = f"w.layer = 'cn_l3_lis' AND w.pub_relevance != 'noise'{tier_sql}"
 
     pub_where, pub_params = _filters(
-        scope_mode="filtered", from_year=from_year, to_year=to_year, exclude_general=exclude_general
+        scope_mode="filtered", from_year=from_year, to_year=to_year, exclude_general=exclude_general, data_mode=data_mode
     )
-    yr_clause = "(w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?) AND (j.id IS NULL OR j.enabled = 1)"
+    yr_clause = f"(w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?) AND (j.id IS NULL OR j.enabled = 1){tier_sql}"
 
     with get_cn_frontier_db() as conn:
         all_pub_total = int(conn.execute(f"SELECT COUNT(*) {_base_from()} WHERE {pub_where}", pub_params).fetchone()[0])
@@ -750,8 +771,9 @@ def get_cn_positioning(
             pub_params,
         ).fetchall()
         or_map = {r["research_orientation"]: int(r["works"]) for r in or_rows}
+        or_valid_denom = max(sum(or_map.get(c, 0) for c, _, _ in CN_ORIENTATIONS), 1)
         orientations = [
-            {"code": c, "name": n, "desc": d, "works": or_map.get(c, 0), "share": round(or_map.get(c, 0) / max(all_pub_total, 1), 4)}
+            {"code": c, "name": n, "desc": d, "works": or_map.get(c, 0), "share": round(or_map.get(c, 0) / or_valid_denom, 4)}
             for c, n, d in CN_ORIENTATIONS
         ]
 
@@ -793,7 +815,7 @@ def get_cn_positioning(
         ).fetchall()
 
         cov = _compute_metadata_coverage(conn, pub_where, pub_params)
-        _, purity = _compute_cn_prisma(conn, from_year, to_year)
+        _, purity = _compute_cn_prisma(conn, from_year, to_year, data_mode=data_mode)
 
     diagnostics = _build_diagnostics(all_pub_total, cov, research_objects, article_types, purity)
 
@@ -856,8 +878,9 @@ def get_cn_journals_and_topics(
     domain_code: str = "",
     method_code: str = "",
     fund_level: str = "",
+    data_mode: str = "all",
 ) -> Dict[str, Any]:
-    key = f"jt|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}"
+    key = f"jt|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -865,7 +888,7 @@ def get_cn_journals_and_topics(
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
-        domain_code=domain_code, method_code=method_code, fund_level=fund_level,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
     r_start, r_yrs, b_start, b_yrs = _window_splits(from_year, to_year)
     with get_cn_frontier_db() as conn:
@@ -1085,8 +1108,9 @@ def get_cn_regions_and_insts(
     method_code: str = "",
     fund_level: str = "",
     inst_type: str = "",
+    data_mode: str = "all",
 ) -> Dict[str, Any]:
-    key = f"ri|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{inst_type}"
+    key = f"ri|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{inst_type}|{data_mode}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -1094,7 +1118,7 @@ def get_cn_regions_and_insts(
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
-        domain_code=domain_code, method_code=method_code, fund_level=fund_level, inst_type=inst_type,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level, inst_type=inst_type, data_mode=data_mode,
     )
     with get_cn_frontier_db() as conn:
         total_works = conn.execute(f"SELECT COUNT(*) {_base_from()} WHERE {where}", params).fetchone()[0]
@@ -1240,8 +1264,9 @@ def get_cn_authors(
     method_code: str = "",
     fund_level: str = "",
     sort_by: str = "works",
+    data_mode: str = "all",
 ) -> Dict[str, Any]:
-    key = f"au|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{sort_by}"
+    key = f"au|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{sort_by}|{data_mode}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -1249,7 +1274,7 @@ def get_cn_authors(
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
-        domain_code=domain_code, method_code=method_code, fund_level=fund_level,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
     order = "citations DESC, works DESC" if sort_by == "citations" else ("downloads DESC, works DESC" if sort_by == "downloads" else "works DESC, citations DESC")
     with get_cn_frontier_db() as conn:
@@ -1318,8 +1343,9 @@ def get_cn_funds_and_cited(
     method_code: str = "",
     fund_level: str = "",
     metric: str = "citations",
+    data_mode: str = "all",
 ) -> Dict[str, Any]:
-    key = f"fc|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{metric}"
+    key = f"fc|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{metric}|{data_mode}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -1327,7 +1353,7 @@ def get_cn_funds_and_cited(
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
-        domain_code=domain_code, method_code=method_code, fund_level=fund_level,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
     order = "w.downloads DESC, w.citations DESC" if metric == "downloads" else ("w.pub_year DESC, w.citations DESC" if metric == "recent" else "w.citations DESC, w.downloads DESC")
     with get_cn_frontier_db() as conn:
@@ -1447,6 +1473,7 @@ def get_cn_compare_intl(
     domain_code: str = "",
     method_code: str = "",
     fund_level: str = "",
+    data_mode: str = "all",
 ) -> Dict[str, Any]:
     """Verified Sino-Foreign comparison using SQL COUNT(DISTINCT work_id) on verified T01–T28 codes + 4-orientation profile."""
     from ..frontier.analytics import _filters as intl_filters
@@ -1456,7 +1483,7 @@ def get_cn_compare_intl(
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
-        domain_code=domain_code, method_code=method_code, fund_level=fund_level,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
     bucket_to_cn_topics: Dict[str, List[str]] = defaultdict(list)
     for tc, _, b, _ in CN_TOPICS:
@@ -1539,29 +1566,31 @@ def get_cn_compare_intl(
     # Sort direct & partial comparable buckets by diff descending, keeping unmapped cleanly at the bottom
     rows.sort(key=lambda x: (x["comparability"] == "unmapped", -(x["diff_cn_minus_intl"] if x["diff_cn_minus_intl"] is not None else -99)))
 
+    cn_orient_valid = sum(cn_orient_map.get(ocode, 0) for ocode, _, _ in CN_ORIENTATIONS)
     orientation_compare = [
         {
             "code": ocode,
             "label": olabel,
             "cn_works": cn_orient_map.get(ocode, 0),
-            "cn_share": round(cn_orient_map.get(ocode, 0) / max(cn_total, 1), 4) if cn_total else 0.0,
+            "cn_share": round(cn_orient_map.get(ocode, 0) / max(cn_orient_valid, 1), 4) if cn_orient_valid else 0.0,
             "intl_works": intl_orient_map.get(ocode, 0),
             "intl_share": round(intl_orient_map.get(ocode, 0) / max(intl_total, 1), 4) if intl_total else 0.0,
         }
         for ocode, olabel, _ in CN_ORIENTATIONS
     ]
 
-    filter_applied = bool(domain_code or method_code or fund_level)
+    filter_applied = bool(domain_code or method_code or fund_level or data_mode == "full_meta")
     filter_note = (
-        "已同步应用国内领域/方法/基金筛选（国内分母随之收窄，国际侧保持 L1+L2 同年份全量参照）"
+        "已同步应用国内筛选条件（研究取向按已判定题录分母计算，国际侧保持 L1+L2 同年份参照）"
         if filter_applied
-        else "国内与国际均采用同年份窗口全量可比口径，多议题合并已按论文 ID 严格去重"
+        else f"同年份可比口径，多议题按论文 ID 去重；研究取向基于有效已判定样本 {cn_orient_valid:,} 篇（不含目录待补摘要项）"
     )
 
     return {
         "from_year": from_year,
         "to_year": to_year,
         "cn_total_works": cn_total,
+        "cn_orient_valid_works": cn_orient_valid,
         "intl_total_works": intl_total,
         "filter_applied": filter_applied,
         "filter_note": filter_note,
@@ -1570,13 +1599,14 @@ def get_cn_compare_intl(
     }
 
 
-def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026) -> Dict[str, Any]:
-    """50-journal x year coverage heatmap matrix + per-journal metadata completeness audit."""
-    key = f"qm|{from_year}|{to_year}"
+def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode: str = "all") -> Dict[str, Any]:
+    """49-journal x year coverage heatmap matrix + per-journal metadata completeness audit."""
+    key = f"qm|{from_year}|{to_year}|{data_mode}"
     cached = _cache_get(key)
     if cached:
         return cached
 
+    tier_sql = " AND w.data_tier = 'full_meta'" if data_mode == "full_meta" else (" AND w.data_tier = 'toc_catalog'" if data_mode == "toc_catalog" else "")
     years = list(range(from_year, to_year + 1))
     with get_cn_frontier_db() as conn:
         j_rows = conn.execute(
@@ -1588,7 +1618,7 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026) -> Dict[st
                    COUNT(*) AS total,
                    SUM(CASE WHEN ({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing' THEN 1 ELSE 0 END) AS included
             {_base_from()}
-            WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_year BETWEEN ? AND ?
+            WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_year BETWEEN ? AND ?{tier_sql}
             GROUP BY w.journal_name, w.pub_year
             """,
             [from_year, to_year],
@@ -1597,6 +1627,8 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026) -> Dict[st
             f"""
             SELECT w.journal_name,
                    COUNT(*) AS raw_works,
+                   SUM(CASE WHEN w.data_tier = 'full_meta' THEN 1 ELSE 0 END) AS full_meta_works,
+                   SUM(CASE WHEN w.data_tier = 'toc_catalog' THEN 1 ELSE 0 END) AS toc_catalog_works,
                    SUM(CASE WHEN ({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing' THEN 1 ELSE 0 END) AS included_works,
                    MIN(CASE WHEN w.pub_year > 0 THEN w.pub_year END) AS min_year,
                    MAX(CASE WHEN w.pub_year > 0 THEN w.pub_year END) AS max_year,
@@ -1608,12 +1640,16 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026) -> Dict[st
                    SUM(CASE WHEN w.downloads > 0 THEN 1 ELSE 0 END) AS dl_cnt,
                    SUM(CASE WHEN w.fund_level != 'unfunded' THEN 1 ELSE 0 END) AS fund_cnt
             {_base_from()}
-            WHERE (j.id IS NULL OR j.enabled = 1) AND (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?)
+            WHERE (j.id IS NULL OR j.enabled = 1) AND (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?){tier_sql}
             GROUP BY w.journal_name
             """,
             [from_year, to_year, from_year, to_year],
         ).fetchall()
-        global_cov = _compute_metadata_coverage(conn, "(j.id IS NULL OR j.enabled = 1) AND (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?)", [from_year, to_year])
+        global_cov = _compute_metadata_coverage(
+            conn,
+            f"(j.id IS NULL OR j.enabled = 1) AND (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?){tier_sql}",
+            [from_year, to_year],
+        )
 
     cells_by_j: Dict[str, Dict[int, Dict[str, int]]] = defaultdict(dict)
     for r in cell_rows:
@@ -1662,7 +1698,10 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026) -> Dict[st
                 "has_oa_portal": bool(cfg.get("oa_archive_url")),
                 "has_openalex": bool(cfg.get("openalex_source_id")),
                 "raw_works": raw_w,
+                "full_meta_works": int(au.get("full_meta_works") or 0),
+                "toc_catalog_works": int(au.get("toc_catalog_works") or 0),
                 "included_works": inc_w,
+                "issn": j["issn"] or "",
                 "inclusion_rate": _pct(inc_w),
                 "min_year": au.get("min_year") or 0,
                 "max_year": au.get("max_year") or 0,
@@ -1720,6 +1759,7 @@ def list_cn_works(
     q: str = "",
     q_mode: str = "or",
     exact_year: Optional[int] = None,
+    data_mode: str = "all",
     sort_by: str = "year_desc",
     page: int = 1,
     per_page: int = 25,
@@ -1734,7 +1774,7 @@ def list_cn_works(
         domain_code=domain_code, topic_code=topic_code, method_code=method_code,
         fund_level=fund_level, province=province, inst_type=inst_type,
         journal_id=journal_id, institution=institution, author_name=author_name,
-        keyword=keyword, q=q, q_mode=q_mode, exact_year=exact_year,
+        keyword=keyword, q=q, q_mode=q_mode, exact_year=exact_year, data_mode=data_mode,
     )
     order_sql = (
         "w.citations DESC, w.downloads DESC, w.pub_year DESC"
@@ -1747,6 +1787,7 @@ def list_cn_works(
         rows = conn.execute(
             f"""
             SELECT w.id, w.title, w.journal_name, w.layer, w.core_tier, w.pub_year, w.pub_date,
+                   w.issue, w.pages, w.column_name, w.data_tier,
                    w.authors_json, w.institutions_json, w.first_institution, w.province, w.inst_type,
                    w.keywords_json, w.abstract, w.fund_raw, w.fund_level, w.citations, w.downloads,
                    w.doi, w.cnki_url, w.pub_relevance, w.article_type, w.research_object, w.research_orientation,

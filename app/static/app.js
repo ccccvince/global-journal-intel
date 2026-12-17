@@ -306,12 +306,12 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   const heading = document.getElementById("frontier-main-heading");
   const desc = document.getElementById("frontier-main-desc");
   if (heading) {
-    heading.textContent = target === "cn" ? "中国国内出版学研究前沿工作区" : "全球出版学研究前沿工作区";
+    heading.textContent = target === "cn" ? "中国出版学研究工作区" : "全球出版学研究工作区";
   }
   if (desc) {
     desc.textContent = target === "cn"
-      ? "定位为以出版学为中心的跨学科观察与学科定位平台：覆盖 50 种出版、图情与新闻传播期刊，将发表渠道与论文级归属彻底分离，开放新闻传播学全量检索、学科定位诊断、逐刊覆盖热力审计与严格去重的中外学科画像对照。"
-      : "收录 16 种核心与交叉期刊（L1 出版学专业刊 6 种 + L2 邻近交叉刊 10 种），全面开放期刊前沿、国家分布、作者合作、高被引论文、知识流动、南北对比与研究方法分析。点击图表或列表条目可直接下钻论文与导出数据。";
+      ? "49 种国内出版、图情与新传期刊，区分完整题录与目录补采，支持跨学科文献检索、学科定位与中外对照。"
+      : "16 种国际期刊（L1 核心 6 刊 + L2 交叉 10 刊），支持前沿分析、文献下钻与数据导出。";
   }
   document.querySelectorAll(".frontier-region-btn").forEach((btn) => {
     const on = btn.dataset.frontierRegion === target;
@@ -325,7 +325,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
     } else if (!state.cnFrontierLoading) {
       state.cnFrontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/cn_frontier.js?v=20261216_05";
+      script.src = "/static/cn_frontier.js?v=20261217_01";
       script.onload = () => {
         state.cnFrontierLoading = false;
         window.CnFrontierWorkspace?.mount(cnSubView);
@@ -4437,7 +4437,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261216_03", "/static/cn_frontier.js?v=20261216_05", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261216_03", "/static/cn_frontier.js?v=20261217_01", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";

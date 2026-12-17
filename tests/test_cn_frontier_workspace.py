@@ -172,11 +172,17 @@ def run_all_tests() -> None:
         with TestClient(app) as client:
             # 1. Guest can access CN meta & 50 built-in 4-layer journals; admin endpoints reject guests (401)
             meta0 = client.get("/api/cn-frontier/meta").json()
-            assert meta0["counts"]["enabled_journals"] == 50, meta0["counts"]
+            assert meta0["counts"]["enabled_journals"] == 49, meta0["counts"]
             assert meta0["layer_journal_counts"]["cn_l1_core"] == 10
-            assert meta0["layer_journal_counts"]["cn_l2_general"] == 14
+            assert meta0["layer_journal_counts"]["cn_l2_general"] == 13
             assert meta0["layer_journal_counts"]["cn_l3_lis"] == 13
             assert meta0["layer_journal_counts"]["cn_l4_comm"] == 13
+            j_issn = {j["name"]: j["issn"] for j in meta0["journals"]}
+            assert j_issn["全球传媒学刊"] == "2095-9516"
+            assert j_issn["传播与版权"] == "2096-8078"
+            assert j_issn["编辑学刊"] == "1007-3884"
+            assert j_issn["文献与数据学报"] == "2096-6695"
+            assert "大学出版" not in j_issn
             assert client.get("/api/admin/cn-frontier/batches").status_code == 401
             assert client.post("/api/admin/cn-frontier/reclassify").status_code == 401
             assert client.post("/api/admin/cn-frontier/sync").status_code == 401
@@ -224,7 +230,7 @@ def run_all_tests() -> None:
             ov = client.get("/api/cn-frontier/overview?scope_mode=filtered&from_year=2020&to_year=2026").json()
             assert ov["totals"]["works"] == 7, ov["totals"]
             assert len(ov["prisma"]) == 5 and ov["prisma"][-1]["output_count"] == 7
-            assert len(ov["diagnostics"]) >= 5 and "metadata_coverage" in ov
+            assert len(ov["diagnostics"]) == 4 and "metadata_coverage" in ov
             purity = {p["layer"]: p for p in ov["layer_purity"]}
             assert purity["cn_l1_core"]["included"] == 2 and purity["cn_l1_core"]["raw_count"] == 3  # 1 noise filtered
             assert purity["cn_l2_general"]["included"] == 2 and purity["cn_l2_general"]["raw_count"] == 3  # 血观音 properly filtered!
@@ -260,7 +266,7 @@ def run_all_tests() -> None:
             assert any("血观音" in x["title"] for x in pos["boundary_examples"]["filtered_out_hybrid"]), pos["boundary_examples"]
 
             qm = client.get("/api/cn-frontier/quality-matrix?from_year=2020&to_year=2026").json()
-            assert qm["enabled_journals"] == 50 and len(qm["journals"]) == 50 and len(qm["years"]) == 7
+            assert qm["enabled_journals"] == 49 and len(qm["journals"]) == 49 and len(qm["years"]) == 7
 
             # 6. Provinces, institutions & co-authorship graph (中国科学院 must be research_inst, NOT university!)
             ri = client.get("/api/cn-frontier/regions-insts?from_year=2020&to_year=2026").json()
@@ -290,6 +296,21 @@ def run_all_tests() -> None:
             bib_r = client.get("/api/cn-frontier/export/bibtex?from_year=2020&to_year=2026")
             assert bib_r.status_code == 200 and "@article{cn_pub_" in bib_r.text
 
+            # 8b. Verify dual-layer data_mode filtering & same-title-different-author TOC preservation
+            from app.services.cn_frontier.importer import persist_cn_records
+            toc_res = persist_cn_records(
+                [
+                    {"title": "人工智能时代科技期刊预防学术不端行为的策略研究", "journal_name": "传播与版权", "pub_year": 2025, "authors": ["刘倩倩"], "issue": "2", "pages": "17-19", "column_name": "编辑出版", "data_tier": "toc_catalog"},
+                    {"title": "人工智能时代科技期刊预防学术不端行为的策略研究", "journal_name": "传播与版权", "pub_year": 2025, "authors": ["王玥兮", "周婵"], "issue": "10", "pages": "34-36", "column_name": "编辑出版", "data_tier": "toc_catalog"},
+                ],
+                filename="toc_test.csv",
+                source_format="cnki_toc_seed",
+                data_tier="toc_catalog",
+            )
+            assert toc_res["inserted"] == 2, toc_res
+            assert client.get("/api/cn-frontier/overview?scope_mode=filtered&data_mode=full_meta&from_year=2020&to_year=2026").json()["totals"]["works"] == 7
+            assert client.get("/api/cn-frontier/overview?scope_mode=filtered&data_mode=all&from_year=2020&to_year=2026").json()["totals"]["works"] == 9
+
             # 9. Admin add custom journal + reclassify + delete batch rollback
             add_j = client.post(
                 "/api/admin/cn-frontier/journals",
@@ -298,7 +319,7 @@ def run_all_tests() -> None:
             )
             assert add_j.status_code == 200
             recls = client.post("/api/admin/cn-frontier/reclassify", cookies=admin_cookie)
-            assert recls.status_code == 200 and recls.json()["processed"] == 11
+            assert recls.status_code == 200 and recls.json()["processed"] == 13
 
             # 10. Frontend HTML & JS assets check
             home = client.get("/")

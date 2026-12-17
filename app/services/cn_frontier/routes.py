@@ -74,12 +74,13 @@ def cn_frontier_overview(
     fund_level: str = Query(""),
     article_type: str = Query(""),
     research_object: str = Query(""),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
     return get_cn_overview(
         scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
-        domain_code, method_code, fund_level, article_type, research_object,
+        domain_code, method_code, fund_level, article_type, research_object, data_mode,
     )
 
 
@@ -89,11 +90,12 @@ def cn_frontier_positioning(
     from_year: int = Query(2016, ge=1980, le=2100),
     to_year: int = Query(2026, ge=1980, le=2100),
     exclude_general: bool = Query(False),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     if from_year > to_year:
         raise HTTPException(status_code=400, detail="起始年份不能晚于结束年份")
-    return get_cn_positioning(from_year=from_year, to_year=to_year, exclude_general=exclude_general)
+    return get_cn_positioning(from_year=from_year, to_year=to_year, exclude_general=exclude_general, data_mode=data_mode)
 
 
 @cn_router.get("/quality-matrix")
@@ -101,11 +103,12 @@ def cn_frontier_quality_matrix(
     request: Request,
     from_year: int = Query(2016, ge=1980, le=2100),
     to_year: int = Query(2026, ge=1980, le=2100),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     if from_year > to_year:
         raise HTTPException(status_code=400, detail="起始年份不能晚于结束年份")
-    return get_cn_quality_matrix(from_year=from_year, to_year=to_year)
+    return get_cn_quality_matrix(from_year=from_year, to_year=to_year, data_mode=data_mode)
 
 
 @cn_router.get("/journals-topics")
@@ -120,10 +123,11 @@ def cn_frontier_journals_topics(
     domain_code: str = Query(""),
     method_code: str = Query(""),
     fund_level: str = Query(""),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
-    return get_cn_journals_and_topics(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level)
+    return get_cn_journals_and_topics(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, data_mode)
 
 
 @cn_router.get("/regions-insts")
@@ -139,10 +143,11 @@ def cn_frontier_regions_insts(
     method_code: str = Query(""),
     fund_level: str = Query(""),
     inst_type: str = Query(""),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
-    return get_cn_regions_and_insts(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, inst_type)
+    return get_cn_regions_and_insts(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, inst_type, data_mode)
 
 
 @cn_router.get("/authors")
@@ -158,10 +163,11 @@ def cn_frontier_authors(
     method_code: str = Query(""),
     fund_level: str = Query(""),
     sort_by: str = Query("works", pattern="^(works|citations|downloads)$"),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
-    return get_cn_authors(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, sort_by)
+    return get_cn_authors(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, sort_by, data_mode)
 
 
 @cn_router.get("/funds-cited")
@@ -177,10 +183,11 @@ def cn_frontier_funds_cited(
     method_code: str = Query(""),
     fund_level: str = Query(""),
     metric: str = Query("citations", pattern="^(citations|downloads|recent)$"),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
-    return get_cn_funds_and_cited(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, metric)
+    return get_cn_funds_and_cited(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, metric, data_mode)
 
 
 @cn_router.get("/compare-intl")
@@ -195,12 +202,13 @@ def cn_frontier_compare_intl(
     domain_code: str = Query(""),
     method_code: str = Query(""),
     fund_level: str = Query(""),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
     return get_cn_compare_intl(
         scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
-        domain_code, method_code, fund_level,
+        domain_code, method_code, fund_level, data_mode,
     )
 
 
@@ -234,6 +242,7 @@ def cn_frontier_works(
     q: str = Query(""),
     q_mode: str = Query("or", pattern="^(or|and)$"),
     exact_year: Optional[int] = Query(None, ge=1980, le=2100),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
     sort_by: str = Query("year_desc", pattern="^(year_desc|citations|downloads)$"),
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=1, le=100),
@@ -249,8 +258,8 @@ def cn_frontier_works(
         domain_code=domain_code, topic_code=topic_code, method_code=method_code,
         fund_level=fund_level, province=province, inst_type=inst_type,
         journal_id=journal_id, institution=institution, author_name=author_name,
-        keyword=keyword, q=q, q_mode=q_mode, exact_year=exact_year, sort_by=sort_by,
-        page=page, per_page=per_page,
+        keyword=keyword, q=q, q_mode=q_mode, exact_year=exact_year, data_mode=data_mode,
+        sort_by=sort_by, page=page, per_page=per_page,
     )
 
 
@@ -276,6 +285,7 @@ def export_cn_works_csv(
     q: str = Query(""),
     q_mode: str = Query("or", pattern="^(or|and)$"),
     exact_year: Optional[int] = Query(None, ge=1980, le=2100),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Response:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
@@ -286,15 +296,16 @@ def export_cn_works_csv(
         pub_relevance=pub_relevance, article_type=article_type, research_object=research_object,
         discipline_code=discipline_code, domain_code=domain_code, method_code=method_code,
         fund_level=fund_level, journal_id=journal_id, q=q, q_mode=q_mode, exact_year=exact_year,
-        page=1, per_page=25000,
+        data_mode=data_mode, page=1, per_page=55000,
     )
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["题名", "期刊", "渠道层级", "论文相关性", "文章类型", "研究对象", "多学科归属", "年份", "作者", "第一机构", "省份", "关键词", "基金级别", "被引", "下载", "DOI"])
+    writer.writerow(["题名", "期刊", "渠道层级", "数据层级", "论文相关性", "文章类型", "研究对象", "多学科归属", "年份", "期号", "页码", "栏目", "作者", "第一机构", "省份", "关键词", "基金级别", "被引", "下载", "DOI"])
     for w in data["items"]:
         writer.writerow([
-            w["title"], w["journal_name"], w["layer_code"], w["relevance_label"], w["article_type_label"],
-            w["object_label"], "; ".join(w["discipline_labels"]), w["pub_year"],
+            w["title"], w["journal_name"], w["layer_code"], "目录补采" if w.get("data_tier") == "toc_catalog" else "完整题录",
+            w["relevance_label"], w["article_type_label"], w["object_label"], "; ".join(w["discipline_labels"]),
+            w["pub_year"], w.get("issue", ""), w.get("pages", ""), w.get("column_name", ""),
             "; ".join(w["authors"]), w["first_institution"], w["province"],
             "; ".join(w["keywords"]), w["fund_label"], w["citations"], w["downloads"], w["doi"],
         ])
@@ -327,6 +338,7 @@ def export_cn_works_bibtex(
     q: str = Query(""),
     q_mode: str = Query("or", pattern="^(or|and)$"),
     exact_year: Optional[int] = Query(None, ge=1980, le=2100),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
 ) -> Response:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
@@ -337,7 +349,7 @@ def export_cn_works_bibtex(
         pub_relevance=pub_relevance, article_type=article_type, research_object=research_object,
         discipline_code=discipline_code, domain_code=domain_code, method_code=method_code,
         fund_level=fund_level, journal_id=journal_id, q=q, q_mode=q_mode, exact_year=exact_year,
-        page=1, per_page=25000,
+        data_mode=data_mode, page=1, per_page=55000,
     )
     entries = []
     for w in data["items"]:
@@ -349,6 +361,8 @@ def export_cn_works_bibtex(
             f"  author = {{{authors}}},\n"
             f"  journal = {{{w['journal_name']}}},\n"
             f"  year = {{{w['pub_year']}}},\n"
+            + (f"  number = {{{w['issue']}}},\n" if w.get("issue") else "")
+            + (f"  pages = {{{w['pages']}}},\n" if w.get("pages") else "")
             + (f"  keywords = {{{kws}}},\n" if kws else "")
             + (f"  doi = {{{w['doi']}}},\n" if w["doi"] else "")
             + "}"

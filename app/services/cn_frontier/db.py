@@ -188,7 +188,7 @@ def init_cn_frontier_db() -> None:
             """
         )
 
-        # Safe idempotent schema migrations for paper-level disciplinary positioning fields (v2.0.0)
+        # Safe idempotent schema migrations for paper-level disciplinary positioning & TOC backfill fields (v2.1.0)
         existing_cols = {r[1] for r in conn.execute("PRAGMA table_info(cn_works)").fetchall()}
         migrations = [
             ("pub_relevance", "TEXT NOT NULL DEFAULT 'direct'"),
@@ -197,6 +197,10 @@ def init_cn_frontier_db() -> None:
             ("research_orientation", "TEXT NOT NULL DEFAULT 'practice_workflow'"),
             ("disciplines_json", "TEXT NOT NULL DEFAULT '[]'"),
             ("theories_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("issue", "TEXT DEFAULT ''"),
+            ("pages", "TEXT DEFAULT ''"),
+            ("column_name", "TEXT DEFAULT ''"),
+            ("data_tier", "TEXT NOT NULL DEFAULT 'full_meta'"),
         ]
         for col, ddl in migrations:
             if col not in existing_cols:
@@ -205,6 +209,7 @@ def init_cn_frontier_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_atype ON cn_works(article_type)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_obj ON cn_works(research_object)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_orient ON cn_works(research_orientation)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_works_tier ON cn_works(data_tier)")
 
         now = _now()
         for j in CN_JOURNALS:
@@ -213,13 +218,34 @@ def init_cn_frontier_db() -> None:
                 INSERT INTO cn_journals (name, issn, layer, core_tier, publisher, enabled, note, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
                 ON CONFLICT(name) DO UPDATE SET
-                    issn = CASE WHEN cn_journals.issn = '' THEN excluded.issn ELSE cn_journals.issn END,
+                    issn = CASE WHEN excluded.issn != '' THEN excluded.issn ELSE cn_journals.issn END,
                     core_tier = excluded.core_tier,
                     publisher = CASE WHEN cn_journals.publisher = '' THEN excluded.publisher ELSE cn_journals.publisher END,
-                    note = excluded.note
+                    note = excluded.note,
+                    updated_at = excluded.updated_at
                 """,
                 (j["name"], j.get("issn", ""), j["layer"], j.get("core_tier", "普刊"), j.get("publisher", ""), j.get("note", ""), now, now),
             )
+
+        # 《大学出版》 was renamed to 《现代出版》 (CN-L1); disable standalone entry so 49 active journals remain accurate
+        conn.execute(
+            """
+            UPDATE cn_journals
+            SET enabled = 0,
+                note = '《现代出版》曾用名（已合并至《现代出版》，禁用独立同名项以防日文同名刊混入）',
+                updated_at = ?
+            WHERE name = '大学出版'
+            """,
+            (now,),
+        )
+
+        # Purge confirmed misattributions: Zenodo preprints misattributed to 《中国编辑》 and Japanese homonym 《大学出版》 records
+        conn.execute("DELETE FROM cn_works WHERE journal_name = '中国编辑' AND lower(doi) LIKE '10.5281/zenodo.%'")
+        jp_rows = conn.execute("SELECT id, title FROM cn_works WHERE journal_name = '大学出版'").fetchall()
+        for jr in jp_rows:
+            t_jp = jr["title"] or ""
+            if any("\u3040" <= ch <= "\u30ff" for ch in t_jp):
+                conn.execute("DELETE FROM cn_works WHERE id = ?", (jr["id"],))
 
         prev_ver_row = conn.execute("SELECT value FROM cn_meta WHERE key = 'workspace_version'").fetchone()
         prev_ver = prev_ver_row[0] if prev_ver_row else ""

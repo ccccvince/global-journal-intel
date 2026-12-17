@@ -927,23 +927,22 @@
           </div>
           <div class="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
             <div class="min-w-0">
-              <h2 id="frontier-main-heading" class="inst-heading text-2xl sm:text-3xl">全球出版学研究前沿工作区</h2>
-              <p id="frontier-main-desc" class="hidden sm:block text-sm text-[#4b5563] mt-3 max-w-3xl leading-relaxed">收录 16 种核心与交叉期刊（L1 出版学专业刊 6 种 + L2 邻近交叉刊 10 种），全面开放期刊前沿、国家分布、作者合作、高被引论文、知识流动、南北对比与研究方法分析。点击图表或列表条目可直接下钻论文与导出数据。</p>
+              <h2 id="frontier-main-heading" class="inst-heading text-xl sm:text-2xl">全球出版学研究工作区</h2>
+              <p id="frontier-main-desc" class="hidden sm:block text-xs text-[#4b5563] mt-1.5 max-w-2xl">16 种国际期刊（L1 核心 6 刊 + L2 交叉 10 刊），支持前沿分析、文献下钻与数据导出。</p>
             </div>
             <div class="flex items-center gap-2 max-w-full">
-              <span id="frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">数据加载中…</span>
-              <span id="cn-frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">国内数据加载中…</span>
-              <div class="text-[11px] sm:text-xs text-[#4b5563] font-mono truncate max-w-full" id="frontier-snapshot-label">尚未同步文献</div>
-              <div class="hidden text-[11px] sm:text-xs text-[#4b5563] font-mono truncate max-w-full" id="cn-frontier-snapshot-label">待导入国内文献</div>
+              <span id="frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">加载中…</span>
+              <span id="cn-frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">加载中…</span>
+              <div class="text-[11px] text-[#4b5563] font-mono truncate max-w-full" id="frontier-snapshot-label">尚未同步文献</div>
+              <div class="hidden text-[11px] text-[#4b5563] font-mono truncate max-w-full" id="cn-frontier-snapshot-label">加载国内库…</div>
             </div>
           </div>
           <!-- Dual Workspace Switcher: International vs Chinese Domestic -->
-          <div class="mt-4 flex flex-wrap items-center gap-2">
+          <div class="mt-3 flex flex-wrap items-center gap-2">
             <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-xs font-semibold">
-              <button type="button" data-frontier-region="intl" onclick="switchFrontierRegion('intl')" class="frontier-region-btn px-3.5 sm:px-4 py-2 bg-[#002147] text-white transition whitespace-nowrap">国际工作区（L1+L2 · 16 刊）</button>
-              <button type="button" data-frontier-region="cn" onclick="switchFrontierRegion('cn')" class="frontier-region-btn px-3.5 sm:px-4 py-2 text-[#374151] hover:bg-white transition whitespace-nowrap">中国国内工作区（CN-L1～L4）</button>
+              <button type="button" data-frontier-region="intl" onclick="switchFrontierRegion('intl')" class="frontier-region-btn px-3.5 py-1.5 bg-[#002147] text-white transition whitespace-nowrap">国际工作区（16 刊）</button>
+              <button type="button" data-frontier-region="cn" onclick="switchFrontierRegion('cn')" class="frontier-region-btn px-3.5 py-1.5 text-[#374151] hover:bg-white transition whitespace-nowrap">中国工作区（49 刊）</button>
             </div>
-            <span class="text-[11px] text-[#4b5563] hidden sm:inline">以出版学为中心的跨学科定位平台：覆盖 50 种出版/图情/新传刊，区分发表渠道与论文级归属，开放新传全量检索</span>
           </div>
         </div>
       </div>
@@ -1688,371 +1687,289 @@
       </div>
       </div><!-- /#frontier-workspace-intl -->
 
-      <!-- ============ WORKSPACE B: CHINESE DOMESTIC PUBLISHING POSITIONING & CROSS-DISCIPLINARY PLATFORM ============ -->
+      <!-- ============ WORKSPACE B: CHINESE DOMESTIC PUBLISHING WORKSPACE (MINIMALIST) ============ -->
       <div id="frontier-workspace-cn" class="hidden">
-        <!-- Filter & Export Band -->
+        <!-- Single-Row Compact Toolbar + Collapsible Advanced Filters -->
         <div class="inst-filter-band">
-          <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4 space-y-3">
-            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 items-end">
-              <label class="text-[11px] font-medium text-[#374151]">语料口径（按论文级相关性）
-                <select id="cn-frontier-scope" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="filtered">出版学全景库（直接 + 交叉，推荐）</option>
-                  <option value="publishing_direct">出版学核心库（仅直接研究）</option>
-                  <option value="comm_reference">新闻传播学参照库（19 刊全量）</option>
-                  <option value="reference">全库研究文献（出版 + 新传 + 图情）</option>
-                  <option value="publishing_only">仅出版专业刊渠道（CN-L1 + L2）</option>
-                  <option value="core_only">仅 CN-L1 出版核心渠道</option>
+          <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <select id="cn-frontier-scope" aria-label="语料范围" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                  <option value="filtered">出版学全景（推荐）</option>
+                  <option value="publishing_direct">出版学核心（直接）</option>
+                  <option value="comm_reference">新传参照（19 刊）</option>
+                  <option value="reference">全库 49 刊（研究）</option>
+                  <option value="publishing_only">仅出版刊（L1+L2）</option>
+                  <option value="core_only">仅 L1 核心刊</option>
                 </select>
-              </label>
-              <label class="text-[11px] font-medium text-[#374151]">起始年
-                <input id="cn-frontier-from" type="number" min="1980" max="2100" value="2016" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]" />
-              </label>
-              <label class="text-[11px] font-medium text-[#374151]">结束年
-                <input id="cn-frontier-to" type="number" min="1980" max="2100" value="2026" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]" />
-              </label>
-              <label class="text-[11px] font-medium text-[#374151]">本土领域
-                <select id="cn-frontier-domain" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="">全部 8 大本土领域</option>
-                  <option value="CD01">CD01 出版基础理论与学科建设</option>
-                  <option value="CD02">CD02 融合出版与 AIGC/数字出版</option>
-                  <option value="CD03">CD03 学术期刊与科研评价治理</option>
-                  <option value="CD04">CD04 主题出版与主流价值传播</option>
-                  <option value="CD05">CD05 版权治理与数据要素</option>
-                  <option value="CD06">CD06 出版史、古籍整理与文化</option>
-                  <option value="CD07">CD07 书业市场、全民阅读与跨媒介</option>
-                  <option value="CD08">CD08 国际传播与出版走出去</option>
+                <select id="cn-frontier-data-mode" aria-label="数据层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                  <option value="all">全部数据（含目录补采）</option>
+                  <option value="full_meta">仅完整题录（含摘要/机构）</option>
                 </select>
-              </label>
-              <label class="text-[11px] font-medium text-[#374151]">文章类型 / 基金
-                <select id="cn-frontier-article-type" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="">全部文章类型</option>
-                  <option value="empirical">实证研究</option>
-                  <option value="theoretical">理论与概念研究</option>
-                  <option value="policy">政策解读与宏观治理</option>
-                  <option value="industry">行业观察与办刊实务</option>
-                  <option value="education">教学与人才培养</option>
-                  <option value="editorial_misc">序言/综述/书评/动态</option>
-                </select>
-              </label>
-              <div class="flex items-center gap-1.5">
-                <button type="button" id="cn-frontier-apply" class="flex-1 px-4 py-2 bg-[#111827] hover:bg-[#002147] text-white text-xs font-semibold transition">应用切片</button>
+                <div class="inline-flex items-center border border-[#cbd5e1] bg-white">
+                  <input id="cn-frontier-from" aria-label="起始年" type="number" min="1980" max="2100" value="2016" style="width:4rem" class="px-2 py-1.5 text-xs text-center text-[#111827] focus:outline-none" />
+                  <span class="text-stone-400">–</span>
+                  <input id="cn-frontier-to" aria-label="结束年" type="number" min="1980" max="2100" value="2026" style="width:4rem" class="px-2 py-1.5 text-xs text-center text-[#111827] focus:outline-none" />
+                </div>
+                <div class="hidden md:inline-flex items-center gap-1">
+                  <button type="button" data-cn-year-preset="2016-2026" class="cn-year-preset px-2 py-1.5 border border-[#002147] bg-[#002147] text-white text-[11px] font-medium transition">近十年</button>
+                  <button type="button" data-cn-year-preset="2021-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-[11px] transition">近五年</button>
+                  <button type="button" data-cn-year-preset="2006-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-[11px] transition">全历史</button>
+                </div>
+                <button type="button" id="cn-filter-more-btn" aria-expanded="false" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">更多筛选 ▾</button>
+                <button type="button" id="cn-frontier-apply" class="px-3 py-1.5 bg-[#111827] hover:bg-[#002147] text-white font-semibold transition">应用</button>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px]">
+                <button type="button" id="cn-export-csv" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">CSV</button>
+                <button type="button" id="cn-export-bib" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">BibTeX</button>
+                <a href="/admin#sec-cn-frontier" class="px-2.5 py-1.5 text-[#002147] hover:underline font-medium">后台</a>
               </div>
             </div>
 
-            <div class="pt-2.5 border-t border-[#d1d5db] flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <div class="inline-flex items-center gap-1">
-                  <span class="text-[#4b5563]">时间窗：</span>
-                  <button type="button" data-cn-year-preset="2006-2026" class="cn-year-preset px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">2006–2026</button>
-                  <button type="button" data-cn-year-preset="2016-2026" class="cn-year-preset px-2.5 py-1 border border-[#002147] bg-[#002147] text-white font-medium transition">2016–2026 近十年</button>
-                  <button type="button" data-cn-year-preset="2021-2026" class="cn-year-preset px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">2021–2026 近五年</button>
-                </div>
-                <select id="cn-frontier-fund" class="px-2 py-1 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="">全部基金类别</option>
-                  <option value="nssfc">国家社科基金</option>
-                  <option value="nsfc">国家自科基金</option>
-                  <option value="moe">教育部人文社科</option>
-                  <option value="provincial">省部级/行业项目</option>
-                  <option value="other_fund">其他/校级基金</option>
-                  <option value="unfunded">无基金标注</option>
-                </select>
-                <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
-                  <input id="cn-frontier-exclude-general" type="checkbox" class="accent-[#002147]" />
-                  <span>排除 L2 普刊</span>
-                </label>
-                <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
-                  <input id="cn-frontier-exclude-lis" type="checkbox" class="accent-[#002147]" />
-                  <span>排除 L3 图情</span>
-                </label>
-                <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
-                  <input id="cn-frontier-exclude-comm" type="checkbox" class="accent-[#002147]" />
-                  <span>排除 L4 新传</span>
-                </label>
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <button type="button" id="cn-export-csv" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出全量 CSV</button>
-                <button type="button" id="cn-export-bib" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 BibTeX</button>
-                <a href="/admin#sec-cn-frontier" class="px-3 py-1.5 bg-[#eef3f8] border border-[#cbd5e1] hover:border-[#002147] text-[#002147] font-medium transition">后台同步 / 导入 →</a>
-              </div>
+            <!-- Collapsible Advanced Filters (hidden by default for clean UI) -->
+            <div id="cn-filter-more-panel" class="hidden pt-2 border-t border-[#d1d5db] flex flex-wrap items-center gap-2 text-xs">
+              <select id="cn-frontier-domain" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部 8 大领域</option>
+                <option value="CD01">CD01 出版基础理论与学科建设</option>
+                <option value="CD02">CD02 融合出版与 AIGC/数字出版</option>
+                <option value="CD03">CD03 学术期刊与科研评价治理</option>
+                <option value="CD04">CD04 主题出版与主流价值传播</option>
+                <option value="CD05">CD05 版权治理与数据要素</option>
+                <option value="CD06">CD06 出版史、古籍整理与文化</option>
+                <option value="CD07">CD07 书业市场、全民阅读与跨媒介</option>
+                <option value="CD08">CD08 国际传播与出版走出去</option>
+              </select>
+              <select id="cn-frontier-article-type" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部文章类型</option>
+                <option value="empirical">实证研究</option>
+                <option value="theoretical">理论与概念研究</option>
+                <option value="policy">政策解读与治理</option>
+                <option value="industry">行业观察与实务</option>
+                <option value="education">教学与人才培养</option>
+                <option value="toc_pending">目录题录（待补摘要）</option>
+                <option value="editorial_misc">序言/综述/书评</option>
+              </select>
+              <select id="cn-frontier-fund" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部基金</option>
+                <option value="nssfc">国家社科</option>
+                <option value="nsfc">国家自科</option>
+                <option value="moe">教育部人文社科</option>
+                <option value="provincial">省部级/行业</option>
+                <option value="other_fund">其他/校级</option>
+                <option value="unfunded">无基金标注</option>
+              </select>
+              <label class="inline-flex items-center gap-1 text-[#374151] cursor-pointer select-none ml-1">
+                <input id="cn-frontier-exclude-general" type="checkbox" class="accent-[#002147]" /><span>排 L2 普刊</span>
+              </label>
+              <label class="inline-flex items-center gap-1 text-[#374151] cursor-pointer select-none">
+                <input id="cn-frontier-exclude-lis" type="checkbox" class="accent-[#002147]" /><span>排 L3 图情</span>
+              </label>
+              <label class="inline-flex items-center gap-1 text-[#374151] cursor-pointer select-none">
+                <input id="cn-frontier-exclude-comm" type="checkbox" class="accent-[#002147]" /><span>排 L4 新传</span>
+              </label>
             </div>
           </div>
         </div>
 
-        <!-- 8 Sticky First-Level Sub-Views (Disciplinary Positioning & Open Cross-Disciplinary Platform) -->
+        <!-- 7 Concise Single-Line Tabs -->
         <div class="sticky top-0 lg:top-[48px] z-20 bg-white border-b border-[#d1d5db]">
           <div class="max-w-7xl mx-auto px-3 sm:px-6">
-            <div class="py-2.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-xs">
-              <button type="button" data-cn-view="overview" class="cn-frontier-sub-btn sub-tab-active px-3.5 py-1.5 border whitespace-nowrap shrink-0">研究概览与诊断</button>
-              <button type="button" data-cn-view="search" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">跨学科文献检索</button>
-              <button type="button" data-cn-view="positioning" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">学科定位与边界</button>
-              <button type="button" data-cn-view="topics" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">议题、共词与概念</button>
-              <button type="button" data-cn-view="community" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">学术共同体</button>
-              <button type="button" data-cn-view="methods_theory" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">理论、方法与基金</button>
-              <button type="button" data-cn-view="compare_intl" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">中外学科画像对照</button>
-              <button type="button" data-cn-view="quality" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">数据质量与覆盖矩阵</button>
+            <div class="py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+              <button type="button" data-cn-view="overview" class="cn-frontier-sub-btn sub-tab-active px-3.5 py-1.5 border whitespace-nowrap shrink-0">概览</button>
+              <button type="button" data-cn-view="search" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">文献检索</button>
+              <button type="button" data-cn-view="positioning" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">学科定位</button>
+              <button type="button" data-cn-view="topics" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">议题与方法</button>
+              <button type="button" data-cn-view="community" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">学者与机构</button>
+              <button type="button" data-cn-view="compare_intl" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">中外对照</button>
+              <button type="button" data-cn-view="quality" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">数据覆盖</button>
             </div>
           </div>
         </div>
 
-        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 space-y-5">
-          <!-- Empty-Corpus / Syncing Guide Banner -->
-          <div id="cn-empty-guide" class="hidden inst-callout px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div class="space-y-1">
-              <div id="cn-empty-guide-title" class="font-bold text-[#002147] text-sm">中国国内工作区已就绪 · 支持双源自动同步与知网/CSSCI 补全</div>
-              <p id="cn-empty-guide-desc" class="text-[#374151] leading-relaxed">已内置 <strong>CN-L1（出版核心 10 刊）/ CN-L2（出版与传媒普刊 14 刊）/ CN-L3（图情交叉 13 刊）/ CN-L4（新传交叉与参照 13 刊）</strong> 共 50 种期刊目录。支持在后台一键自动同步开放期刊与 OpenAlex，亦支持上传知网/CSSCI 导出文件增量补全。</p>
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
+          <!-- Empty-Corpus Guide Banner (shown only when DB is empty) -->
+          <div id="cn-empty-guide" class="hidden inst-callout px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <span id="cn-empty-guide-title" class="font-semibold text-[#002147]">国内工作区准备就绪</span>
+              <span id="cn-empty-guide-desc" class="text-[#374151] ml-2">49 种现刊目录已配置，可在后台同步或导入知网/CSSCI 题录。</span>
             </div>
-            <a href="/admin#sec-cn-frontier" class="px-4 py-2 bg-[#002147] hover:bg-[#0c3c78] text-white font-semibold whitespace-nowrap shrink-0 self-start sm:self-center transition">前往后台同步 / 导入 →</a>
+            <a href="/admin#sec-cn-frontier" class="px-3 py-1.5 bg-[#002147] text-white font-semibold shrink-0">前往后台 →</a>
           </div>
 
-          <!-- ==================== CN View 1: 研究概览与诊断 ==================== -->
-          <div id="cn-frontier-view-overview" class="cn-frontier-view space-y-4 sm:space-y-5">
-            <!-- Three Core Disciplinary Questions Hero Strip -->
-            <div class="bg-[#002147] text-white p-4 sm:p-5">
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="space-y-1.5 max-w-4xl">
-                  <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-stone-300 uppercase">PUBLISHING STUDIES DISCIPLINARY DASHBOARD</div>
-                  <h3 class="font-editorial text-base sm:text-lg font-bold text-white">把“发表渠道”与“论文级学科归属”分开考察：回答中国出版学的三个根本问题</h3>
-                  <div class="grid sm:grid-cols-3 gap-2.5 pt-1 text-xs text-stone-200">
-                    <div class="bg-white/10 px-3 py-2"><b class="text-white">一、研究什么对象？</b> 诊断学术期刊中心化倾向，区分图书、出版社、平台、编辑与制度研究。</div>
-                    <div class="bg-white/10 px-3 py-2"><b class="text-white">二、学科边界在哪？</b> 取消传媒综合普刊整刊纳入，在新闻传播与图情参照库中双向测量交叉位置。</div>
-                    <div class="bg-white/10 px-3 py-2"><b class="text-white">三、数据覆盖如何？</b> 全部指标显式标注机构、摘要与被引覆盖率，绝不把采集缺口误读为学科下降。</div>
-                  </div>
-                </div>
-                <div class="flex flex-wrap gap-1.5 text-xs shrink-0">
-                  <button type="button" data-cn-jump-view="positioning" class="px-3 py-1.5 bg-white text-[#002147] font-semibold hover:bg-stone-100 transition">进入学科定位 →</button>
-                  <button type="button" data-cn-jump-view="search" class="px-3 py-1.5 border border-white/40 text-white hover:bg-white/10 transition">全库开放检索 →</button>
-                  <button type="button" data-cn-jump-view="quality" class="px-3 py-1.5 border border-white/40 text-white hover:bg-white/10 transition">核查逐刊覆盖 →</button>
-                </div>
-              </div>
-            </div>
+          <!-- ==================== CN View 1: 概览 ==================== -->
+          <div id="cn-frontier-view-overview" class="cn-frontier-view space-y-4">
+            <!-- 4 Clean KPI Cards -->
+            <div id="cn-frontier-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
 
-            <!-- 6-Dimension Disciplinary Positioning Diagnostic Board -->
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-200">
-                <div>
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">中国出版学学科定位诊断板（实时动态计算）</h3>
-                  <p class="text-[11px] text-stone-500 mt-0.5">同步监测研究对象集中度、文本实证结构、方法理论供给与底层元数据完整度，避免脱离覆盖率误读图表</p>
-                </div>
-                <span id="cn-ov-coverage-pill" class="text-[11px] font-mono px-2 py-0.5 bg-[#eef3f8] text-[#002147]">加载诊断中…</span>
-              </div>
-              <div id="cn-diagnostic-board" class="mt-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs"></div>
-            </div>
+            <!-- Compact 4-Metric Diagnostic Bar -->
+            <div id="cn-diagnostic-board" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs"></div>
 
-            <!-- Metadata-Coverage-Aware KPI Strip -->
-            <div id="cn-frontier-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3"></div>
-
-            <!-- PRISMA (Paper-Level) & Annual Trend -->
+            <!-- Annual Trend + Paper-Level PRISMA -->
             <div class="grid lg:grid-cols-12 gap-4">
-              <div class="lg:col-span-5 bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
+              <div class="lg:col-span-7 bg-white border border-[#cbd5e1] p-4">
                 <div class="flex items-center justify-between gap-2">
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">论文级 PRISMA 边界筛选漏斗</h3>
-                  <button type="button" data-cn-jump-view="positioning" class="text-[11px] text-[#002147] hover:underline shrink-0">核查边界案例 →</button>
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">年度文献分布（四层渠道）</h3>
+                  <button type="button" data-cn-jump-view="quality" class="text-[11px] text-[#002147] hover:underline">逐刊覆盖 →</button>
                 </div>
-                <p class="text-[11px] text-stone-500 mt-0.5">按论文内容而非刊物等级判定出版相关性；未纳入的新传/图情论文保留在开放参照库</p>
-                <div id="cn-frontier-prisma" class="mt-3 space-y-2.5"></div>
-                <div id="cn-frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
+                <div id="cn-annual-chart" class="h-64 mt-3 w-full"></div>
               </div>
-              <div class="lg:col-span-7 bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">年度文献分布（按渠道四层堆叠）</h3>
-                    <p class="text-[11px] text-stone-500 mt-0.5">注意：部分新传与普刊在 2022 年后开放接口缺口较大，解读年度变化请结合「数据质量与覆盖矩阵」</p>
-                  </div>
-                  <button type="button" data-cn-jump-view="quality" class="text-[11px] text-[#002147] hover:underline shrink-0">查看逐刊覆盖热力图 →</button>
+              <div class="lg:col-span-5 bg-white border border-[#cbd5e1] p-4">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">论文级边界筛选</h3>
+                  <button type="button" data-cn-jump-view="positioning" class="text-[11px] text-[#002147] hover:underline">边界案例 →</button>
                 </div>
-                <div id="cn-annual-chart" class="h-64 sm:h-72 mt-3 w-full"></div>
+                <div id="cn-frontier-prisma" class="mt-3 space-y-2"></div>
+                <div id="cn-frontier-layer-purity" class="mt-3 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
               </div>
             </div>
 
-            <!-- Domains & Research Objects / Article Types -->
+            <!-- 8 Domains + Research Objects & Article Types -->
             <div class="grid lg:grid-cols-12 gap-4">
-              <div class="lg:col-span-7 bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">中国出版学 8 大本土研究领域（CD01–CD08）</h3>
-                <p class="text-[11px] text-stone-500 mt-0.5">点击任意卡片下钻对应论文；可直观观察“学术期刊与评价治理（CD03）”的集中程度</p>
+              <div class="lg:col-span-7 bg-white border border-[#cbd5e1] p-4">
+                <h3 class="font-editorial text-sm font-bold text-[#111827]">8 大研究领域（CD01–CD08）</h3>
                 <div id="cn-frontier-domains" class="mt-3 grid sm:grid-cols-2 gap-2.5"></div>
               </div>
-              <div class="lg:col-span-5 bg-white border border-[#cbd5e1] p-3.5 sm:p-5 space-y-4">
+              <div class="lg:col-span-5 bg-white border border-[#cbd5e1] p-4 space-y-4">
                 <div>
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">研究对象结构（识别“期刊中心化”）</h3>
-                  <p class="text-[11px] text-stone-500 mt-0.5">点击条形下钻该对象的论文，分开观察学术期刊与图书/出版社/读者研究</p>
-                  <div id="cn-frontier-objects" class="mt-3 space-y-2"></div>
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">研究对象结构</h3>
+                  <div id="cn-frontier-objects" class="mt-2.5 space-y-2"></div>
                 </div>
                 <div class="pt-3 border-t border-stone-200">
-                  <h4 class="font-editorial text-sm font-bold text-[#111827]">文章类型构成（区分研究与行业/政策文本）</h4>
-                  <div id="cn-frontier-article-types" class="mt-2.5 space-y-2"></div>
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">文章类型构成</h4>
+                  <div id="cn-frontier-article-types" class="mt-2 space-y-1.5"></div>
                 </div>
               </div>
             </div>
 
-            <!-- 4-Layer 50-Journal Catalog -->
-            <div id="cn-four-layer-catalog" class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5 space-y-4">
-              <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#cbd5e1] pb-3">
-                <div>
-                  <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#002147] uppercase">CHANNEL TAXONOMY · 50 BUILT-IN JOURNALS</div>
-                  <h3 class="font-editorial text-base sm:text-lg font-bold text-[#111827] mt-0.5">发表渠道四层目录（CN-L1 ～ CN-L4 · 共 50 种国内刊）</h3>
-                  <p class="text-xs text-stone-500 mt-1">刊物分层仅代表发表渠道属性，不再直接决定论文学科归属。CN-L2 内的 6 种传媒综合普刊已改为逐篇出版边界过滤，CN-L4 新增《新闻记者》《新闻与写作》《全球传媒学刊》3 种新传核心刊。</p>
-                </div>
-                <span id="cn-catalog-total-badge" class="px-2 py-0.5 bg-[#eef3f8] text-[#002147] text-[11px] font-mono shrink-0">内置 50 种国内刊 · 可扩展</span>
-              </div>
-              <div class="grid lg:grid-cols-2 gap-4">
-                <div class="border border-[#cbd5e1] bg-[#f8fafc] p-3.5 sm:p-4">
-                  <div class="flex items-center justify-between gap-2">
-                    <div><span class="px-1.5 py-0.5 bg-[#002147] text-white text-[10px] font-semibold">CN-L1</span><h4 class="font-editorial text-sm font-bold text-[#111827] inline ml-1.5">出版学核心专业刊（CSSCI / 北核）</h4></div>
-                    <span id="cn-l1-count" class="text-[11px] font-mono text-[#002147] font-semibold">10 种</span>
+            <!-- Collapsible 49-Journal Catalog (Clean, out of the way by default) -->
+            <details id="cn-four-layer-catalog" class="bg-white border border-[#cbd5e1]">
+              <summary class="px-4 py-3 cursor-pointer flex items-center justify-between gap-2 text-xs font-semibold text-[#111827] hover:bg-[#f8fafc] select-none">
+                <span>查看收录期刊目录（CN-L1 ～ CN-L4 · 共 49 种现刊）</span>
+                <span id="cn-catalog-total-badge" class="font-mono text-[11px] text-stone-500">49 种现刊 · 展开 ▾</span>
+              </summary>
+              <div class="p-4 pt-2 border-t border-stone-200 grid lg:grid-cols-2 gap-3.5">
+                <div class="border border-stone-200 bg-[#f8fafc] p-3">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <div><span class="px-1.5 py-0.5 bg-[#002147] text-white text-[10px] font-semibold">CN-L1</span><span class="font-bold text-[#111827] ml-1.5">出版核心刊</span></div>
+                    <span id="cn-l1-count" class="text-[11px] font-mono text-[#002147]">10 种</span>
                   </div>
-                  <div id="cn-l1-journal-list" class="mt-3 grid sm:grid-cols-2 gap-2 text-xs"></div>
+                  <div id="cn-l1-journal-list" class="mt-2.5 grid sm:grid-cols-2 gap-1.5 text-xs"></div>
                 </div>
-                <div class="border border-[#cbd5e1] bg-[#f8fafc] p-3.5 sm:p-4">
-                  <div class="flex items-center justify-between gap-2">
-                    <div><span class="px-1.5 py-0.5 bg-[#1b2a4a] text-white text-[10px] font-semibold">CN-L2</span><h4 class="font-editorial text-sm font-bold text-[#111827] inline ml-1.5">出版与传媒实务普刊（含 6 刊逐篇过滤）</h4></div>
-                    <span id="cn-l2-count" class="text-[11px] font-mono text-[#1b2a4a] font-semibold">14 种</span>
+                <div class="border border-stone-200 bg-[#f8fafc] p-3">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <div><span class="px-1.5 py-0.5 bg-[#1b2a4a] text-white text-[10px] font-semibold">CN-L2</span><span class="font-bold text-[#111827] ml-1.5">出版/传媒普刊（6 刊逐篇过滤）</span></div>
+                    <span id="cn-l2-count" class="text-[11px] font-mono text-[#1b2a4a]">13 种</span>
                   </div>
-                  <div id="cn-l2-journal-list" class="mt-3 grid sm:grid-cols-2 gap-2 text-xs"></div>
+                  <div id="cn-l2-journal-list" class="mt-2.5 grid sm:grid-cols-2 gap-1.5 text-xs"></div>
                 </div>
-                <div class="border border-[#cbd5e1] bg-[#f8fafc] p-3.5 sm:p-4">
-                  <div class="flex items-center justify-between gap-2">
-                    <div><span class="px-1.5 py-0.5 bg-[#2d6a6a] text-white text-[10px] font-semibold">CN-L3</span><h4 class="font-editorial text-sm font-bold text-[#111827] inline ml-1.5">信息资源管理 / 图情交叉刊</h4></div>
-                    <span id="cn-l3-count" class="text-[11px] font-mono text-[#2d6a6a] font-semibold">13 种</span>
+                <div class="border border-stone-200 bg-[#f8fafc] p-3">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <div><span class="px-1.5 py-0.5 bg-[#2d6a6a] text-white text-[10px] font-semibold">CN-L3</span><span class="font-bold text-[#111827] ml-1.5">信息资源管理 / 图情</span></div>
+                    <span id="cn-l3-count" class="text-[11px] font-mono text-[#2d6a6a]">13 种</span>
                   </div>
-                  <div id="cn-l3-journal-list" class="mt-3 grid sm:grid-cols-2 gap-2 text-xs"></div>
+                  <div id="cn-l3-journal-list" class="mt-2.5 grid sm:grid-cols-2 gap-1.5 text-xs"></div>
                 </div>
-                <div class="border border-[#cbd5e1] bg-[#f8fafc] p-3.5 sm:p-4">
-                  <div class="flex items-center justify-between gap-2">
-                    <div><span class="px-1.5 py-0.5 bg-[#b87a24] text-white text-[10px] font-semibold">CN-L4</span><h4 class="font-editorial text-sm font-bold text-[#111827] inline ml-1.5">新闻传播学交叉与参照刊</h4></div>
-                    <span id="cn-l4-count" class="text-[11px] font-mono text-[#b87a24] font-semibold">13 种</span>
+                <div class="border border-stone-200 bg-[#f8fafc] p-3">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <div><span class="px-1.5 py-0.5 bg-[#b87a24] text-white text-[10px] font-semibold">CN-L4</span><span class="font-bold text-[#111827] ml-1.5">新闻传播参照与交叉</span></div>
+                    <span id="cn-l4-count" class="text-[11px] font-mono text-[#b87a24]">13 种</span>
                   </div>
-                  <div id="cn-l4-journal-list" class="mt-3 grid sm:grid-cols-2 gap-2 text-xs"></div>
+                  <div id="cn-l4-journal-list" class="mt-2.5 grid sm:grid-cols-2 gap-1.5 text-xs"></div>
                 </div>
               </div>
-            </div>
+            </details>
           </div>
 
-          <!-- ==================== CN View 2: 跨学科文献检索（新传 + 出版 + 图情全库开放） ==================== -->
-          <div id="cn-frontier-view-search" class="cn-frontier-view hidden space-y-4">
-            <div class="bg-white border border-[#cbd5e1] p-4 sm:p-5 space-y-3.5">
-              <div class="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h3 class="font-editorial text-base font-bold text-[#111827]">出版学与新闻传播学全库跨刊文献检索</h3>
-                  <p class="text-xs text-stone-500 mt-0.5">彻底放开主题限制：支持检索全部已入库题录（含未进入出版核心集的新闻生产、国际传播、平台传播、影视文化与图情参照论文），支持多词 AND/OR 匹配与全量 CSV / BibTeX 导出。</p>
-                </div>
-                <div class="flex flex-wrap items-center gap-1.5 text-xs">
-                  <button type="button" id="cn-search-export-csv" class="px-3 py-1.5 bg-[#002147] hover:bg-[#0c3c78] text-white font-semibold transition">导出当前检索 CSV</button>
-                  <button type="button" id="cn-search-export-bib" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 BibTeX</button>
-                </div>
-              </div>
-
-              <div class="grid sm:grid-cols-12 gap-2.5 text-xs items-end">
-                <label class="sm:col-span-5 block">
-                  <span class="text-[11px] text-stone-600 font-medium">检索词（空格隔开多个词，匹配题名/摘要/关键词/作者/DOI）</span>
-                  <input id="cn-s-q" type="search" placeholder="如：新闻生产、读库、网络文学、同行评议、AIGC" class="mt-1 w-full px-3 py-2 border border-[#cbd5e1] bg-white text-xs" />
-                </label>
-                <label class="sm:col-span-2 block">
-                  <span class="text-[11px] text-stone-600 font-medium">多词逻辑</span>
-                  <select id="cn-s-qmode" class="mt-1 w-full px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="or">任一词（OR）</option>
-                    <option value="and">所有词（AND）</option>
-                  </select>
-                </label>
-                <label class="sm:col-span-3 block">
-                  <span class="text-[11px] text-stone-600 font-medium">论文级归属范围</span>
-                  <select id="cn-s-rel" class="mt-1 w-full px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="all_research">全库研究文献（出版 + 新传 + 图情）</option>
-                    <option value="publishing_all">出版学全景（直接 + 交叉）</option>
-                    <option value="direct">仅出版学直接研究</option>
-                    <option value="cross">仅出版学跨学科交叉</option>
-                    <option value="reference">仅新传/图情参照（未进出版核心）</option>
-                    <option value="all_raw">原始全库（含序言/征稿/噪音）</option>
-                  </select>
-                </label>
-                <div class="sm:col-span-2 flex gap-1.5">
-                  <button type="button" id="cn-s-run" class="flex-1 px-3 py-2 bg-[#111827] hover:bg-[#002147] text-white font-semibold transition">检索</button>
+          <!-- ==================== CN View 2: 文献检索 ==================== -->
+          <div id="cn-frontier-view-search" class="cn-frontier-view hidden space-y-3.5">
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
+              <div class="grid sm:grid-cols-12 gap-2 text-xs items-center">
+                <input id="cn-s-q" type="search" placeholder="检索题名、摘要、关键词、栏目或作者（空格隔开多词）…" class="sm:col-span-5 w-full px-3 py-2 border border-[#cbd5e1] bg-white text-xs" />
+                <select id="cn-s-rel" class="sm:col-span-3 w-full px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="all_research">全库研究（出版 + 新传 + 图情）</option>
+                  <option value="publishing_all">出版学全景（直接 + 交叉）</option>
+                  <option value="direct">仅出版学直接研究</option>
+                  <option value="cross">仅出版学跨学科交叉</option>
+                  <option value="reference">仅新传/图情参照</option>
+                  <option value="all_raw">原始全库</option>
+                </select>
+                <div class="sm:col-span-4 flex flex-wrap items-center gap-1.5">
+                  <button type="button" id="cn-s-run" class="px-4 py-2 bg-[#002147] hover:bg-[#111827] text-white font-semibold transition">检索</button>
                   <button type="button" id="cn-s-reset" class="px-2.5 py-2 border border-[#cbd5e1] bg-white hover:border-[#002147] text-stone-600 transition">重置</button>
+                  <button type="button" id="cn-search-export-csv" class="ml-auto px-2.5 py-2 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 CSV</button>
+                  <button type="button" id="cn-search-export-bib" class="px-2.5 py-2 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">BibTeX</button>
                 </div>
               </div>
 
-              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
-                <label class="block">
-                  <span class="text-[11px] text-stone-500">来源刊群</span>
-                  <select id="cn-s-jgroup" class="mt-1 w-full px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="">全体 50 刊</option>
-                    <option value="comm_ext19">新传扩展刊群（19 刊）</option>
-                    <option value="cn_l4_comm">CN-L4 新传核心（13 刊）</option>
-                    <option value="cn_l3_lis">CN-L3 图情交叉（13 刊）</option>
-                    <option value="cn_l1_core">CN-L1 出版核心（10 刊）</option>
-                    <option value="cn_l2_general">CN-L2 出版/传媒普刊（14 刊）</option>
-                  </select>
-                </label>
-                <label class="block">
-                  <span class="text-[11px] text-stone-500">指定期刊</span>
-                  <select id="cn-s-journal" class="mt-1 w-full px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="">全部期刊</option>
-                  </select>
-                </label>
-                <label class="block">
-                  <span class="text-[11px] text-stone-500">文章类型</span>
-                  <select id="cn-s-atype" class="mt-1 w-full px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="">全部类型</option>
-                    <option value="empirical">实证研究</option>
-                    <option value="theoretical">理论与概念研究</option>
-                    <option value="policy">政策解读与治理</option>
-                    <option value="industry">行业观察与实务</option>
-                    <option value="education">教学与人才培养</option>
-                    <option value="editorial_misc">序言/综述/动态</option>
-                  </select>
-                </label>
-                <label class="block">
-                  <span class="text-[11px] text-stone-500">研究对象</span>
-                  <select id="cn-s-object" class="mt-1 w-full px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="">全部研究对象</option>
-                    <option value="journal">学术与科技期刊</option>
-                    <option value="book">图书、专著与教材</option>
-                    <option value="publisher">出版社与编辑部</option>
-                    <option value="platform">数字平台与网文</option>
-                    <option value="actor">编辑与审稿人</option>
-                    <option value="reader">读者与全民阅读</option>
-                    <option value="institution">版权、制度与出版史</option>
-                    <option value="other_comm">新传/图情参照对象</option>
-                  </select>
-                </label>
-                <label class="block">
-                  <span class="text-[11px] text-stone-500">学科标签</span>
-                  <select id="cn-s-disc" class="mt-1 w-full px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="">全部 9 学科</option>
-                    <option value="publishing">出版学</option>
-                    <option value="communication">新闻传播学</option>
-                    <option value="lis">信息资源管理 / 图情</option>
-                    <option value="literature">中国语言文学</option>
-                    <option value="history">历史学</option>
-                    <option value="law">法学</option>
-                    <option value="econ_mgmt">经济管理学</option>
-                    <option value="education">教育学</option>
-                    <option value="cs_ai">计算机与人工智能</option>
-                  </select>
-                </label>
-                <label class="block">
-                  <span class="text-[11px] text-stone-500">排序方式</span>
-                  <select id="cn-s-sort" class="mt-1 w-full px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="year_desc">按发表年份倒序</option>
-                    <option value="citations">按被引频次倒序</option>
-                    <option value="downloads">按下载频次倒序</option>
-                  </select>
-                </label>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-stone-400">试查：</span>
+                  <button type="button" data-cn-example="新闻生产 采编" class="cn-search-example px-2 py-0.5 border border-stone-200 bg-[#f8fafc] hover:border-[#002147] text-[#374151]">新闻生产</button>
+                  <button type="button" data-cn-example="网络文学 网文 有声书" class="cn-search-example px-2 py-0.5 border border-stone-200 bg-[#f8fafc] hover:border-[#002147] text-[#374151]">网文/有声书</button>
+                  <button type="button" data-cn-example="国际传播 走出去" class="cn-search-example px-2 py-0.5 border border-stone-200 bg-[#f8fafc] hover:border-[#002147] text-[#374151]">国际传播</button>
+                  <button type="button" data-cn-example="AIGC 大模型" class="cn-search-example px-2 py-0.5 border border-stone-200 bg-[#f8fafc] hover:border-[#002147] text-[#374151]">AIGC</button>
+                  <button type="button" data-cn-example="读库 书刊" class="cn-search-example px-2 py-0.5 border border-stone-200 bg-[#f8fafc] hover:border-[#002147] text-[#374151]">读库/书刊</button>
+                  <button type="button" data-cn-example="版权 著作权 数据要素" class="cn-search-example px-2 py-0.5 border border-stone-200 bg-[#f8fafc] hover:border-[#002147] text-[#374151]">版权</button>
+                </div>
+                <button type="button" id="cn-s-adv-btn" class="text-[#002147] hover:underline font-medium">按刊群 / 学科 / 类型筛选 ▾</button>
               </div>
 
-              <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-100 text-[11px]">
-                <span class="text-stone-400">快捷试查：</span>
-                <button type="button" data-cn-example="新闻生产 采编 新闻编辑" class="cn-search-example px-2 py-0.5 border border-[#cbd5e1] bg-[#f8fafc] hover:border-[#002147] text-[#374151]">新闻生产</button>
-                <button type="button" data-cn-example="网络文学 网络小说 网文 有声书" class="cn-search-example px-2 py-0.5 border border-[#cbd5e1] bg-[#f8fafc] hover:border-[#002147] text-[#374151]">网文与有声阅读</button>
-                <button type="button" data-cn-example="国际传播 对外传播 走出去 海外传播" class="cn-search-example px-2 py-0.5 border border-[#cbd5e1] bg-[#f8fafc] hover:border-[#002147] text-[#374151]">国际传播</button>
-                <button type="button" data-cn-example="AIGC 大模型 生成式人工智能" class="cn-search-example px-2 py-0.5 border border-[#cbd5e1] bg-[#f8fafc] hover:border-[#002147] text-[#374151]">AIGC 与大模型</button>
-                <button type="button" data-cn-example="版权 著作权 数据要素" class="cn-search-example px-2 py-0.5 border border-[#cbd5e1] bg-[#f8fafc] hover:border-[#002147] text-[#374151]">版权与数据</button>
-                <button type="button" data-cn-example="读库 书刊 实体书店" class="cn-search-example px-2 py-0.5 border border-[#cbd5e1] bg-[#f8fafc] hover:border-[#002147] text-[#374151]">读库/书刊创新</button>
-                <button type="button" data-cn-example="媒介融合 媒体融合 融媒体" class="cn-search-example px-2 py-0.5 border border-[#cbd5e1] bg-[#f8fafc] hover:border-[#002147] text-[#374151]">媒介融合</button>
-                <button type="button" data-cn-example="电影 综艺 血观音" class="cn-search-example px-2 py-0.5 border border-amber-200 bg-amber-50 hover:border-[#002147] text-amber-800">复核非出版样本（如电影）</button>
+              <div id="cn-s-adv-panel" class="hidden pt-2.5 border-t border-stone-100 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-2 text-xs">
+                <select id="cn-s-jgroup" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="">全部刊群</option>
+                  <option value="comm_ext19">新传扩展（19 刊）</option>
+                  <option value="cn_l4_comm">L4 新传核心</option>
+                  <option value="cn_l3_lis">L3 图情交叉</option>
+                  <option value="cn_l1_core">L1 出版核心</option>
+                  <option value="cn_l2_general">L2 出版/传媒普刊</option>
+                </select>
+                <select id="cn-s-journal" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs"><option value="">全部期刊</option></select>
+                <select id="cn-s-qmode" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="or">多词：任一（OR）</option>
+                  <option value="and">多词：全部（AND）</option>
+                </select>
+                <select id="cn-s-atype" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="">全部类型</option>
+                  <option value="empirical">实证研究</option>
+                  <option value="theoretical">理论与概念</option>
+                  <option value="policy">政策与治理</option>
+                  <option value="industry">行业与实务</option>
+                  <option value="education">教学与人才</option>
+                  <option value="toc_pending">目录待补摘要</option>
+                </select>
+                <select id="cn-s-object" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="">全部对象</option>
+                  <option value="journal">学术期刊</option>
+                  <option value="book">图书与教材</option>
+                  <option value="publisher">出版社/编辑部</option>
+                  <option value="platform">数字平台/网文</option>
+                  <option value="actor">编辑与审稿人</option>
+                  <option value="reader">读者与阅读</option>
+                  <option value="institution">版权/制度/史学</option>
+                  <option value="general_pub">综合出版</option>
+                  <option value="other_comm">新传/图情对象</option>
+                </select>
+                <select id="cn-s-disc" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="">全部学科</option>
+                  <option value="publishing">出版学</option>
+                  <option value="communication">新闻传播学</option>
+                  <option value="lis">图情/信管</option>
+                  <option value="literature">中国语言文学</option>
+                  <option value="history">历史学</option>
+                  <option value="law">法学</option>
+                  <option value="econ_mgmt">经济管理</option>
+                  <option value="education">教育学</option>
+                  <option value="cs_ai">计算机/AI</option>
+                </select>
+                <select id="cn-s-sort" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="year_desc">最新年份</option>
+                  <option value="citations">被引倒序</option>
+                  <option value="downloads">下载倒序</option>
+                </select>
               </div>
             </div>
 
-            <div class="bg-white border border-[#cbd5e1] p-4 sm:p-5 space-y-3">
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200">
                 <div id="cn-s-summary" class="text-xs font-semibold text-[#111827]">准备检索…</div>
                 <div id="cn-s-year-pill" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#eef3f8] text-[#002147] text-[11px] font-mono">
@@ -2061,257 +1978,229 @@
                 </div>
               </div>
               <div id="cn-s-results" class="divide-y divide-stone-200"></div>
-              <div id="cn-s-pager" class="pt-3 flex items-center justify-center gap-3 text-xs"></div>
+              <div id="cn-s-pager" class="pt-2 flex items-center justify-center gap-3 text-xs"></div>
             </div>
           </div>
 
-          <!-- ==================== CN View 3: 学科定位与边界 ==================== -->
-          <div id="cn-frontier-view-positioning" class="cn-frontier-view hidden space-y-4 sm:space-y-5">
-            <!-- Dual Indicators: Publishing Studies in Communication & LIS -->
-            <div class="bg-white border border-[#cbd5e1] p-4 sm:p-5 space-y-3">
-              <div>
-                <div class="text-[10px] font-semibold tracking-[0.14em] text-[#002147] uppercase">DISCIPLINARY POSITIONING IN COMMUNICATION &amp; LIS</div>
-                <h3 class="font-editorial text-base font-bold text-[#111827] mt-0.5">出版学在新闻传播学与信息资源管理中的双向位置指标</h3>
-                <p class="text-xs text-stone-500 mt-0.5">严格区分两个完全不同的分母：<b>「出版议题占比」</b>衡量新传/图情学界有多关注出版；<b>「跨刊发表比例」</b>衡量出版研究成果有多大比例进入新传/图情核心交流渠道。</p>
+          <!-- ==================== CN View 3: 学科定位 ==================== -->
+          <div id="cn-frontier-view-positioning" class="cn-frontier-view hidden space-y-4">
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 class="font-editorial text-sm font-bold text-[#111827]">出版学在新传与图情中的双向位置</h3>
+                <span class="text-[11px] text-stone-500">出版议题占比（相邻刊分母）vs 跨刊发表比例（出版研究分母）</span>
               </div>
               <div id="cn-pos-dual-cards" class="grid md:grid-cols-3 gap-3 text-xs"></div>
-              <div class="bg-[#f8fafc] border border-[#cbd5e1] p-3 text-[11px] text-stone-600 leading-relaxed">
-                <b>学科建制参照说明：</b>教育部《普通高等学校本科专业目录（2025年）》将编辑出版学、数字出版列入<b>新闻传播学类</b>；《研究生教育学科专业目录（2022年）》在文学门类下分别列出<b>新闻传播学（0503，一级学科）</b>与<b>出版（0553，专业学位/专博类别）</b>。本平台将“制度建制”与“知识生产边界”分开呈现，以经验证据支持出版学自主知识体系评估。
+            </div>
+
+            <div class="grid lg:grid-cols-2 gap-4">
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">研究对象集中度（点击下钻）</h4>
+                <div id="cn-pos-object-chart" class="h-64 mt-2 w-full"></div>
+              </div>
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">文章类型结构（点击下钻）</h4>
+                <div id="cn-pos-atype-chart" class="h-64 mt-2 w-full"></div>
               </div>
             </div>
 
-            <!-- Research Objects & Article Types / Orientations -->
             <div class="grid lg:grid-cols-2 gap-4">
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">研究对象集中度分析（学术期刊中心化检验）</h4>
-                <p class="text-[11px] text-stone-500 mt-0.5">对比“学术/科技期刊”与“图书/教材”“出版社”“数字平台”“读者”“制度史学”占比，点击下钻</p>
-                <div id="cn-pos-object-chart" class="h-72 mt-3 w-full"></div>
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">出版学 × 相邻学科共现</h4>
+                <div id="cn-pos-disc-chart" class="h-64 mt-2 w-full"></div>
               </div>
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">文章类型构成（实证/理论 vs 政策/行业实务）</h4>
-                <p class="text-[11px] text-stone-500 mt-0.5">避免把政策解读、办刊经验与实证/理论知识增量混为一谈，点击条形下钻</p>
-                <div id="cn-pos-atype-chart" class="h-72 mt-3 w-full"></div>
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">新传刊群中出版议题占比演进</h4>
+                <div id="cn-pos-annual-chart" class="h-64 mt-2 w-full"></div>
               </div>
             </div>
 
-            <!-- Adjacent Disciplines & Comparable-Year Annual Trend -->
             <div class="grid lg:grid-cols-2 gap-4">
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">出版学 × 8 大相邻学科交叉共现图谱</h4>
-                <p class="text-[11px] text-stone-500 mt-0.5">按论文级多学科标签统计出版学与新传、图情、经管、计算机/AI、法学、教育学、历史学、文学的交汇程度</p>
-                <div id="cn-pos-disc-chart" class="h-72 mt-3 w-full"></div>
-              </div>
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">新传刊群中出版议题占比年度演进（仅标注样本充足年份）</h4>
-                <p class="text-[11px] text-stone-500 mt-0.5">当某年新传样本量 &lt; 20 篇时显式标空，防止采集缺口误导趋势判断</p>
-                <div id="cn-pos-annual-chart" class="h-72 mt-3 w-full"></div>
-              </div>
-            </div>
-
-            <!-- Live Boundary Audit Casebook -->
-            <div class="grid lg:grid-cols-2 gap-4">
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5 space-y-2.5">
+              <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
                 <div class="flex items-center justify-between gap-2">
-                  <h4 class="font-editorial text-sm font-bold text-[#111827]">边界案例库 A：从新传 / 图情刊中召回的出版研究</h4>
-                  <span class="px-2 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold">跨刊纳入</span>
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">跨刊召回样本（新传 / 图情 → 出版核心）</h4>
+                  <span class="px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px]">跨刊纳入</span>
                 </div>
-                <p class="text-[11px] text-stone-500">即使发表在非出版专业刊，只要研究书刊、读库、书籍史、版权或开放获取，即按论文内容召回纳入。</p>
                 <div id="cn-pos-rescued-list" class="divide-y divide-stone-100 text-xs"></div>
               </div>
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5 space-y-2.5">
+              <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
                 <div class="flex items-center justify-between gap-2">
-                  <h4 class="font-editorial text-sm font-bold text-[#111827]">边界案例库 B：传媒综合普刊中剥离的非出版论文</h4>
-                  <span class="px-2 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">留存参照库</span>
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">综合普刊剥离样本（留存新传参照库）</h4>
+                  <span class="px-1.5 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 text-[10px]">参照库</span>
                 </div>
-                <p class="text-[11px] text-stone-500">如《新闻研究导刊》《今传媒》中的电影/综艺/一般新闻文章不再混入出版核心集，但仍完整开放于「跨学科文献检索」。</p>
                 <div id="cn-pos-filtered-list" class="divide-y divide-stone-100 text-xs"></div>
               </div>
             </div>
           </div>
 
-          <!-- ==================== CN View 4: 议题、共词与概念供给 ==================== -->
-          <div id="cn-frontier-view-topics" class="cn-frontier-view hidden space-y-4 sm:space-y-5">
-            <div class="grid lg:grid-cols-2 gap-4">
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">前沿议题动量四象限（占比 × 近两年增速）</h3>
-                <p class="text-[11px] text-stone-500 mt-0.5">点击气泡下钻论文；注意增速受 2022–2026 各刊覆盖度影响，建议搭配「数据质量与覆盖矩阵」解读</p>
-                <div id="cn-topic-quadrant-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+          <!-- ==================== CN View 4: 议题与方法（合并议题概念 + 理论方法基金） ==================== -->
+          <div id="cn-frontier-view-topics" class="cn-frontier-view hidden space-y-4">
+            <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-xs font-medium">
+              <button type="button" data-cn-topic-pane="topics" class="cn-topic-pane-btn px-3.5 py-1.5 bg-[#002147] text-white transition">前沿议题与概念</button>
+              <button type="button" data-cn-topic-pane="methods" class="cn-topic-pane-btn px-3.5 py-1.5 text-[#374151] hover:bg-white transition">理论、方法与基金</button>
+            </div>
+
+            <!-- Sub-pane A: Topics, Concepts & Co-word -->
+            <div id="cn-pane-topics" class="space-y-4">
+              <div class="grid lg:grid-cols-2 gap-4">
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">前沿议题动量四象限</h3>
+                  <div id="cn-topic-quadrant-chart" class="h-72 mt-2 w-full"></div>
+                </div>
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">Top 8 热门议题年度演进</h3>
+                  <div id="cn-topic-evo-chart" class="h-72 mt-2 w-full"></div>
+                </div>
               </div>
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">Top 8 热门议题年度演进</h3>
-                <p class="text-[11px] text-stone-500 mt-0.5">追踪融合出版、AIGC、学术期刊治理与主题出版等年度消长</p>
-                <div id="cn-topic-evo-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h3 class="font-editorial text-sm font-bold text-[#111827]">本土核心概念监测（12 组）</h3>
+                <div id="cn-concept-supply-grid" class="mt-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-xs"></div>
+              </div>
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h3 class="font-editorial text-sm font-bold text-[#111827]">高频关键词共词网络</h3>
+                <div id="cn-coword-chart" class="h-80 mt-2 w-full"></div>
+              </div>
+              <div class="grid lg:grid-cols-2 gap-4">
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">期刊综合表现（点击下钻）</h4>
+                  <div class="overflow-x-auto"><table class="w-full min-w-[520px] text-xs" id="cn-journals-table"></table></div>
+                </div>
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">18 项细分议题指标</h4>
+                  <div class="overflow-x-auto"><table class="w-full min-w-[460px] text-xs" id="cn-topics-table"></table></div>
+                </div>
               </div>
             </div>
 
-            <!-- Concept Supply Tracker (NEW) -->
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">中国出版学本土核心概念供给监测（12 组标志性概念）</h3>
-              <p class="text-[11px] text-stone-500 mt-0.5">监测“融合出版”“主题出版”“自主知识体系”“出版强国”“期刊集群化”等中文学术与政策概念的文献出现频次与近四年活跃度</p>
-              <div id="cn-concept-supply-grid" class="mt-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 text-xs"></div>
-            </div>
-
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">高频关键词共词聚类网络图谱</h3>
-              <p class="text-[11px] text-stone-500 mt-0.5">节点按主属研究领域着色（未命中特定领域的词归为灰色「待识别/跨学科泛议题」，不再误归 CD01 理论）；点击节点下钻论文</p>
-              <div id="cn-coword-chart" class="h-80 sm:h-96 mt-3 w-full"></div>
-            </div>
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827] mb-3">四层分类期刊综合表现表（点击行下钻）</h3>
-              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[640px] text-xs" id="cn-journals-table"></table></div>
-            </div>
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827] mb-3">18 项中国出版学细分前沿议题指标表</h3>
-              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[580px] text-xs" id="cn-topics-table"></table></div>
+            <!-- Sub-pane B: Theory, Methods, Funds & High-Impact -->
+            <div id="cn-pane-methods" class="hidden space-y-4">
+              <div class="grid lg:grid-cols-2 gap-4">
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="font-editorial text-sm font-bold text-[#111827]">理论谱系（TH01–TH10）</h3>
+                    <span id="cn-theory-cov-note" class="text-[11px] font-mono text-stone-500"></span>
+                  </div>
+                  <div id="cn-theories-list" class="mt-3 space-y-2"></div>
+                </div>
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="font-editorial text-sm font-bold text-[#111827]">研究方法（CM01–CM08）</h3>
+                    <span id="cn-method-cov-note" class="text-[11px] font-mono text-stone-500"></span>
+                  </div>
+                  <div id="cn-methods-list" class="mt-3 space-y-2"></div>
+                </div>
+              </div>
+              <div class="grid lg:grid-cols-2 gap-4">
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">基金资助层级</h4>
+                  <div id="cn-fund-chart" class="h-64 mt-2 w-full"></div>
+                </div>
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <div class="flex items-center justify-between gap-2">
+                    <h4 class="font-editorial text-sm font-bold text-[#111827]">被引 / 下载双口径分布</h4>
+                    <select id="cn-cited-metric" class="px-2 py-1 border border-[#cbd5e1] bg-white text-xs">
+                      <option value="downloads">下载排序</option>
+                      <option value="citations">被引排序</option>
+                      <option value="recent">最新发表</option>
+                    </select>
+                  </div>
+                  <div id="cn-cited-cov-note" class="text-[11px] text-stone-500 mt-1"></div>
+                  <div id="cn-cited-scatter" class="h-60 mt-2 w-full"></div>
+                </div>
+              </div>
+              <div class="overflow-x-auto bg-white border border-[#cbd5e1]">
+                <table class="w-full min-w-[600px] text-xs" id="cn-cited-table"></table>
+              </div>
             </div>
           </div>
 
-          <!-- ==================== CN View 5: 学术共同体（省市、机构与学者） ==================== -->
-          <div id="cn-frontier-view-community" class="cn-frontier-view hidden space-y-4 sm:space-y-5">
-            <div id="cn-comm-coverage-notice" class="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-2.5 text-xs leading-relaxed"></div>
-
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">省市格局、研究主体构成与产学合作</h3>
-                <p class="text-xs text-stone-500 mt-0.5">已修复机构规范化（中国科学院归入科研院所、合并前导括号）；机构类型占比严格以“已识别机构论文”为有效分母</p>
+          <!-- ==================== CN View 5: 学者与机构 ==================== -->
+          <div id="cn-frontier-view-community" class="cn-frontier-view hidden space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-[#cbd5e1] px-4 py-2.5 text-xs">
+              <div id="cn-comm-coverage-notice" class="text-stone-600"></div>
+              <div class="flex items-center gap-2">
+                <select id="cn-inst-type-filter" class="px-2.5 py-1 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="">全部机构类型</option>
+                  <option value="university">高校与院系</option>
+                  <option value="research_inst">科研院所/学会/图书馆</option>
+                  <option value="publisher">出版社/集团</option>
+                  <option value="journal_office">期刊社/编辑部</option>
+                </select>
+                <select id="cn-author-sort" class="px-2.5 py-1 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="works">学者按发文量</option>
+                  <option value="citations">学者按被引</option>
+                  <option value="downloads">学者按下载</option>
+                </select>
               </div>
-              <select id="cn-inst-type-filter" class="px-3 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                <option value="">全部机构类型</option>
-                <option value="university">高校与院系</option>
-                <option value="research_inst">科研院所、学会与图书馆</option>
-                <option value="publisher">出版集团与出版社</option>
-                <option value="journal_office">期刊社与编辑部</option>
-              </select>
             </div>
             <div class="grid lg:grid-cols-12 gap-4">
-              <div class="lg:col-span-7 bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#111827]">省级行政区发文量 Top 20（点击条形下钻）</h4>
-                <div id="cn-province-chart" class="h-80 mt-3 w-full"></div>
+              <div class="lg:col-span-7 bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">省市发文 Top 20</h4>
+                <div id="cn-province-chart" class="h-72 mt-2 w-full"></div>
               </div>
-              <div class="lg:col-span-5 bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#111827]">研究主体机构类型构成（有效机构分母）</h4>
-                <div id="cn-inst-type-chart" class="h-80 mt-3 w-full"></div>
-              </div>
-            </div>
-            <div class="grid lg:grid-cols-2 gap-4">
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#111827]">核心机构跨单位合著网络图谱</h4>
-                <p class="text-[11px] text-stone-500 mt-0.5">区分高校、科研院所/学会、出版社与期刊社编辑部；点击节点下钻论文</p>
-                <div id="cn-inst-graph-chart" class="h-80 mt-3 w-full"></div>
-              </div>
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <div class="flex items-center justify-between gap-2">
-                  <h4 class="font-editorial text-sm font-bold text-[#111827]">核心学者合著共同体网络</h4>
-                  <select id="cn-author-sort" class="px-2.5 py-1 border border-[#cbd5e1] bg-white text-xs">
-                    <option value="works">按发文量排序</option>
-                    <option value="citations">按累计被引排序</option>
-                    <option value="downloads">按累计下载排序</option>
-                  </select>
-                </div>
-                <div id="cn-author-graph-chart" class="h-80 mt-3 w-full"></div>
+              <div class="lg:col-span-5 bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">机构类型构成（有效机构分母）</h4>
+                <div id="cn-inst-type-chart" class="h-72 mt-2 w-full"></div>
               </div>
             </div>
             <div class="grid lg:grid-cols-2 gap-4">
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#111827] mb-3">核心发文机构 Top 40</h4>
-                <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[540px] text-xs" id="cn-insts-table"></table></div>
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">机构合著网络</h4>
+                <div id="cn-inst-graph-chart" class="h-72 mt-2 w-full"></div>
               </div>
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#111827] mb-3">国内核心学者 Top 60</h4>
-                <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[540px] text-xs" id="cn-authors-table"></table></div>
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">学者合著网络</h4>
+                <div id="cn-author-graph-chart" class="h-72 mt-2 w-full"></div>
+              </div>
+            </div>
+            <div class="grid lg:grid-cols-2 gap-4">
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">核心机构 Top 40</h4>
+                <div class="overflow-x-auto"><table class="w-full min-w-[480px] text-xs" id="cn-insts-table"></table></div>
+              </div>
+              <div class="bg-white border border-[#cbd5e1] p-4">
+                <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">核心学者 Top 60</h4>
+                <div class="overflow-x-auto"><table class="w-full min-w-[480px] text-xs" id="cn-authors-table"></table></div>
               </div>
             </div>
           </div>
 
-          <!-- ==================== CN View 6: 理论、方法与基金高引 ==================== -->
-          <div id="cn-frontier-view-methods_theory" class="cn-frontier-view hidden space-y-4 sm:space-y-5">
-            <div class="grid lg:grid-cols-2 gap-4">
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <div class="flex items-center justify-between gap-2">
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">理论谱系应用分布（TH01–TH10）</h3>
-                  <span id="cn-theory-cov-note" class="text-[11px] font-mono text-stone-500"></span>
-                </div>
-                <p class="text-[11px] text-stone-500 mt-0.5">追踪把关理论、场域理论、媒介生态、价值共创、图书传播循环、平台化与自主知识体系等显式理论提及，点击下钻</p>
-                <div id="cn-theories-list" class="mt-3 space-y-2.5"></div>
-              </div>
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <div class="flex items-center justify-between gap-2">
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">研究方法分布（CM01–CM08）</h3>
-                  <span id="cn-method-cov-note" class="text-[11px] font-mono text-stone-500"></span>
-                </div>
-                <p class="text-[11px] text-stone-500 mt-0.5">区分文献计量、问卷访谈、案例比较、内容/政策文本、量化建模、史料考据、理论思辨与大模型实验（基于题摘规则，缺摘要记录可能漏检）</p>
-                <div id="cn-methods-list" class="mt-3 space-y-2.5"></div>
-              </div>
-            </div>
-
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">基金资助格局与被引/下载双口径排行</h3>
-                <p id="cn-cited-cov-note" class="text-xs text-stone-500 mt-0.5">显式标注被引与下载非零覆盖率，避免将元数据缺失误读为零引用</p>
-              </div>
-              <select id="cn-cited-metric" class="px-3 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                <option value="downloads">按下载频次排序（推荐）</option>
-                <option value="citations">按被引频次排序</option>
-                <option value="recent">按最新发表排序</option>
-              </select>
-            </div>
-            <div class="grid lg:grid-cols-2 gap-4">
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#111827]">基金资助层级分布（点击柱条下钻）</h4>
-                <div id="cn-fund-chart" class="h-72 mt-3 w-full"></div>
-              </div>
-              <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#111827]">被引频次 vs 下载频次双口径散点图</h4>
-                <div id="cn-cited-scatter" class="h-72 mt-3 w-full"></div>
-              </div>
-            </div>
-            <div class="overflow-x-auto bg-white border border-[#cbd5e1]">
-              <table class="w-full min-w-[640px] text-xs" id="cn-cited-table"></table>
-            </div>
-          </div>
-
-          <!-- ==================== CN View 7: 中外学科画像对照（P0 全面修复） ==================== -->
-          <div id="cn-frontier-view-compare_intl" class="cn-frontier-view hidden space-y-4 sm:space-y-5">
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5 space-y-3">
+          <!-- ==================== CN View 6: 中外对照 ==================== -->
+          <div id="cn-frontier-view-compare_intl" class="cn-frontier-view hidden space-y-4">
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">中外出版学研究取向结构对照（4 维取向画像）</h3>
-                  <p id="cn-compare-filter-note" class="text-xs text-stone-500 mt-0.5">从实践工作流、政策治理、实证系统与理论批判四个结构维度比较中外出版学形态差异</p>
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">中外研究取向结构对照</h3>
+                  <p id="cn-compare-filter-note" class="text-[11px] text-stone-500 mt-0.5"></p>
                 </div>
                 <span id="cn-compare-meta" class="text-[11px] font-mono text-stone-500"></span>
               </div>
-              <div id="cn-compare-orient-chart" class="h-64 w-full"></div>
+              <div id="cn-compare-orient-chart" class="h-60 w-full"></div>
             </div>
 
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">中外共享议题占比镜像对照（已严格对齐国际 T01–T28 并按论文去重）</h3>
-                  <p class="text-xs text-stone-500 mt-0.5">主图仅呈现具备直接或部分国际可比口径的议题；尚无对应国际编码的议题标注为「未建立可比口径」，不再人为置零。</p>
-                </div>
-              </div>
-              <div id="cn-compare-chart" class="h-96 mt-3 w-full"></div>
+            <div class="bg-white border border-[#cbd5e1] p-4">
+              <h3 class="font-editorial text-sm font-bold text-[#111827]">中外共享议题镜像对照（已对齐国际 T01–T28 并去重）</h3>
+              <div id="cn-compare-chart" class="h-96 mt-2 w-full"></div>
             </div>
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-              <h4 class="font-editorial text-sm font-bold text-[#111827] mb-3">16 项中外议题口径审计与数据对照表（逐行标明实际采用的国际编码）</h4>
-              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[700px] text-xs" id="cn-compare-table"></table></div>
+            <div class="bg-white border border-[#cbd5e1] p-4">
+              <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">16 项中外议题口径对照表</h4>
+              <div class="overflow-x-auto"><table class="w-full min-w-[660px] text-xs" id="cn-compare-table"></table></div>
             </div>
           </div>
 
-          <!-- ==================== CN View 8: 数据质量与逐刊覆盖矩阵 ==================== -->
-          <div id="cn-frontier-view-quality" class="cn-frontier-view hidden space-y-4 sm:space-y-5">
-            <div id="cn-quality-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3"></div>
+          <!-- ==================== CN View 7: 数据覆盖 ==================== -->
+          <div id="cn-frontier-view-quality" class="cn-frontier-view hidden space-y-4">
+            <div id="cn-quality-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
 
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5 space-y-3">
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">50 种国内期刊 × 年度（2016–2026）入库覆盖热力矩阵</h3>
-                  <p class="text-xs text-stone-500 mt-0.5">短横线「—」表示该年暂无采集记录（不代表发文量为零）；点击任意数字单元格或刊名直接跳转查看对应文献题录。</p>
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">49 种现刊 × 年度（2016–2026）覆盖热力矩阵</h3>
+                  <p class="text-[11px] text-stone-500 mt-0.5">点击任意单元格直达对应文献；顶部可一键切换“全部数据”或“仅完整题录”。</p>
                 </div>
-                <select id="cn-quality-heat-mode" class="px-3 py-1.5 border border-[#cbd5e1] bg-white text-xs">
-                  <option value="all">全量入库题录</option>
-                  <option value="in">出版学纳入（直接 + 交叉）</option>
-                  <option value="out">参照与未纳入（新传/图情等）</option>
+                <select id="cn-quality-heat-mode" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="all">全量题录</option>
+                  <option value="in">出版学纳入</option>
+                  <option value="out">参照/未纳入</option>
                 </select>
               </div>
               <div class="overflow-x-auto max-h-[65vh] border border-stone-200">
@@ -2319,10 +2208,9 @@
               </div>
             </div>
 
-            <div class="bg-white border border-[#cbd5e1] p-3.5 sm:p-5">
-              <h4 class="font-editorial text-sm font-bold text-[#111827] mb-1">逐刊元数据完整率审计表（摘要 / 关键词 / 机构 / 被引 / 下载 / 基金）</h4>
-              <p class="text-[11px] text-stone-500 mb-3">透明呈现各刊采集来源（开放官网 / OpenAlex）与核心字段完整度，帮助研究者判断哪些年份和指标可直接用于实证比较。</p>
-              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[760px] text-xs" id="cn-quality-audit-table"></table></div>
+            <div class="bg-white border border-[#cbd5e1] p-4">
+              <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">逐刊元数据完整率审计表（已校对 7 处 ISSN）</h4>
+              <div class="overflow-x-auto"><table class="w-full min-w-[740px] text-xs" id="cn-quality-audit-table"></table></div>
             </div>
           </div>
         </div>
@@ -2897,6 +2785,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261216_05"></script>
+  <script src="/static/app.js?v=20261217_01"></script>
 </body>
 </html>

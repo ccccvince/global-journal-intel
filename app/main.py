@@ -67,7 +67,7 @@ from .services.frontier.routes import (
 )
 from .services.frontier.sync import sync_frontier
 from .services.cn_frontier.db import get_cn_frontier_db, init_cn_frontier_db
-from .services.cn_frontier.importer import reclassify_all_cn_works
+from .services.cn_frontier.importer import import_verified_toc_seed, reclassify_all_cn_works
 from .services.cn_frontier.routes import cn_admin_router, cn_router
 from .services.cn_frontier.sync import sync_cn_frontier
 from .services.article_reader import (
@@ -373,27 +373,21 @@ async def _scheduled_cn_frontier_sync() -> None:
 
 
 async def _warmup_cn_frontier_if_empty() -> None:
-    """After blue-green cutover, run v2 paper-level reclassify & finish 2020-2026 OA-portal backfill (active slot only)."""
+    """After blue-green cutover, run v2.1 reclassify & apply verified CNKI/CQVIP catalog backfill seed once (active slot only)."""
     if os.getenv("CN_FRONTIER_AUTO_WARMUP", "1").strip() == "0":
         return
     try:
-        await asyncio.sleep(15)
+        await asyncio.sleep(20)
         if not _is_active_slot():
             return
         with get_cn_frontier_db() as conn:
             cnt = conn.execute("SELECT COUNT(*) FROM cn_works").fetchone()[0]
             needs_re = conn.execute("SELECT value FROM cn_meta WHERE key = 'needs_reclassify_v2'").fetchone()
-            recent_comm_lis = conn.execute(
-                "SELECT COUNT(*) FROM cn_works WHERE pub_year >= 2022 AND journal_name IN ('科技与出版', '国际新闻界', '图书情报工作', '中国图书馆学报')"
-            ).fetchone()[0]
         if needs_re and cnt > 0:
             await asyncio.to_thread(reclassify_all_cn_works)
+        await asyncio.to_thread(import_verified_toc_seed)
         if cnt == 0:
             await _scheduled_cn_frontier_sync()
-        elif recent_comm_lis < 80:
-            # Backfill missing 2020-2026 OA portals (科技与出版 + 8 LIS + 国际新闻界) + fair per-journal OpenAlex (incl. 3 new comm journals)
-            await sync_cn_frontier(mode="all", from_year=2016, to_year=2026, oa_from_year=2020)
-            await asyncio.to_thread(reclassify_all_cn_works)
     except Exception:
         pass
 

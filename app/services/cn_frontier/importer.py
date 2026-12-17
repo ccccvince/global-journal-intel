@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import io
 import json
 import re
 import zipfile
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from openpyxl import Workbook, load_workbook
@@ -377,6 +379,9 @@ _HEADER_ALIASES = {
     "downloads": ["下载", "下载频次", "下载次数", "download", "downloads"],
     "doi": ["doi"],
     "url": ["链接", "网址", "url", "原文链接", "知网链接"],
+    "issue": ["期", "期号", "卷期", "issue"],
+    "pages": ["页码", "起止页", "pages"],
+    "column_name": ["栏目", "专栏", "column"],
 }
 
 
@@ -427,6 +432,9 @@ def _rows_to_records(headers: List[str], rows: List[List[Any]]) -> List[Dict[str
                 "downloads": _parse_int(_val("downloads")),
                 "doi": _val("doi"),
                 "cnki_url": _val("url"),
+                "issue": _val("issue")[:24],
+                "pages": _val("pages")[:32],
+                "column_name": _val("column_name")[:80],
             }
         )
     return out
@@ -521,18 +529,32 @@ _EDITORIAL_MISC_RE = re.compile(
 )
 
 
+_COL_NOISE_RE = re.compile(
+    r"(?:书讯|新书推荐|好书推荐|征稿|启事|广告|资讯|简讯|动态|业界动态|卷首语?|编者按|本刊声明|目录)",
+    re.IGNORECASE,
+)
+_COL_PUB_CUE_RE = re.compile(
+    r"(?:出版|编辑|版权|著作权|期刊|书业|书店|发行|教材|阅读|印制|印刷|古籍|辞书)",
+    re.IGNORECASE,
+)
+
+
 def classify_cn_work(
     title: str,
     keywords: List[str],
     abstract: str,
     layer: str,
     journal_name: str = "",
+    column_name: str = "",
+    data_tier: str = "full_meta",
 ) -> Dict[str, Any]:
     t = (title or "").strip()
+    col = (column_name or "").strip()
     clean_kws = sanitize_keywords(keywords or [])
     kw_str = " ".join(clean_kws)
     t_kw = f"{t} {kw_str}"
-    full_text = f"{t} {kw_str} {abstract or ''}"
+    t_kw_col = f"{t} {kw_str} {col}"
+    full_text = f"{t} {kw_str} {col} {abstract or ''}"
     low_full = full_text.lower()
     norm_j = normalize_journal_name(journal_name or "")
     is_hybrid_l2 = (layer == "cn_l2_general") and (norm_j in HYBRID_FILTER_JOURNALS)
@@ -540,6 +562,7 @@ def classify_cn_work(
     # 1. Paper-level publishing relevance (decoupled from channel tier for hybrid L2, L3, L4!)
     has_direct_anchor = bool(CN_PUB_DIRECT_RE.search(t_kw))
     has_pub_anchor = bool(CN_PUB_ANCHOR_RE.search(t_kw)) or len(CN_PUB_ANCHOR_RE.findall(full_text)) >= 2
+    has_col_pub_cue = bool(col and _COL_PUB_CUE_RE.search(col))
     is_pure_lib = bool(CN_L3_EXCLUDE_RE.search(t)) and not bool(CN_PUB_ANCHOR_RE.search(t))
     is_pure_comm = bool(CN_L4_EXCLUDE_RE.search(t)) and not bool(CN_PUB_ANCHOR_RE.search(t))
 
@@ -563,7 +586,7 @@ def classify_cn_work(
             scope_reason = "出版专业普刊交叉研究论文"
     elif is_hybrid_l2:
         # Hybrid general media/publishing journals (e.g. 新闻研究导刊 / 今传媒 / 采写编): paper-level boundary filter!
-        if has_pub_anchor and not is_pure_comm and not is_pure_lib:
+        if (has_pub_anchor or (has_col_pub_cue and not is_pure_comm)) and not is_pure_comm and not is_pure_lib:
             pub_relevance = "direct" if has_direct_anchor else "cross"
             scope_class = "core_publishing"
             scope_reason = "传媒综合普刊按论文级出版锚点纳入"
@@ -591,29 +614,32 @@ def classify_cn_work(
             scope_reason = "L4 新传参照论文（保留在新传开放检索库）"
 
     # 2. Article Type (separating empirical / theoretical research from policy / industry / education / editorial)
-    if pub_relevance == "noise" or _EDITORIAL_MISC_RE.search(t):
+    has_rich_text = bool(len(abstract or "") >= 15 or clean_kws)
+    if pub_relevance == "noise" or _EDITORIAL_MISC_RE.search(t) or (col and _COL_NOISE_RE.search(col)):
         article_type = "editorial_misc"
     elif _EMPIRICAL_RE.search(full_text):
         article_type = "empirical"
-    elif _EDUCATION_RE.search(t_kw):
+    elif _EDUCATION_RE.search(t_kw_col):
         article_type = "education"
-    elif _POLICY_RE.search(t_kw):
+    elif _POLICY_RE.search(t_kw_col):
         article_type = "policy"
     elif _THEORY_RE.search(full_text):
         article_type = "theoretical"
+    elif data_tier == "toc_catalog" and not has_rich_text:
+        article_type = "toc_pending"
     else:
         article_type = "industry"
 
-    # 3. Primary Research Object (diagnosing journal-centrism vs books/publishers/platforms/actors/readers/institutions)
+    # 3. Primary Research Object (honest 'general_pub' fallback — never misattribute unmatched titles to 'institution'!)
     research_object = "other_comm"
     if pub_relevance in ("direct", "cross"):
-        best_obj = "institution"
+        best_obj = "general_pub"
         best_score = 0
         for ocode, _, okws in CN_RESEARCH_OBJECTS:
             if not okws:
                 continue
-            # Title hits weighted 2x, keywords/abstract 1x
-            score = sum(2 for k in okws if k.lower() in t.lower()) + sum(1 for k in okws if k.lower() in kw_str.lower())
+            # Title hits weighted 2x, keywords/column 1x
+            score = sum(2 for k in okws if k.lower() in t.lower()) + sum(1 for k in okws if k.lower() in f"{kw_str} {col}".lower())
             if score == 0:
                 score = sum(1 for k in okws if k.lower() in low_full)
             if score > best_score:
@@ -621,13 +647,15 @@ def classify_cn_work(
                 best_obj = ocode
         research_object = best_obj
 
-    # 4. Research Orientation (aligned 1:1 with International Frontier Workspace!)
+    # 4. Research Orientation (aligned 1:1 with International Frontier Workspace; toc_pending excluded from denominator)
     if article_type == "empirical":
         research_orientation = "empirical_publishing_system"
     elif article_type == "policy":
         research_orientation = "policy_industry_governance"
     elif article_type == "theoretical":
         research_orientation = "theory_critique"
+    elif article_type == "toc_pending":
+        research_orientation = "toc_pending"
     else:
         research_orientation = "practice_workflow"
 
@@ -659,10 +687,12 @@ def classify_cn_work(
     }
 
 
-def _dedup_key(title: str, journal_name: str, pub_year: int) -> str:
+def _dedup_key(title: str, journal_name: str, pub_year: int, issue_suffix: str = "") -> str:
     norm_t = re.sub(r"[\s\W_]+", "", (title or "").lower())
     norm_j = re.sub(r"[\s\W_]+", "", (journal_name or "").lower())
     raw = f"{norm_t}|{norm_j}|{pub_year}"
+    if issue_suffix:
+        raw += f"|iss:{re.sub(r'[^0-9a-zA-Z]+', '', issue_suffix).lower()}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
@@ -685,6 +715,12 @@ def _prefer_list(existing: List[str], incoming: List[str]) -> List[str]:
     return incoming if len(incoming) >= len(existing) else existing
 
 
+def _authors_disjoint(a1: List[str], a2: List[str]) -> bool:
+    s1 = {re.sub(r"\s+", "", x).lower() for x in a1 if x}
+    s2 = {re.sub(r"\s+", "", x).lower() for x in a2 if x}
+    return bool(s1 and s2 and s1.isdisjoint(s2))
+
+
 def persist_cn_records(
     records: List[Dict[str, Any]],
     filename: str,
@@ -692,6 +728,7 @@ def persist_cn_records(
     default_layer: str = "",
     note: str = "",
     batch_id: Optional[int] = None,
+    data_tier: str = "full_meta",
 ) -> Dict[str, Any]:
     """Persist normalized Chinese paper records with smart non-destructive deduplication & enrichment."""
     now = _now()
@@ -745,6 +782,10 @@ def persist_cn_records(
             core_tier = jrow.get("core_tier") or ""
             pub_year = int(rec.get("pub_year") or 0)
             pub_date = str(rec.get("pub_date") or "")[:24]
+            issue = str(rec.get("issue") or "").strip()[:24]
+            pages = str(rec.get("pages") or "").strip()[:32]
+            column_name = str(rec.get("column_name") or "").strip()[:80]
+            rec_tier = str(rec.get("data_tier") or data_tier or "full_meta")
             authors = [a for a in (rec.get("authors") or []) if a]
             raw_insts = [i for i in (rec.get("institutions") or []) if i]
             norm_insts: List[str] = []
@@ -770,16 +811,37 @@ def persist_cn_records(
             doi = (rec.get("doi") or "").strip()
             cnki_url = (rec.get("cnki_url") or "").strip()
 
+            # Upgrade tier automatically if rich metadata is present
+            if rec_tier == "toc_catalog" and (len(abstract) >= 15 or norm_insts or keywords):
+                rec_tier = "full_meta"
+
             dkey = _dedup_key(title, jname, pub_year)
 
             existing = conn.execute(
                 """
                 SELECT id, pub_date, authors_json, institutions_json, first_institution, province,
-                       keywords_json, abstract, fund_raw, citations, downloads, doi, cnki_url
+                       keywords_json, abstract, fund_raw, citations, downloads, doi, cnki_url,
+                       issue, pages, column_name, data_tier
                 FROM cn_works WHERE dedup_key = ?
                 """,
                 (dkey,),
             ).fetchone()
+
+            # Preserve genuinely distinct same-title-different-author papers in different issues (e.g. 20_同刊同年同题导入冲突)
+            if existing and issue:
+                ext_authors_chk = json.loads(existing["authors_json"] or "[]")
+                ext_issue_chk = (existing["issue"] or "").strip()
+                if _authors_disjoint(ext_authors_chk, authors) and (not ext_issue_chk or ext_issue_chk != issue):
+                    dkey = _dedup_key(title, jname, pub_year, issue_suffix=issue)
+                    existing = conn.execute(
+                        """
+                        SELECT id, pub_date, authors_json, institutions_json, first_institution, province,
+                               keywords_json, abstract, fund_raw, citations, downloads, doi, cnki_url,
+                               issue, pages, column_name, data_tier
+                        FROM cn_works WHERE dedup_key = ?
+                        """,
+                        (dkey,),
+                    ).fetchone()
 
             if existing:
                 wid = int(existing["id"])
@@ -811,8 +873,12 @@ def persist_cn_records(
                 best_doi = doi or (existing["doi"] or "")
                 best_url = cnki_url or (existing["cnki_url"] or "")
                 best_pub_date = pub_date if len(pub_date) > len(existing["pub_date"] or "") else (existing["pub_date"] or "")
+                best_issue = issue or (existing["issue"] or "")
+                best_pages = pages or (existing["pages"] or "")
+                best_col = column_name or (existing["column_name"] or "")
+                best_tier = "full_meta" if (existing["data_tier"] == "full_meta" or rec_tier == "full_meta") else "toc_catalog"
 
-                cls = classify_cn_work(title, best_kws, best_abs, layer, journal_name=jname)
+                cls = classify_cn_work(title, best_kws, best_abs, layer, journal_name=jname, column_name=best_col, data_tier=best_tier)
                 conn.execute(
                     """
                     UPDATE cn_works SET
@@ -820,7 +886,7 @@ def persist_cn_records(
                         authors_json = ?, institutions_json = ?, first_institution = ?,
                         province = ?, inst_type = ?, keywords_json = ?,
                         citations = ?, downloads = ?, abstract = ?, fund_raw = ?, fund_level = ?,
-                        doi = ?, cnki_url = ?,
+                        doi = ?, cnki_url = ?, issue = ?, pages = ?, column_name = ?, data_tier = ?,
                         pub_relevance = ?, article_type = ?, research_object = ?, research_orientation = ?,
                         disciplines_json = ?, theories_json = ?,
                         scope_class = ?, scope_reason = ?, updated_at = ?
@@ -832,7 +898,7 @@ def persist_cn_records(
                         json.dumps(best_insts, ensure_ascii=False), best_first_inst,
                         best_prov, best_inst_type, json.dumps(best_kws, ensure_ascii=False),
                         best_cites, best_dl, best_abs, best_fund, infer_fund_level(best_fund),
-                        best_doi, best_url,
+                        best_doi, best_url, best_issue, best_pages, best_col, best_tier,
                         cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
                         json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
                         cls["scope_class"], cls["scope_reason"], now, wid,
@@ -845,18 +911,18 @@ def persist_cn_records(
                 updated += 1
             else:
                 fund_level = infer_fund_level(fund_raw)
-                cls = classify_cn_work(title, keywords, abstract, layer, journal_name=jname)
+                cls = classify_cn_work(title, keywords, abstract, layer, journal_name=jname, column_name=column_name, data_tier=rec_tier)
                 wcur = conn.execute(
                     """
                     INSERT INTO cn_works (
                         dedup_key, title, journal_id, journal_name, layer, core_tier,
                         pub_year, pub_date, authors_json, institutions_json, first_institution,
                         province, inst_type, keywords_json, abstract, fund_raw, fund_level,
-                        citations, downloads, doi, cnki_url, doc_type,
+                        citations, downloads, doi, cnki_url, issue, pages, column_name, data_tier, doc_type,
                         pub_relevance, article_type, research_object, research_orientation,
                         disciplines_json, theories_json,
                         scope_class, scope_reason, human_final_scope, import_batch_id, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'article', ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'article', ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
                     """,
                     (
                         dkey, title, jrow["id"], jname, layer, core_tier,
@@ -864,6 +930,7 @@ def persist_cn_records(
                         json.dumps(norm_insts, ensure_ascii=False), first_inst,
                         province, inst_type, json.dumps(keywords, ensure_ascii=False),
                         abstract, fund_raw, fund_level, citations, downloads, doi, cnki_url,
+                        issue, pages, column_name, rec_tier,
                         cls["pub_relevance"], cls["article_type"], cls["research_object"], cls["research_orientation"],
                         json.dumps(cls["disciplines"], ensure_ascii=False), json.dumps(cls["theories"], ensure_ascii=False),
                         cls["scope_class"], cls["scope_reason"], batch_id, now, now,
@@ -945,14 +1012,117 @@ def import_cn_records(
     )
 
 
+TOC_SEED_ID = "cnki_toc_20261217"
+TOC_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{TOC_SEED_ID}.csv.gz"
+
+
+def import_verified_toc_seed(force: bool = False, chunk_size: int = 2500) -> Dict[str, Any]:
+    """Idempotently load the verified 37,317-record CNKI/CQVIP catalog backfill seed in low-RAM chunks."""
+    if not TOC_SEED_PATH.is_file():
+        return {"skipped": True, "reason": "seed_file_missing"}
+    meta_key = f"seed_applied_{TOC_SEED_ID}"
+    with get_cn_frontier_db() as conn:
+        if not force:
+            row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
+            if row and row["value"] == "1":
+                return {"skipped": True, "reason": "already_applied"}
+        cur = conn.execute(
+            """
+            INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
+            VALUES (?, 'cnki_toc_seed', 0, 0, 0, 0, ?, ?)
+            """,
+            (
+                f"{TOC_SEED_ID}.csv.gz",
+                "公开目录核对补采（41刊 1,908期 37,317篇候选，标记为 toc_catalog 目录层级，不混淆富元数据分母）",
+                _now(),
+            ),
+        )
+        batch_id = int(cur.lastrowid)
+
+    total_ins = 0
+    total_upd = 0
+    total_skp = 0
+    chunk: List[Dict[str, Any]] = []
+
+    with gzip.open(TOC_SEED_PATH, "rt", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            yr = _parse_year(row.get("年份") or "")
+            iss = (row.get("期号") or "").strip()
+            pdate = f"{yr}-{iss.zfill(2)}" if (yr and iss.isdigit()) else (str(yr) if yr else "")
+            chunk.append(
+                {
+                    "title": (row.get("题名") or "").strip(),
+                    "journal_name": (row.get("期刊") or "").strip(),
+                    "pub_year": yr,
+                    "pub_date": pdate,
+                    "authors": _split_authors(row.get("作者") or ""),
+                    "institutions": [],
+                    "keywords": [],
+                    "abstract": "",
+                    "fund_raw": "",
+                    "citations": 0,
+                    "downloads": 0,
+                    "doi": "",
+                    "cnki_url": "",
+                    "issue": iss[:24],
+                    "pages": (row.get("页码") or "").strip()[:32],
+                    "column_name": (row.get("栏目") or "").strip()[:80],
+                    "data_tier": "toc_catalog",
+                }
+            )
+            if len(chunk) >= chunk_size:
+                res = persist_cn_records(
+                    chunk,
+                    filename=f"{TOC_SEED_ID}.csv.gz",
+                    source_format="cnki_toc_seed",
+                    batch_id=batch_id,
+                    data_tier="toc_catalog",
+                )
+                total_ins += res["inserted"]
+                total_upd += res["updated"]
+                total_skp += res["skipped"]
+                chunk = []
+    if chunk:
+        res = persist_cn_records(
+            chunk,
+            filename=f"{TOC_SEED_ID}.csv.gz",
+            source_format="cnki_toc_seed",
+            batch_id=batch_id,
+            data_tier="toc_catalog",
+        )
+        total_ins += res["inserted"]
+        total_upd += res["updated"]
+        total_skp += res["skipped"]
+
+    with get_cn_frontier_db() as conn:
+        conn.execute(
+            "INSERT INTO cn_meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+            (meta_key,),
+        )
+        conn.execute("DELETE FROM cn_analysis_cache")
+
+    return {
+        "skipped": False,
+        "batch_id": batch_id,
+        "inserted": total_ins,
+        "updated": total_upd,
+        "skipped_rows": total_skp,
+    }
+
+
 def reclassify_all_cn_works() -> Dict[str, Any]:
-    """Re-apply current journal layers/tiers, institution/keyword cleanup, and v2 paper-level rules across all works."""
+    """Re-apply current journal layers/tiers, institution/keyword cleanup, and v2.1 paper-level rules across all works."""
     now = _now()
     processed = 0
     with get_cn_frontier_db() as conn:
         jmap = {int(r["id"]): dict(r) for r in conn.execute("SELECT id, name, layer, core_tier FROM cn_journals").fetchall()}
         rows = conn.execute(
-            "SELECT id, title, pub_year, pub_date, cnki_url, journal_id, journal_name, layer, keywords_json, abstract, fund_raw, institutions_json FROM cn_works"
+            """
+            SELECT id, title, pub_year, pub_date, cnki_url, journal_id, journal_name, layer,
+                   keywords_json, abstract, fund_raw, institutions_json, column_name, data_tier
+            FROM cn_works
+            """
         ).fetchall()
         for r in rows:
             wid = int(r["id"])
@@ -979,7 +1149,9 @@ def reclassify_all_cn_works() -> Dict[str, Any]:
                 if ni and ni not in seen_ri:
                     seen_ri.add(ni)
                     insts.append(ni)
-            cls = classify_cn_work(clean_title, kws, clean_abs, layer, journal_name=jname)
+            col_name = r["column_name"] or ""
+            dtier = r["data_tier"] or "full_meta"
+            cls = classify_cn_work(clean_title, kws, clean_abs, layer, journal_name=jname, column_name=col_name, data_tier=dtier)
             prov = ""
             for inst in insts:
                 prov = infer_province(inst)
