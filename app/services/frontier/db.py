@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 import os
 import shutil
 import sqlite3
@@ -387,18 +388,26 @@ def init_frontier_db() -> None:
         _ensure_column(conn, "frontier_works", "primary_domain", "TEXT DEFAULT ''")
         _ensure_column(conn, "frontier_outflow_stats", "granularity", "TEXT NOT NULL DEFAULT 'field'")
         _ensure_column(conn, "frontier_outflow_stats", "parent_field", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "frontier_journals", "eissn", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "frontier_journals", "legacy_issns_json", "TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(conn, "frontier_journals", "owner", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "frontier_journals", "publisher", "TEXT NOT NULL DEFAULT ''")
 
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         for journal in JOURNALS:
             conn.execute(
                 """
                 INSERT INTO frontier_journals
-                    (openalex_source_id, issn, name, name_zh, layer, enabled, note, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (openalex_source_id, issn, eissn, legacy_issns_json, name, name_zh, owner, publisher, layer, enabled, note, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(openalex_source_id) DO UPDATE SET
                     issn = excluded.issn,
+                    eissn = excluded.eissn,
+                    legacy_issns_json = excluded.legacy_issns_json,
                     name = excluded.name,
                     name_zh = excluded.name_zh,
+                    owner = excluded.owner,
+                    publisher = excluded.publisher,
                     layer = excluded.layer,
                     enabled = excluded.enabled,
                     note = excluded.note,
@@ -407,8 +416,12 @@ def init_frontier_db() -> None:
                 (
                     journal["openalex_source_id"],
                     journal["issn"],
+                    journal.get("eissn", ""),
+                    json.dumps(journal.get("legacy_issns") or [], ensure_ascii=False),
                     journal["name"],
                     journal.get("name_zh", ""),
+                    journal.get("owner", ""),
+                    journal.get("publisher", ""),
                     journal["layer"],
                     int(journal.get("enabled", 1)),
                     journal.get("note", ""),
@@ -416,6 +429,10 @@ def init_frontier_db() -> None:
                     now,
                 ),
             )
+        # Keep official title casing synchronized on existing Insights records
+        conn.execute(
+            "UPDATE frontier_works SET journal_name = 'Insights: the UKSG journal' WHERE source_id = 'S2738164666' AND journal_name = 'Insights: The UKSG Journal'"
+        )
 
         meta = {
             "workspace_version": WORKSPACE_VERSION,

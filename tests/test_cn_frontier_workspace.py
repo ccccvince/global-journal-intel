@@ -172,21 +172,53 @@ def run_all_tests() -> None:
         with TestClient(app) as client:
             # 1. Guest can access CN meta & 50 built-in 4-layer journals; admin endpoints reject guests (401)
             meta0 = client.get("/api/cn-frontier/meta").json()
-            assert meta0["counts"]["enabled_journals"] == 49, meta0["counts"]
+            assert meta0["counts"]["enabled_journals"] == 50, meta0["counts"]
             assert meta0["layer_journal_counts"]["cn_l1_core"] == 10
-            assert meta0["layer_journal_counts"]["cn_l2_general"] == 13
+            assert meta0["layer_journal_counts"]["cn_l2_general"] == 14
             assert meta0["layer_journal_counts"]["cn_l3_lis"] == 13
             assert meta0["layer_journal_counts"]["cn_l4_comm"] == 13
             assert meta0["index_tier_journal_counts"]["cssci"] == 31, meta0["index_tier_journal_counts"]
-            assert meta0["index_tier_journal_counts"]["pkucore"] == 35, meta0["index_tier_journal_counts"]
-            assert meta0["index_tier_journal_counts"]["pkucore_only"] == 5, meta0["index_tier_journal_counts"]
-            assert meta0["index_tier_journal_counts"]["general"] == 13, meta0["index_tier_journal_counts"]
-            j_issn = {j["name"]: j["issn"] for j in meta0["journals"]}
-            assert j_issn["全球传媒学刊"] == "2095-9516"
-            assert j_issn["传播与版权"] == "2096-8078"
-            assert j_issn["编辑学刊"] == "1007-3884"
-            assert j_issn["文献与数据学报"] == "2096-6695"
-            assert "大学出版" not in j_issn
+            assert meta0["index_tier_journal_counts"]["pkucore"] == 32, meta0["index_tier_journal_counts"]
+            assert meta0["index_tier_journal_counts"]["pkucore_only"] == 4, meta0["index_tier_journal_counts"]
+            assert meta0["index_tier_journal_counts"]["general"] == 15, meta0["index_tier_journal_counts"]
+            j_by_name = {j["name"]: j for j in meta0["journals"]}
+            assert len(j_by_name) == 50
+            # Catalog integrity: unique ISSNs, unique non-empty OpenAlex IDs, and split org roles populated
+            issns = [j["issn"] for j in meta0["journals"] if j.get("issn")]
+            assert len(issns) == 50 and len(set(issns)) == 50
+            oa_ids = [j["openalex_source_id"] for j in meta0["journals"] if j.get("openalex_source_id")]
+            assert len(oa_ids) == len(set(oa_ids))
+            assert all(j.get("sponsor") and j.get("publisher") for j in meta0["journals"])
+            # Verified v2.5.0 missing journal #50: 《中国出版史研究》
+            assert j_by_name["中国出版史研究"]["issn"] == "2095-8889"
+            assert j_by_name["中国出版史研究"]["cn_number"] == "10-1176/G2"
+            assert j_by_name["中国出版史研究"]["layer"] == "cn_l2_general"
+            assert j_by_name["中国出版史研究"]["core_tier"] == "AMI扩展"
+            assert j_by_name["中国出版史研究"]["sponsor"] == "《中国出版传媒商报》社有限公司"
+            assert j_by_name["中国出版史研究"]["openalex_source_id"] == ""
+            # Verified v2.5.0 core_tier fixes
+            assert j_by_name["出版与印刷"]["core_tier"] == "CSSCI扩/AMI扩展/CACJ核心"
+            assert j_by_name["出版与印刷"]["index_tier"] == "pkucore_only"
+            assert j_by_name["全球传媒学刊"]["core_tier"] == "CSSCI"
+            assert j_by_name["传媒观察"]["core_tier"] == "CSSCI"
+            assert j_by_name["中国记者"]["core_tier"] == "AMI扩展/非当前核心"
+            assert j_by_name["中国记者"]["index_tier"] == "general"
+            assert j_by_name["文献与数据学报"]["core_tier"] == "AMI新刊核心"
+            assert j_by_name["文献与数据学报"]["index_tier"] == "general"
+            assert j_by_name["编辑学刊"]["index_tier"] == "general"
+            # Verified v2.5.0 split sponsor/publisher corrections
+            assert j_by_name["中国数字出版"]["sponsor"] == "中国音像与数字出版协会"
+            assert j_by_name["数字出版研究"]["sponsor"] == "北京卓众出版有限公司"
+            assert j_by_name["新阅读"]["sponsor"] == "中国新闻出版研究院"
+            assert "中国出版科学研究所" not in j_by_name["出版参考"]["sponsor"]
+            assert "中国出版协会" in j_by_name["出版参考"]["sponsor"]
+            assert "中国传媒大学出版社" in j_by_name["现代出版"]["sponsor"]
+            assert "高等教育出版社" in j_by_name["中国编辑"]["sponsor"]
+            assert j_by_name["全球传媒学刊"]["issn"] == "2095-9516"
+            assert j_by_name["传播与版权"]["issn"] == "2096-8078"
+            assert j_by_name["编辑学刊"]["issn"] == "1007-3884"
+            assert j_by_name["文献与数据学报"]["issn"] == "2096-6695"
+            assert "大学出版" not in j_by_name
             assert client.get("/api/admin/cn-frontier/batches").status_code == 401
             assert client.post("/api/admin/cn-frontier/reclassify").status_code == 401
             assert client.post("/api/admin/cn-frontier/sync").status_code == 401
@@ -270,8 +302,9 @@ def run_all_tests() -> None:
             assert any("血观音" in x["title"] for x in pos["boundary_examples"]["filtered_out_hybrid"]), pos["boundary_examples"]
 
             qm = client.get("/api/cn-frontier/quality-matrix?from_year=2020&to_year=2026").json()
-            assert qm["enabled_journals"] == 49 and len(qm["journals"]) == 49 and len(qm["years"]) == 7
+            assert qm["enabled_journals"] == 50 and len(qm["journals"]) == 50 and len(qm["years"]) == 7
             qm_by_j = {j["name"]: j for j in qm["journals"]}
+            assert qm_by_j["中国出版史研究"]["founded_year"] == 2015
             assert qm_by_j["中国数字出版"]["founded_year"] == 2023
             assert qm_by_j["数字出版研究"]["founded_year"] == 2022
             assert qm_by_j["文献与数据学报"]["founded_year"] == 2019
@@ -281,8 +314,8 @@ def run_all_tests() -> None:
             assert qm_by_j["文献与数据学报"]["has_oa_portal"] is True
             assert qm_by_j["新闻记者"]["has_openalex"] is True
             assert qm_by_j["全球传媒学刊"]["has_openalex"] is True
-            j_pub = {j["name"]: j["publisher"] for j in meta0["journals"]}
-            assert "中国社会科学院" in j_pub["文献与数据学报"]
+            assert "中国社会科学院" in j_by_name["文献与数据学报"]["sponsor"]
+            assert "社会科学文献出版社" in j_by_name["文献与数据学报"]["publisher"]
 
             # 6. Provinces, institutions & co-authorship graph (中国科学院 must be research_inst, NOT university!)
             ri = client.get("/api/cn-frontier/regions-insts?from_year=2020&to_year=2026").json()
@@ -352,6 +385,8 @@ def run_all_tests() -> None:
             # 10. Frontend HTML & JS assets check
             home = client.get("/")
             assert home.status_code == 200 and 'id="frontier-workspace-cn"' in home.text and 'id="cn-diagnostic-board"' in home.text and 'id="cn-quality-heatmap"' in home.text and 'id="cn-frontier-index-tier"' in home.text and 'id="cn-tier-coauth-grid"' in home.text
+            assert "出版学研究工作区" in home.text and "全球出版学研究工作区" not in home.text
+            assert "国际出版学研究工作区（L1+L2 · 16 刊）" in home.text and "中国出版学研究工作区（CN-L1～L4 · 50 刊）" in home.text
             assert client.get("/static/cn_frontier.js").status_code == 200
             adm = client.get("/admin")
             assert adm.status_code == 200 and 'id="sec-cn-frontier"' in adm.text and 'id="form-cn-import"' in adm.text and 'id="btn-cn-auto-sync"' in adm.text

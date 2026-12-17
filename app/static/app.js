@@ -306,12 +306,14 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   const heading = document.getElementById("frontier-main-heading");
   const desc = document.getElementById("frontier-main-desc");
   if (heading) {
-    heading.textContent = target === "cn" ? "中国出版学研究工作区" : "全球出版学研究工作区";
+    heading.textContent = target === "cn"
+      ? "中国出版学研究工作区（CN-L1～L4 · 50 刊）"
+      : "国际出版学研究工作区（L1+L2 · 16 刊）";
   }
   if (desc) {
     desc.textContent = target === "cn"
-      ? "49 种国内出版、图情与新传期刊，区分完整题录与目录补采，支持跨学科文献检索、学科定位与中外对照。"
-      : "16 种国际期刊（L1 核心 6 刊 + L2 交叉 10 刊），支持前沿分析、文献下钻与数据导出。";
+      ? "50 种国内出版、图情与新传期刊，区分完整题录与目录补采，支持跨学科文献检索、学科定位与中外对照。"
+      : "16 种国际英语核心与交叉期刊（L1 核心 6 刊 + L2 交叉 10 刊），支持前沿分析、文献下钻与数据导出。";
   }
   document.querySelectorAll(".frontier-region-btn").forEach((btn) => {
     const on = btn.dataset.frontierRegion === target;
@@ -325,7 +327,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
     } else if (!state.cnFrontierLoading) {
       state.cnFrontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/cn_frontier.js?v=20261217_03";
+      script.src = "/static/cn_frontier.js?v=20261217_04";
       script.onload = () => {
         state.cnFrontierLoading = false;
         window.CnFrontierWorkspace?.mount(cnSubView);
@@ -333,7 +335,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
       script.onerror = () => {
         state.cnFrontierLoading = false;
         script.remove();
-        showToast("中国国内工作区脚本加载失败，请刷新重试", true);
+        showToast("中国出版学研究工作区脚本加载失败，请刷新重试", true);
       };
       document.body.appendChild(script);
     }
@@ -367,7 +369,7 @@ window.switchMainTab = function switchMainTab(tabName) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261216_03";
+      script.src = "/static/frontier.js?v=20261217_04";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -4437,7 +4439,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261216_03", "/static/cn_frontier.js?v=20261217_03", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261217_04", "/static/cn_frontier.js?v=20261217_04", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";

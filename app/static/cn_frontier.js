@@ -28,7 +28,7 @@
 
   const LAYER_STYLES = {
     cn_l1_core: { code: "CN-L1", label: "L1 出版核心", bg: "bg-[#002147]", text: "text-white", color: "#002147" },
-    cn_l2_general: { code: "CN-L2", label: "L2 出版/传媒普刊", bg: "bg-[#1b2a4a]", text: "text-white", color: "#1f5a8a" },
+    cn_l2_general: { code: "CN-L2", label: "L2 专业/综合刊", bg: "bg-[#1b2a4a]", text: "text-white", color: "#1f5a8a" },
     cn_l3_lis: { code: "CN-L3", label: "L3 图情交叉", bg: "bg-[#2d6a6a]", text: "text-white", color: "#2a6f68" },
     cn_l4_comm: { code: "CN-L4", label: "L4 新传参照/交叉", bg: "bg-[#b87a24]", text: "text-white", color: "#9a5b13" },
   };
@@ -191,7 +191,7 @@
       } else if (total > 0) {
         lbl.textContent = `全库 ${fmt(total)} 篇（出版 ${fmt(core)} · 完整 ${fmt(c.full_meta_works || 0)} · ${fmt(c.enabled_journals)} 刊）`;
       } else {
-        lbl.textContent = `已预置 ${fmt(c.enabled_journals || 49)} 种现刊 · 准备同步`;
+        lbl.textContent = `已预置 ${fmt(c.enabled_journals || 50)} 种现刊 · 准备同步`;
       }
     }
     const guide = $("cn-empty-guide");
@@ -205,7 +205,7 @@
       }
     }
     if ($("cn-catalog-total-badge")) {
-      $("cn-catalog-total-badge").textContent = `${fmt(c.enabled_journals || 49)} 种现刊 · 展开 ▾`;
+      $("cn-catalog-total-badge").textContent = `${fmt(c.enabled_journals || 50)} 种现刊 · 展开 ▾`;
     }
     populateJournalDropdown();
     renderFourLayerCatalog();
@@ -234,15 +234,26 @@
     };
     const renderCards = (arr) =>
       arr
-        .map(
-          (j) => `<button type="button" class="w-full text-left bg-white border border-stone-200 hover:border-[#002147] px-3 py-2 transition group" data-cn-jump-journal="${esc(j.id)}">
+        .map((j) => {
+          const orgParts = [];
+          if (j.sponsor) orgParts.push(`主办：${j.sponsor}`);
+          if (j.publisher && j.publisher !== j.sponsor) orgParts.push(`出版：${j.publisher}`);
+          if (!orgParts.length && j.publisher) orgParts.push(j.publisher);
+          if (j.has_oa_portal) orgParts.push("开放官网直连");
+          const tooltip = [
+            j.issn ? `ISSN ${j.issn}` : "",
+            j.cn_number ? `CN ${j.cn_number}` : "",
+            j.supervisor ? `主管：${j.supervisor}` : "",
+            j.host_organization ? `平台：${j.host_organization}` : "",
+          ].filter(Boolean).join(" · ");
+          return `<button type="button" title="${esc(tooltip)}" class="w-full text-left bg-white border border-stone-200 hover:border-[#002147] px-3 py-2 transition group" data-cn-jump-journal="${esc(j.id)}">
             <div class="flex items-baseline justify-between gap-2">
               <span class="font-semibold text-[#111827] group-hover:text-[#002147]">《${esc(j.name)}》${j.hybrid_filter ? `<span class="ml-1 px-1 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 text-[9px] font-normal">逐篇过滤</span>` : ""}</span>
-              <span class="text-[10px] font-mono text-stone-500 shrink-0">${fmt(j.works_count || 0)}篇 · ${esc(j.core_tier || "普刊")}</span>
+              <span class="text-[10px] font-mono text-stone-500 shrink-0">${fmt(j.works_count || 0)}篇 · ${esc(j.core_tier || "非核心")}</span>
             </div>
-            <div class="text-[11px] text-stone-500 mt-0.5 leading-snug">${esc(j.publisher || "")}${j.has_oa_portal ? " · 开放官网直连" : ""}</div>
-          </button>`
-        )
+            <div class="text-[11px] text-stone-500 mt-0.5 leading-snug">${esc(orgParts.join(" · "))}</div>
+          </button>`;
+        })
         .join("") || `<div class="text-xs text-stone-400">暂无启用期刊</div>`;
 
     [
@@ -908,10 +919,10 @@
       const k2 = tiers[2]?.tier_key || "general";
       const s0 = tiers[0]?.label?.split("（")[0] || "CSSCI";
       const s1 = tiers[1]?.label?.split("（")[0] || "北核/C扩";
-      const s2 = tiers[2]?.label?.split("（")[0] || "普刊";
+      const s2 = tiers[2]?.label?.split("（")[0] || "其他";
       brBox.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div class="font-semibold text-[#111827]">跨层级桥接学者（同时活跃在核心与普刊的共同体枢纽）</div>
-          <div class="text-[11px] text-stone-500 font-mono">C刊∩北核 ${fmt(ov.cssci_vs_pku?.count)} (${pct(ov.cssci_vs_pku?.jaccard)}) · C刊∩普刊 ${fmt(ov.cssci_vs_general?.count)} (${pct(ov.cssci_vs_general?.jaccard)}) · 横跨三层 ${fmt(ov.all_three_count)} 人</div>
+          <div class="font-semibold text-[#111827]">跨层级桥接学者（同时活跃在核心与其他层级期刊的共同体枢纽）</div>
+          <div class="text-[11px] text-stone-500 font-mono">C刊∩北核 ${fmt(ov.cssci_vs_pku?.count)} (${pct(ov.cssci_vs_pku?.jaccard)}) · C刊∩其他 ${fmt(ov.cssci_vs_general?.count)} (${pct(ov.cssci_vs_general?.jaccard)}) · 横跨三层 ${fmt(ov.all_three_count)} 人</div>
         </div>
         <div class="flex flex-wrap gap-1.5">
           ${brs.length

@@ -43,7 +43,7 @@ from .config import (
 )
 from .db import get_cn_frontier_db
 
-CACHE_NS = "cn_v24:"
+CACHE_NS = "cn_v25:"
 
 _EFFECTIVE_SCOPE_SQL = """
 CASE
@@ -107,13 +107,13 @@ _CORE_TIER_EXPR = "COALESCE(NULLIF(j.core_tier, ''), w.core_tier, '')"
 
 def _index_tier_sql(index_tier: str) -> str:
     if index_tier == "cssci":
-        return f"({_CORE_TIER_EXPR} LIKE '%CSSCI%' AND {_CORE_TIER_EXPR} NOT LIKE '%CSSCI扩%')"
+        return f"({_CORE_TIER_EXPR} LIKE '%CSSCI%' AND {_CORE_TIER_EXPR} NOT LIKE '%CSSCI扩%' AND {_CORE_TIER_EXPR} NOT LIKE '%非当前CSSCI%')"
     if index_tier == "pkucore":
         return f"({_CORE_TIER_EXPR} LIKE '%北核%')"
     if index_tier == "pkucore_only":
-        return f"(({_CORE_TIER_EXPR} LIKE '%北核%' OR {_CORE_TIER_EXPR} LIKE '%CSSCI扩%') AND NOT ({_CORE_TIER_EXPR} LIKE '%CSSCI%' AND {_CORE_TIER_EXPR} NOT LIKE '%CSSCI扩%'))"
+        return f"(({_CORE_TIER_EXPR} LIKE '%北核%' OR {_CORE_TIER_EXPR} LIKE '%CSSCI扩%') AND NOT ({_CORE_TIER_EXPR} LIKE '%CSSCI%' AND {_CORE_TIER_EXPR} NOT LIKE '%CSSCI扩%' AND {_CORE_TIER_EXPR} NOT LIKE '%非当前CSSCI%'))"
     if index_tier == "general":
-        return f"({_CORE_TIER_EXPR} NOT LIKE '%CSSCI%' AND {_CORE_TIER_EXPR} NOT LIKE '%北核%')"
+        return f"(({_CORE_TIER_EXPR} NOT LIKE '%CSSCI%' OR {_CORE_TIER_EXPR} LIKE '%非当前CSSCI%') AND {_CORE_TIER_EXPR} NOT LIKE '%北核%')"
     return ""
 
 
@@ -392,7 +392,7 @@ def _build_diagnostics(
             "dim": "近三年覆盖",
             "metric": f"2024–2026 活跃 {rec_j} 刊",
             "level": "ok" if rec_j >= 35 else "warn",
-            "signal": "49 种现刊近三年目录已全面覆盖（含 6 刊传媒普刊逐篇过滤）" if rec_j >= 35 else "部分期刊近三年待补录，请查看「数据覆盖」",
+            "signal": "50 种现刊近三年目录已覆盖（含 6 刊传媒综合刊逐篇过滤）" if rec_j >= 35 else "部分期刊近三年待补录，请查看「数据覆盖」",
         },
     ]
 
@@ -422,7 +422,9 @@ def get_cn_meta() -> Dict[str, Any]:
         }
         journals = conn.execute(
             """
-            SELECT j.id, j.name, j.issn, j.layer, j.core_tier, j.publisher, j.enabled, j.note,
+            SELECT j.id, j.name, j.issn, j.cn_number, j.layer, j.core_tier,
+                   j.supervisor, j.sponsor, j.publisher, j.host_organization, j.founded_year,
+                   j.enabled, j.note,
                    (SELECT COUNT(*) FROM cn_works w WHERE w.journal_id = j.id) AS works_count
             FROM cn_journals j WHERE j.enabled = 1 ORDER BY j.layer, j.name
             """
@@ -444,7 +446,8 @@ def get_cn_meta() -> Dict[str, Any]:
             index_tier_counts["pkucore"] += 1
         d["hybrid_filter"] = bool(cfg.get("hybrid_filter"))
         d["has_oa_portal"] = bool(cfg.get("oa_archive_url"))
-        d["has_openalex"] = bool(cfg.get("openalex_source_id"))
+        d["openalex_source_id"] = cfg.get("openalex_source_id") or ""
+        d["has_openalex"] = bool(d["openalex_source_id"])
         j_list.append(d)
 
     return {
@@ -1432,15 +1435,15 @@ def get_cn_tier_coauth(
 
     tier_defs = (
         [
-            ("cssci", "CSSCI 来源刊", "南大核心正刊（含双核心）", "#002147", "cssci"),
-            ("pkucore_only", "仅北核 / CSSCI 扩", "非 C 正刊之北核及 C 扩（5 刊，互斥对照）", "#2a6f68", "pkucore_only"),
-            ("general", "普通期刊（非核心）", "非 CSSCI 且非北核之专业与综合普刊", "#9a5b13", "general"),
+            ("cssci", "CSSCI 来源刊", "南大核心正刊（含双核心，31 刊）", "#002147", "cssci"),
+            ("pkucore_only", "仅北核 / CSSCI 扩", "非 C 正刊之北核及 C 扩（4 刊，互斥对照）", "#2a6f68", "pkucore_only"),
+            ("general", "其他（非 CSSCI / 非北核）", "含 AMI/RCCSE/CACJ 及专业普刊（15 刊）", "#9a5b13", "general"),
         ]
         if compare_mode == "exclusive"
         else [
-            ("cssci", "CSSCI 来源刊", "南大核心正刊（含双核心）", "#002147", "cssci"),
-            ("pkucore", "北大中文核心（全量）", "含双核心 + 单北核（与 CSSCI 存在重叠）", "#2a6f68", "pkucore"),
-            ("general", "普通期刊（非核心）", "非 CSSCI 且非北核之专业与综合普刊", "#9a5b13", "general"),
+            ("cssci", "CSSCI 来源刊", "南大核心正刊（含双核心，31 刊）", "#002147", "cssci"),
+            ("pkucore", "北大中文核心（全量）", "含双核心 + 北核/C扩（32 刊，与 CSSCI 存在重叠）", "#2a6f68", "pkucore"),
+            ("general", "其他（非 CSSCI / 非北核）", "含 AMI/RCCSE/CACJ 及专业普刊（15 刊）", "#9a5b13", "general"),
         ]
     )
     tier_keys = [t[0] for t in tier_defs]
@@ -1484,7 +1487,7 @@ def get_cn_tier_coauth(
     for r in work_meta_rows:
         wid = int(r["id"])
         ct = r["ct"] or ""
-        is_c = ("CSSCI" in ct) and ("CSSCI扩" not in ct)
+        is_c = ("CSSCI" in ct) and ("CSSCI扩" not in ct) and ("非当前CSSCI" not in ct)
         is_pku = "北核" in ct
         is_cext = "CSSCI扩" in ct
         if compare_mode == "exclusive":
@@ -1495,7 +1498,7 @@ def get_cn_tier_coauth(
                 buckets.append("cssci")
             if is_pku:
                 buckets.append("pkucore")
-            if (not is_c) and (not is_pku):
+            if (not is_c) and (not is_pku) and (not is_cext):
                 buckets.append("general")
         alist = list(dict.fromkeys(authors_by_work.get(wid, [])))
         inst = r["first_institution"] or ""

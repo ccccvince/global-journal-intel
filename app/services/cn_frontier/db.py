@@ -220,20 +220,54 @@ def init_cn_frontier_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_wt_code ON cn_work_topics(topic_code)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cn_wm_code ON cn_work_methods(method_code)")
 
+        # Safe idempotent schema migrations for split journal org roles & metadata (v2.5.0)
+        j_cols = {r[1] for r in conn.execute("PRAGMA table_info(cn_journals)").fetchall()}
+        for col, ddl in [
+            ("supervisor", "TEXT DEFAULT ''"),
+            ("sponsor", "TEXT DEFAULT ''"),
+            ("host_organization", "TEXT DEFAULT ''"),
+            ("cn_number", "TEXT DEFAULT ''"),
+            ("founded_year", "INTEGER DEFAULT 0"),
+        ]:
+            if col not in j_cols:
+                conn.execute(f"ALTER TABLE cn_journals ADD COLUMN {col} {ddl}")
+
         now = _now()
         for j in CN_JOURNALS:
             conn.execute(
                 """
-                INSERT INTO cn_journals (name, issn, layer, core_tier, publisher, enabled, note, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
+                INSERT INTO cn_journals (
+                    name, issn, cn_number, layer, core_tier, supervisor, sponsor, publisher, host_organization,
+                    founded_year, enabled, note, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
                 ON CONFLICT(name) DO UPDATE SET
                     issn = CASE WHEN excluded.issn != '' THEN excluded.issn ELSE cn_journals.issn END,
+                    cn_number = CASE WHEN excluded.cn_number != '' THEN excluded.cn_number ELSE cn_journals.cn_number END,
                     core_tier = excluded.core_tier,
+                    supervisor = excluded.supervisor,
+                    sponsor = CASE WHEN excluded.sponsor != '' THEN excluded.sponsor ELSE cn_journals.sponsor END,
                     publisher = CASE WHEN excluded.publisher != '' THEN excluded.publisher ELSE cn_journals.publisher END,
+                    host_organization = excluded.host_organization,
+                    founded_year = CASE WHEN excluded.founded_year > 0 THEN excluded.founded_year ELSE cn_journals.founded_year END,
                     note = excluded.note,
                     updated_at = excluded.updated_at
                 """,
-                (j["name"], j.get("issn", ""), j["layer"], j.get("core_tier", "普刊"), j.get("publisher", ""), j.get("note", ""), now, now),
+                (
+                    j["name"],
+                    j.get("issn", ""),
+                    j.get("cn_number", ""),
+                    j["layer"],
+                    j.get("core_tier", "专业刊"),
+                    j.get("supervisor", ""),
+                    j.get("sponsor", ""),
+                    j.get("publisher", ""),
+                    j.get("host_organization", ""),
+                    int(j.get("founded_year") or 0),
+                    j.get("note", ""),
+                    now,
+                    now,
+                ),
             )
 
         # 《大学出版》 was renamed to 《现代出版》 (CN-L1); disable standalone entry so 49 active journals remain accurate
@@ -263,6 +297,14 @@ def init_cn_frontier_db() -> None:
                 conn.execute(
                     "INSERT INTO cn_meta (key, value) VALUES ('needs_reclassify_v2', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
                 )
+            # Keep denormalized cn_works.core_tier synchronized with audited cn_journals.core_tier
+            conn.execute(
+                """
+                UPDATE cn_works
+                SET core_tier = (SELECT core_tier FROM cn_journals WHERE cn_journals.id = cn_works.journal_id)
+                WHERE journal_id IS NOT NULL
+                """
+            )
             conn.execute("DELETE FROM cn_analysis_cache")
         conn.execute(
             "INSERT INTO cn_meta (key, value) VALUES ('workspace_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

@@ -38,7 +38,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-CACHE_NAMESPACE = "v13:"
+CACHE_NAMESPACE = "v14:"
 
 
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
@@ -204,11 +204,19 @@ def get_meta() -> Dict[str, Any]:
         ).fetchone()
         snapshot = conn.execute("SELECT * FROM frontier_snapshots ORDER BY id DESC LIMIT 1").fetchone()
         journals = conn.execute("SELECT * FROM frontier_journals WHERE enabled = 1 AND layer IN ('core_seed', 'adjacent_filtered') ORDER BY layer, name").fetchall()
+    journal_items: List[Dict[str, Any]] = []
+    for row in journals:
+        item = dict(row)
+        try:
+            item["legacy_issns"] = json.loads(item.get("legacy_issns_json") or "[]")
+        except Exception:
+            item["legacy_issns"] = []
+        journal_items.append(item)
     return {
         "boundary_rules_version": BOUNDARY_RULES_VERSION,
         "counts": dict(counts),
         "snapshot": dict(snapshot) if snapshot else None,
-        "journals": [dict(j) for j in journals],
+        "journals": journal_items,
         "scope_modes": SCOPE_MODES,
         "document_types": DOCUMENT_TYPES,
         "research_orientations": RESEARCH_ORIENTATIONS,

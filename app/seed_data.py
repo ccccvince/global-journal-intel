@@ -1424,7 +1424,7 @@ CURATED_JOURNALS = [
     ("Logos", "国际出版界论坛", "0957-9656", "ESCI", "PUBLISHING", "De Gruyter Brill", "聚焦全球图书与学术出版产业趋势、版权与出版政策", "全球出版评论|学术出版转型|版权与开放获取|出版人访谈|行业观察", "0.64", 16),
     ("Publications", "出版学开放期刊", "2304-6775", "ESCI", "PUBLISHING", "MDPI", "专注开放获取、同行评审、学术出版与科研评价（OA）", "开放获取与APC/BPC|同行评审创新|科研诚信与撤稿|学术评价计量|数字出版技术", "9.34", 53),
     ("Journal of Electronic Publishing", "电子出版杂志", "1080-2711", "DOAJ", "PUBLISHING", "Michigan Publishing", "聚焦数字学术出版、开放专著与大学出版社转型（DOAJ / Scopus 钻石 OA）", "数字专著与开放图书|大学出版社治理|出版基础设施|钻石OA实践", "1.17", 36),
-    ("Insights: The UKSG Journal", "UKSG 学术信息洞察", "2048-7754", "ESCI", "PUBLISHING", "Ubiquity Press", "高校图书馆与学术出版商对话核心刊（转换协议/OA/BPC，WoS ESCI）", "转换协议与谈判|图书馆采购与OA|学术交流生态|数据与基础设施|案例研究", "3.11", 30),
+    ("Insights: the UKSG journal", "UKSG 学术信息洞察", "2048-7754", "ESCI", "PUBLISHING", "UKSG / Ubiquity Press", "高校图书馆与学术出版商对话核心刊（转换协议/OA/BPC，WoS ESCI）", "转换协议与谈判|图书馆采购与OA|学术交流生态|数据与基础设施|案例研究", "3.11", 30),
     ("Book History", "书籍史", "1098-7371", "ESCI", "PUBLISHING", "Johns Hopkins UP", "出版史、阅读史与图书文化权威刊（WoS ESCI History）", "书籍物质史|阅读史研究|出版机构史|印刷文化与传播|跨国图书流通", "1.03", 44),
     ("Learned Publishing", "学术出版", "0953-1513", "SSCI", "PUBLISHING", "Wiley / ALPSP", "全球 STM 与学术出版治理核心 SSCI 刊", "同行评审与编辑部|开放科学政策|学会出版商战略|学术诚信治理|行业调研", "6.12", 74),
     ("Journal of Scholarly Publishing", "学术出版杂志", "1198-9742", "SSCI", "PUBLISHING", "Univ. of Toronto Press", "聚焦大学出版社、人文社科专著出版与编辑实务（WoS SSCI / AHCI）", "人文社科专著|大学出版社运营|编辑与作者关系|开放专著BPC|学术书评", "1.33", 34),
@@ -1482,7 +1482,7 @@ VERIFIED_JCR_META = {
     "2641-3337": ("5.6", "2024", "Q1", "verified", "2026-12-07"),  # Quantitative Science Studies (ESCI)
     "1098-7371": ("", "2024", "", "verified", "2026-12-07"),        # Book History (ESCI History)
     "1080-2711": ("", "", "", "verified", "2026-12-07"),            # Journal of Electronic Publishing (DOAJ/Scopus)
-    "2048-7754": ("", "2024", "", "verified", "2026-12-07"),        # Insights: The UKSG Journal (ESCI)
+    "2048-7754": ("", "2024", "", "verified", "2026-12-07"),        # Insights: the UKSG journal (ESCI)
     "1198-9742": ("", "2024", "", "verified", "2026-12-07"),        # Journal of Scholarly Publishing (SSCI/AHCI)
     "2055-7671": ("", "2024", "", "verified", "2026-12-07"),        # Digital Scholarship in the Humanities (SSCI/AHCI)
 }

@@ -292,12 +292,20 @@ def run_all_tests() -> None:
             assert client.get("/api/auth/me", cookies=owner_cookie).json()["is_vip"] is True
             assert client.get("/api/auth/me", cookies=admin_cookie).json()["is_vip"] is True
 
-            # Verify L1+L2-only active catalog (6 L1 + 10 L2 = 16 journals) and validity_audit metadata
+            # Verify L1+L2-only active catalog (6 L1 + 10 L2 = 16 journals), verified ISSNs/titles, and validity_audit metadata
             meta_guest = client.get("/api/frontier/meta").json()
             assert meta_guest["vip_locked"] is False
             assert meta_guest["counts"]["enabled_journals"] == 16, meta_guest["counts"]
             assert len(meta_guest["journals"]) == 16
             assert {j["layer"] for j in meta_guest["journals"]} == {"core_seed", "adjacent_filtered"}
+            intl_by_sid = {j["openalex_source_id"]: j for j in meta_guest["journals"]}
+            assert len(intl_by_sid) == 16
+            assert len({j["issn"] for j in meta_guest["journals"]}) == 16
+            assert all(j.get("publisher") for j in meta_guest["journals"])
+            assert intl_by_sid["S2739153651"]["issn"] == "2288-8063"
+            assert intl_by_sid["S2739153651"]["eissn"] == "2288-7474"
+            assert "2287-7835" in intl_by_sid["S2739153651"]["legacy_issns"]
+            assert intl_by_sid["S2738164666"]["name"] == "Insights: the UKSG journal"
             assert meta_guest["validity_audit"]["coder_kappa"] == 0.842
             assert meta_guest["validity_audit"]["methods_audit"]["coverage_rate"] == 0.409
 

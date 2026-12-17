@@ -6,35 +6,35 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Tuple
 
-CN_WORKSPACE_VERSION = "2.4.0"
+CN_WORKSPACE_VERSION = "2.5.0"
 
 CN_INDEX_TIERS: Dict[str, Dict[str, str]] = {
     "cssci": {
         "code": "CSSCI",
         "label": "CSSCI 来源刊",
         "short": "CSSCI",
-        "desc": "南大核心正刊（含 CSSCI/北核双核心 31 刊）",
+        "desc": "南大核心正刊（含 CSSCI/北核双核心 29 刊 + 单 CSSCI 2 刊，共 31 刊）",
         "color": "#002147",
     },
     "pkucore": {
         "code": "北核",
         "label": "北大中文核心（全量）",
         "short": "北核全量",
-        "desc": "北大核心全量（含双核心 31 刊 + 仅北核 4 刊，共 35 刊）",
+        "desc": "北大核心全量（含双核心 29 刊 + 北核/C扩 3 刊，共 32 刊）",
         "color": "#2a6f68",
     },
     "pkucore_only": {
         "code": "北核/C扩",
         "label": "仅北核 / CSSCI 扩",
         "short": "北核/C扩",
-        "desc": "非 CSSCI 正刊之北核或 CSSCI 扩展版（5 刊：出版广角、青年记者、传媒、中国记者、文献与数据学报）",
+        "desc": "非 CSSCI 正刊之北核或 CSSCI 扩展版（4 刊：出版广角、出版与印刷、青年记者、传媒）",
         "color": "#2a6f68",
     },
     "general": {
-        "code": "普刊",
-        "label": "普通期刊（非核心）",
-        "short": "普刊",
-        "desc": "非 CSSCI 且非北核之出版与传媒专业普刊（13 刊）",
+        "code": "非C/非北核",
+        "label": "其他（非 CSSCI / 非北核）",
+        "short": "其他(非C/北核)",
+        "desc": "非 CSSCI 且非北大核心之专业刊/新刊/普刊（含 AMI、RCCSE、CACJ 等收录，共 15 刊）",
         "color": "#9a5b13",
     },
 }
@@ -44,7 +44,7 @@ CN_INDEX_TIER_LABELS: Dict[str, str] = {k: v["label"] for k, v in CN_INDEX_TIERS
 def classify_index_tier(core_tier: str) -> str:
     """Classify a journal's core_tier into mutually exclusive 3-way index tier: cssci / pkucore_only / general."""
     ct = (core_tier or "").strip()
-    if "CSSCI" in ct and "CSSCI扩" not in ct:
+    if "CSSCI" in ct and "CSSCI扩" not in ct and "非当前CSSCI" not in ct:
         return "cssci"
     if "北核" in ct or "CSSCI扩" in ct:
         return "pkucore_only"
@@ -65,9 +65,9 @@ CN_LAYERS: Dict[str, Dict[str, str]] = {
     },
     "cn_l2_general": {
         "code": "CN-L2",
-        "label": "CN-L2 出版与传媒实务普刊",
-        "short": "L2 出版/传媒普刊",
-        "policy": "区分纯出版实务普刊（8刊）与传媒综合普刊（6刊）：前者直接纳研，后者逐篇按出版边界过滤以防纯影视/新闻误收，未纳入篇目仍留存全库供新传检索",
+        "label": "CN-L2 出版与传媒专业/综合刊（含核心扩展与普刊）",
+        "short": "L2 专业/综合刊",
+        "policy": "区分纯出版专业刊（8 刊，含 CSSCI 扩展版与出版史专刊）与传媒综合刊（6 刊）：前者直接纳研，后者逐篇按出版边界过滤以防纯影视/新闻误收，未纳入篇目仍留存全库供新传检索",
         "color": "#1f5a8a",
     },
     "cn_l3_lis": {
@@ -186,63 +186,65 @@ CN_CONCEPTS: List[Tuple[str, str, List[str]]] = [
     ("CC12", "新质生产力 / 知识服务", ["新质生产力", "知识服务", "数智赋能", "数智化转型"]),
 ]
 
-# Built-in 49 active Chinese journals across 4 channel layers (extensible via /admin)
+# Built-in 50 active Chinese journals across 4 channel layers (extensible via /admin)
 # Note: 《大学出版》 is the former name of 《现代出版》 (renamed 2011) and is mapped via CN_JOURNAL_ALIASES.
+# Organization roles are cleanly split into supervisor (主管), sponsor (主办), publisher (出版/编辑出版), host_organization (平台/托管).
 # hybrid_filter=True marks CN-L2 general media/comprehensive journals that MUST go through paper-level publishing filtering.
 CN_JOURNALS: List[Dict[str, Any]] = [
     # ---- CN-L1: 出版学核心专业刊 (10) ----
-    {"name": "出版科学", "issn": "1009-5853", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "湖北省编辑学会 / 武汉大学", "note": "出版学基础理论、学术出版、出版史与融合出版核心刊", "openalex_source_id": "S4306544215", "oa_cms": "magtech", "oa_archive_url": "http://cbkx.whu.edu.cn/jwk3/cbkx/CN/article/showOldVolumn.do"},
-    {"name": "编辑学报", "issn": "1001-4314", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "中国科学技术期刊编辑学会", "note": "科技期刊编辑学、同行评议与学术规范核心刊", "openalex_source_id": "S4306500318", "oa_cms": "founder", "oa_archive_url": "http://bjxb.cessp.org.cn/ch/reader/issue_browser.aspx"},
-    {"name": "中国科技期刊研究", "issn": "1001-7143", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "中国科学院自然科学期刊编辑研究会", "note": "科技期刊高质量发展、开放科学、集群化与期刊评价核心刊", "openalex_source_id": "S4306542142"},
-    {"name": "科技与出版", "issn": "1005-0590", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "清华大学出版社", "note": "融合出版、AIGC、数字出版产业与学术出版核心刊", "openalex_source_id": "S4306556297", "oa_cms": "magtech", "oa_archive_url": "http://kjycb.tsinghuajournals.com/CN/article/showOldVolumn.do"},
-    {"name": "编辑之友", "issn": "1003-6687", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "山西出版传媒集团", "note": "出版理论、版权治理、融合出版与媒介传播核心刊", "openalex_source_id": "S4306556987"},
-    {"name": "出版发行研究", "issn": "1001-9316", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "中国新闻出版研究院", "note": "出版政策、书业发行、全民阅读与数字出版核心刊", "openalex_source_id": "S4306544209"},
-    {"name": "中国出版", "issn": "1002-4166", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "中国新闻出版传媒集团", "note": "主题出版、出版强国战略、行业政策与融合转型核心刊", "openalex_source_id": "S4306541502"},
-    {"name": "现代出版", "issn": "2095-0330", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "中国大学出版社协会", "note": "原名《大学出版》，大学出版社、学术出版、出版理论与国际传播核心刊", "openalex_source_id": "S4306554692"},
-    {"name": "中国编辑", "issn": "1671-9220", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "publisher": "中国编辑学会", "note": "编辑学理论、主题出版、教材与专业出版核心刊", "openalex_source_id": "S7407153317"},
-    {"name": "出版广角", "issn": "1006-7000", "layer": "cn_l1_core", "core_tier": "北核/CSSCI扩", "publisher": "广西出版传媒集团", "note": "出版业前沿动态、书业经营、数字内容与跨界融合", "openalex_source_id": "S4306544212"},
-    # ---- CN-L2: 出版专业普刊 (7) + 传媒综合普刊 (6, hybrid_filter=True) ----
-    {"name": "数字出版研究", "issn": "2097-1869", "layer": "cn_l2_general", "core_tier": "专业新锐/AMI", "publisher": "中国新闻出版研究院 / 卓众出版", "note": "聚焦数字出版、AIGC 出版、数据要素与知识服务的专业新刊", "founded_year": 2022},
-    {"name": "中国数字出版", "issn": "2097-356X", "layer": "cn_l2_general", "core_tier": "专业普刊", "publisher": "中国新闻出版传媒集团", "note": "数字出版产业、智能编辑、网络文学与视听融合专业刊", "founded_year": 2023},
-    {"name": "出版参考", "issn": "1006-5784", "layer": "cn_l2_general", "core_tier": "专业普刊", "publisher": "中国出版科学研究所", "note": "国内外书业情报、出版实务与行业政策参考刊", "openalex_source_id": "S4306544207", "alt_openalex_source_ids": ["S4306544208"]},
-    {"name": "编辑学刊", "issn": "1007-3884", "layer": "cn_l2_general", "core_tier": "专业普刊", "publisher": "上海编辑学会", "note": "编辑学史、编校实务、古籍与辞书编辑专业刊", "openalex_source_id": "S4306556988"},
-    {"name": "出版与印刷", "issn": "1007-1938", "layer": "cn_l2_general", "core_tier": "专业普刊", "publisher": "上海印刷(集团) / 上海出版印刷高等专科学校", "note": "出版技术、绿色印刷、装帧设计与数字印制专业刊", "openalex_source_id": "S4306544203"},
-    {"name": "新阅读", "issn": "2095-1655", "layer": "cn_l2_general", "core_tier": "专业普刊", "publisher": "中国新闻出版传媒集团", "note": "全民阅读、书香社会、童书与阅读推广专业刊", "founded_year": 2018},
-    {"name": "出版人", "issn": "1673-0119", "layer": "cn_l2_general", "core_tier": "行业专业刊", "publisher": "中南出版传媒集团", "note": "书业市场观察、发行营销与出版社实务报道", "openalex_source_id": "S4306544204"},
-    {"name": "传播与版权", "issn": "2096-8078", "layer": "cn_l2_general", "core_tier": "传媒综合普刊", "publisher": "广西师范大学出版社集团", "note": "版权治理、出版法律与综合传媒普刊（逐篇出版边界过滤）", "openalex_source_id": "S4306543391", "hybrid_filter": True, "founded_year": 2013},
-    {"name": "中国传媒科技", "issn": "1671-0134", "layer": "cn_l2_general", "core_tier": "传媒综合普刊", "publisher": "中国新闻技术工作者联合会", "note": "出版与传媒技术、融媒体平台综合普刊（逐篇出版边界过滤）", "openalex_source_id": "S7407153429", "hybrid_filter": True},
-    {"name": "新闻研究导刊", "issn": "1674-8883", "layer": "cn_l2_general", "core_tier": "传媒综合普刊", "publisher": "重庆日报报业集团", "note": "综合新闻传媒普刊，逐篇区分出版研究与一般新闻/影视参照文献", "openalex_source_id": "S4306550257", "hybrid_filter": True, "founded_year": 2010},
-    {"name": "传媒论坛", "issn": "2096-5079", "layer": "cn_l2_general", "core_tier": "传媒综合普刊", "publisher": "江西日报社", "note": "综合传媒普刊，逐篇区分出版实务与一般新闻传播论文", "hybrid_filter": True, "founded_year": 2018},
-    {"name": "今传媒", "issn": "1672-8122", "layer": "cn_l2_general", "core_tier": "传媒综合普刊", "publisher": "陕西省新闻出版局", "note": "出版传媒综合普刊，逐篇区分出版研究与影视/新媒体参照文献", "openalex_source_id": "S4306543234", "hybrid_filter": True},
-    {"name": "采写编", "issn": "1007-8177", "layer": "cn_l2_general", "core_tier": "传媒综合普刊", "publisher": "河北省新闻工作者协会", "note": "新闻采写与书刊编校综合普刊（逐篇出版边界过滤）", "openalex_source_id": "S4306559106", "alt_openalex_source_ids": ["S4306559107"], "hybrid_filter": True},
+    {"name": "出版科学", "issn": "1009-5853", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "湖北省编辑学会 / 武汉大学", "publisher": "《出版科学》编辑部", "note": "出版学基础理论、学术出版、出版史与融合出版核心刊", "openalex_source_id": "S4306544215", "oa_cms": "magtech", "oa_archive_url": "http://cbkx.whu.edu.cn/jwk3/cbkx/CN/article/showOldVolumn.do"},
+    {"name": "编辑学报", "issn": "1001-4314", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "中国科学技术期刊编辑学会", "publisher": "《编辑学报》编辑部", "note": "科技期刊编辑学、同行评议与学术规范核心刊", "openalex_source_id": "S4306500318", "oa_cms": "founder", "oa_archive_url": "http://bjxb.cessp.org.cn/ch/reader/issue_browser.aspx"},
+    {"name": "中国科技期刊研究", "issn": "1001-7143", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "中国科学院自然科学期刊编辑研究会 / 中国科学院文献情报中心", "publisher": "《中国科技期刊研究》编辑部", "note": "科技期刊高质量发展、开放科学、集群化与期刊评价核心刊", "openalex_source_id": "S4306542142"},
+    {"name": "科技与出版", "issn": "1005-0590", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "清华大学出版社有限公司", "publisher": "清华大学出版社有限公司", "note": "融合出版、AIGC、数字出版产业与学术出版核心刊", "openalex_source_id": "S4306556297", "oa_cms": "magtech", "oa_archive_url": "http://kjycb.tsinghuajournals.com/CN/article/showOldVolumn.do"},
+    {"name": "编辑之友", "issn": "1003-6687", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "山西出版传媒集团有限责任公司", "publisher": "《编辑之友》杂志社", "note": "出版理论、版权治理、融合出版与媒介传播核心刊", "openalex_source_id": "S4306556987"},
+    {"name": "出版发行研究", "issn": "1001-9316", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "中国新闻出版研究院", "publisher": "《出版发行研究》杂志社", "note": "出版政策、书业发行、全民阅读与数字出版核心刊", "openalex_source_id": "S4306544209"},
+    {"name": "中国出版", "issn": "1002-4166", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "中国新闻出版传媒集团有限公司", "publisher": "中国出版杂志社", "note": "主题出版、出版强国战略、行业政策与融合转型核心刊", "openalex_source_id": "S4306541502"},
+    {"name": "现代出版", "issn": "2095-0330", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "中国大学出版社协会 / 中国传媒大学出版社有限责任公司", "publisher": "《现代出版》编辑部", "note": "原名《大学出版》，大学出版社、学术出版、出版理论与国际传播核心刊", "openalex_source_id": "S4306554692"},
+    {"name": "中国编辑", "issn": "1671-9220", "layer": "cn_l1_core", "core_tier": "CSSCI/北核", "sponsor": "中国编辑学会 / 高等教育出版社有限公司", "publisher": "高等教育出版社有限公司", "note": "编辑学理论、主题出版、教材与专业出版核心刊", "openalex_source_id": "S7407153317"},
+    {"name": "出版广角", "issn": "1006-7000", "layer": "cn_l1_core", "core_tier": "北核/CSSCI扩", "sponsor": "广西期刊传媒集团有限公司", "publisher": "广西期刊传媒集团有限公司", "note": "出版业前沿动态、书业经营、数字内容与跨界融合", "openalex_source_id": "S4306544212"},
+    # ---- CN-L2: 纯出版专业刊 (8) + 传媒综合刊 (6, hybrid_filter=True) = 14 ----
+    {"name": "数字出版研究", "issn": "2097-1869", "layer": "cn_l2_general", "core_tier": "AMI/专业新锐", "sponsor": "北京卓众出版有限公司", "publisher": "北京卓众出版有限公司", "note": "聚焦数字出版、AIGC 出版、数据要素与知识服务的专业新刊", "founded_year": 2022},
+    {"name": "中国数字出版", "issn": "2097-356X", "layer": "cn_l2_general", "core_tier": "专业刊", "supervisor": "国家新闻出版署", "sponsor": "中国音像与数字出版协会", "publisher": "《中国数字出版》编辑部", "note": "数字出版产业、智能编辑、网络文学与视听融合专业刊", "founded_year": 2023},
+    {"name": "中国出版史研究", "issn": "2095-8889", "cn_number": "10-1176/G2", "layer": "cn_l2_general", "core_tier": "AMI扩展", "sponsor": "《中国出版传媒商报》社有限公司", "publisher": "《中国出版史研究》编辑部", "note": "出版史与书籍史专业刊（2026年6月起主办由中华书局有限公司变更为《中国出版传媒商报》社有限公司；OpenAlex未收录，走CNKI/万方导入）", "founded_year": 2015},
+    {"name": "出版参考", "issn": "1006-5784", "layer": "cn_l2_general", "core_tier": "专业刊", "sponsor": "中国出版协会 / 中国新闻出版研究院", "publisher": "《出版参考》编辑部", "note": "国内外书业情报、出版实务与行业政策参考刊", "openalex_source_id": "S4306544207", "alt_openalex_source_ids": ["S4306544208"]},
+    {"name": "编辑学刊", "issn": "1007-3884", "layer": "cn_l2_general", "core_tier": "专业刊(待复核C扩)", "supervisor": "上海世纪出版股份有限公司", "sponsor": "上海咬文嚼字文化传播有限公司", "publisher": "《编辑学刊》编辑部", "note": "编辑学史、编校实务、古籍与辞书编辑专业刊（历史为CSSCI扩展/北核，2025—2026状态待官方目录复核）", "openalex_source_id": "S4306556988"},
+    {"name": "出版与印刷", "issn": "1007-1938", "layer": "cn_l2_general", "core_tier": "CSSCI扩/AMI扩展/CACJ核心", "supervisor": "上海市教育委员会", "sponsor": "上海出版印刷高等专科学校", "publisher": "《出版与印刷》编辑部", "note": "2025—2026 CSSCI 扩展版期刊；出版技术、融合出版、绿色印刷与装帧设计专业刊", "openalex_source_id": "S4306544203"},
+    {"name": "新阅读", "issn": "2095-1655", "layer": "cn_l2_general", "core_tier": "CACJ扩展/专业刊", "sponsor": "中国新闻出版研究院", "publisher": "《新阅读》编辑部", "note": "全民阅读、书香社会、童书与阅读推广专业刊", "founded_year": 2018},
+    {"name": "出版人", "issn": "1673-0119", "layer": "cn_l2_general", "core_tier": "行业专业刊", "sponsor": "中南出版传媒集团股份有限公司", "publisher": "中南出版传媒集团股份有限公司", "note": "书业市场观察、发行营销与出版社实务报道", "openalex_source_id": "S4306544204"},
+    {"name": "传播与版权", "issn": "2096-8078", "layer": "cn_l2_general", "core_tier": "传媒综合刊", "sponsor": "广西师范大学出版社集团有限公司", "publisher": "广西出版杂志社有限公司", "note": "版权治理、出版法律与综合传媒刊（逐篇出版边界过滤）", "openalex_source_id": "S4306543391", "hybrid_filter": True, "founded_year": 2013},
+    {"name": "中国传媒科技", "issn": "1671-0134", "layer": "cn_l2_general", "core_tier": "RCCSE/CACJ核心", "sponsor": "中国新闻技术工作者联合会", "publisher": "《中国传媒科技》杂志社", "note": "出版与传媒技术、融媒体平台综合刊（逐篇出版边界过滤）", "openalex_source_id": "S7407153429", "hybrid_filter": True},
+    {"name": "新闻研究导刊", "issn": "1674-8883", "layer": "cn_l2_general", "core_tier": "RCCSE核心/传媒综合", "sponsor": "重庆日报报业集团", "publisher": "《新闻研究导刊》编辑部", "note": "综合新闻传媒刊，逐篇区分出版研究与一般新闻/影视参照文献", "openalex_source_id": "S4306550257", "hybrid_filter": True, "founded_year": 2010},
+    {"name": "传媒论坛", "issn": "2096-5079", "layer": "cn_l2_general", "core_tier": "传媒综合刊", "sponsor": "江西日报社", "publisher": "《传媒论坛》编辑部", "note": "综合传媒刊，逐篇区分出版实务与一般新闻传播论文", "hybrid_filter": True, "founded_year": 2018},
+    {"name": "今传媒", "issn": "1672-8122", "layer": "cn_l2_general", "core_tier": "传媒综合刊", "sponsor": "陕西今传媒杂志社有限责任公司", "publisher": "陕西今传媒杂志社有限责任公司", "note": "出版传媒综合刊，逐篇区分出版研究与影视/新媒体参照文献", "openalex_source_id": "S4306543234", "hybrid_filter": True},
+    {"name": "采写编", "issn": "1007-8177", "layer": "cn_l2_general", "core_tier": "传媒综合刊", "sponsor": "河北日报报业集团 / 河北省新闻工作者协会", "publisher": "《采写编》杂志社", "note": "新闻采写与书刊编校综合刊（逐篇出版边界过滤）", "openalex_source_id": "S4306559106", "alt_openalex_source_ids": ["S4306559107"], "hybrid_filter": True},
     # ---- CN-L3: 信息资源管理 / 图书情报交叉刊 (13) ----
-    {"name": "中国图书馆学报", "issn": "1001-8867", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国图书馆学会 / 国家图书馆", "note": "图情顶刊，交叉筛选开放科学、学术出版、预印本与阅读推广论文", "openalex_source_id": "S4306541643", "oa_cms": "founder", "oa_archive_url": "https://www.jlis.cn/jtlsc/ch/reader/issue_browser.aspx"},
-    {"name": "情报学报", "issn": "1000-0135", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国科学技术信息研究所", "note": "情报顶刊，交叉筛选期刊评价、同行评议、引文与知识出版论文", "openalex_source_id": "S4306549096", "oa_cms": "magtech", "oa_archive_url": "https://qbxb.istic.ac.cn/CN/article/showOldVolumn.do"},
-    {"name": "图书情报工作", "issn": "0252-3116", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国科学院文献情报中心", "note": "交叉筛选开放获取、转换协议、数据出版与学术交流论文", "openalex_source_id": "S4306546149", "oa_cms": "magtech", "oa_archive_url": "https://www.lis.ac.cn/CN/article/showOldVolumn.do"},
-    {"name": "图书情报知识", "issn": "1003-2797", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "武汉大学信息管理学院", "note": "交叉筛选数字出版、出版伦理、学术交流与古籍数字人文论文", "openalex_source_id": "S4306546151", "oa_cms": "magtech", "oa_archive_url": "https://dik.whu.edu.cn/jwk3/tsqbzs/CN/article/showOldVolumn.do"},
-    {"name": "大学图书馆学报", "issn": "1002-1027", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "北京大学 / 教育部高校图工委", "note": "交叉筛选学术资源采购、OA 转换协议、图书馆出版与机构知识库论文", "openalex_source_id": "S4306546666"},
-    {"name": "情报理论与实践", "issn": "1000-7490", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国国防科学技术信息学会", "note": "交叉筛选学术期刊评价、数据出版与科研诚信监测论文", "openalex_source_id": "S4306513277", "oa_cms": "magtech", "oa_archive_url": "http://www.itapress.cn/CN/article/showOldVolumn.do"},
-    {"name": "情报资料工作", "issn": "1002-0314", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国人民大学书报资料中心", "note": "交叉筛选人文社科学术出版、期刊评价与二次文献出版论文", "openalex_source_id": "S4306513260", "oa_cms": "magtech", "oa_archive_url": "http://qbzl.ruc.edu.cn/CN/article/showOldVolumn.do"},
-    {"name": "图书与情报", "issn": "1003-6938", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "甘肃省图书馆", "note": "交叉筛选阅读推广、古籍出版与开放获取政策论文", "openalex_source_id": "S4306546148", "oa_cms": "magtech", "oa_archive_url": "https://tsyqb.gslib.com.cn/CN/article/showOldVolumn.do"},
-    {"name": "数据分析与知识发现", "issn": "2096-3467", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "中国科学院文献情报中心", "note": "交叉筛选智能审稿、语义出版、学术文本挖掘与引文分析论文", "openalex_source_id": "S2764613313", "alt_openalex_source_ids": ["S4306554713"], "oa_cms": "magtech", "oa_archive_url": "https://manu44.magtech.com.cn/Jwk_infotech_wk3/CN/article/showOldVolumn.do"},
-    {"name": "文献与数据学报", "issn": "2096-6695", "layer": "cn_l3_lis", "core_tier": "CSSCI扩", "publisher": "中国社会科学院图书馆 / 社会科学文献出版社", "note": "交叉筛选科学数据出版、开放科学基础设施与数据期刊论文", "openalex_source_id": "S4210197453", "founded_year": 2019, "oa_cms": "ajcass", "oa_archive_url": "http://wxysjxb.ajcass.com/"},
-    {"name": "图书馆论坛", "issn": "1002-1167", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "广东省立中山图书馆", "note": "交叉筛选出版史、古籍整理、阅读社会与开放出版论文", "openalex_source_id": "S2764714415", "oa_cms": "magtech", "oa_archive_url": "http://tsglt.zslib.com.cn/CN/article/showOldVolumn.do"},
-    {"name": "图书馆杂志", "issn": "1000-4254", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "上海市图书馆学会 / 上海图书馆", "note": "交叉筛选图书馆出版、古籍文献整理与数字阅读论文", "openalex_source_id": "S4306546160"},
-    {"name": "国家图书馆学刊", "issn": "1009-3125", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "publisher": "国家图书馆", "note": "交叉筛选古籍出版保护、版本目录学与版权制度论文", "openalex_source_id": "S4306545919", "oa_cms": "founder", "oa_archive_url": "https://gtxk.nlc.cn/ch/reader/issue_browser.aspx"},
+    {"name": "中国图书馆学报", "issn": "1001-8867", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "中国图书馆学会 / 国家图书馆", "publisher": "《中国图书馆学报》编辑部", "note": "图情顶刊，交叉筛选开放科学、学术出版、预印本与阅读推广论文", "openalex_source_id": "S4306541643", "oa_cms": "founder", "oa_archive_url": "https://www.jlis.cn/jtlsc/ch/reader/issue_browser.aspx"},
+    {"name": "情报学报", "issn": "1000-0135", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "中国科学技术情报学会 / 中国科学技术信息研究所", "publisher": "《情报学报》编辑部", "note": "情报顶刊，交叉筛选期刊评价、同行评议、引文与知识出版论文", "openalex_source_id": "S4306549096", "oa_cms": "magtech", "oa_archive_url": "https://qbxb.istic.ac.cn/CN/article/showOldVolumn.do"},
+    {"name": "图书情报工作", "issn": "0252-3116", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "中国科学院文献情报中心", "publisher": "《图书情报工作》杂志社", "note": "交叉筛选开放获取、转换协议、数据出版与学术交流论文", "openalex_source_id": "S4306546149", "oa_cms": "magtech", "oa_archive_url": "https://www.lis.ac.cn/CN/article/showOldVolumn.do"},
+    {"name": "图书情报知识", "issn": "1003-2797", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "武汉大学", "publisher": "武汉大学信息管理学院 / 信息资源研究中心", "note": "交叉筛选数字出版、出版伦理、学术交流与古籍数字人文论文", "openalex_source_id": "S4306546151", "oa_cms": "magtech", "oa_archive_url": "https://dik.whu.edu.cn/jwk3/tsqbzs/CN/article/showOldVolumn.do"},
+    {"name": "大学图书馆学报", "issn": "1002-1027", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "北京大学", "publisher": "北京大学图书馆", "note": "交叉筛选学术资源采购、OA 转换协议、图书馆出版与机构知识库论文（2026年9月启用新官网 https://jal.pku.edu.cn）", "openalex_source_id": "S4306546666"},
+    {"name": "情报理论与实践", "issn": "1000-7490", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "中国国防科学技术信息学会 / 中国兵器工业集团第二一零研究所", "publisher": "《情报理论与实践》编辑部", "note": "交叉筛选学术期刊评价、数据出版与科研诚信监测论文", "openalex_source_id": "S4306513277", "oa_cms": "magtech", "oa_archive_url": "http://www.itapress.cn/CN/article/showOldVolumn.do"},
+    {"name": "情报资料工作", "issn": "1002-0314", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "中国人民大学", "publisher": "中国人民大学书报资料中心", "note": "交叉筛选人文社科学术出版、期刊评价与二次文献出版论文", "openalex_source_id": "S4306513260", "oa_cms": "magtech", "oa_archive_url": "http://qbzl.ruc.edu.cn/CN/article/showOldVolumn.do"},
+    {"name": "图书与情报", "issn": "1003-6938", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "甘肃省图书馆 / 甘肃省科学技术情报研究所", "publisher": "《图书与情报》编辑部", "note": "交叉筛选阅读推广、古籍出版与开放获取政策论文", "openalex_source_id": "S4306546148", "oa_cms": "magtech", "oa_archive_url": "https://tsyqb.gslib.com.cn/CN/article/showOldVolumn.do"},
+    {"name": "数据分析与知识发现", "issn": "2096-3467", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "中国科学院文献情报中心", "publisher": "《数据分析与知识发现》编辑部", "note": "交叉筛选智能审稿、语义出版、学术文本挖掘与引文分析论文", "openalex_source_id": "S2764613313", "alt_openalex_source_ids": ["S4306554713"], "oa_cms": "magtech", "oa_archive_url": "https://manu44.magtech.com.cn/Jwk_infotech_wk3/CN/article/showOldVolumn.do"},
+    {"name": "文献与数据学报", "issn": "2096-6695", "layer": "cn_l3_lis", "core_tier": "AMI新刊核心", "sponsor": "中国社会科学院图书馆", "publisher": "社会科学文献出版社", "note": "AMI 新刊核心（非当前 CSSCI）；交叉筛选科学数据出版、开放科学基础设施与数据期刊论文", "openalex_source_id": "S4210197453", "founded_year": 2019, "oa_cms": "ajcass", "oa_archive_url": "http://wxysjxb.ajcass.com/"},
+    {"name": "图书馆论坛", "issn": "1002-1167", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "广东省立中山图书馆", "publisher": "《图书馆论坛》编辑部", "note": "交叉筛选出版史、古籍整理、阅读社会与开放出版论文", "openalex_source_id": "S2764714415", "oa_cms": "magtech", "oa_archive_url": "http://tsglt.zslib.com.cn/CN/article/showOldVolumn.do"},
+    {"name": "图书馆杂志", "issn": "1000-4254", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "上海市图书馆学会 / 上海图书馆", "publisher": "《图书馆杂志》社", "note": "交叉筛选图书馆出版、古籍文献整理与数字阅读论文", "openalex_source_id": "S4306546160"},
+    {"name": "国家图书馆学刊", "issn": "1009-3125", "layer": "cn_l3_lis", "core_tier": "CSSCI/北核", "sponsor": "国家图书馆", "publisher": "《国家图书馆学刊》编辑部", "note": "交叉筛选古籍出版保护、版本目录学与版权制度论文", "openalex_source_id": "S4306545919", "oa_cms": "founder", "oa_archive_url": "https://gtxk.nlc.cn/ch/reader/issue_browser.aspx"},
     # ---- CN-L4: 新闻传播学交叉与参照刊 (13) ----
-    {"name": "新闻与传播研究", "issn": "1005-2577", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "中国社会科学院新闻与传播研究所", "note": "新传顶刊，全量留存新传参照并交叉识别出版史、印刷文化与数字出版论文", "openalex_source_id": "S4306550238"},
-    {"name": "国际新闻界", "issn": "1002-5685", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "中国人民大学", "note": "新传顶刊（含官方开放过刊），全量留存新传参照并交叉识别出版与印刷文化论文", "openalex_source_id": "S4306546033", "oa_cms": "magtech", "oa_archive_url": "http://cjjc.ruc.edu.cn/CN/article/showOldVolumn.do"},
-    {"name": "现代传播", "issn": "1007-8770", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "中国传媒大学", "note": "新传核心刊，全量留存新传参照并交叉识别数字出版、版权与网络文学论文", "openalex_source_id": "S4306554675"},
-    {"name": "新闻大学", "issn": "1006-1460", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "复旦大学", "note": "新传核心刊，全量留存新传参照并交叉识别书籍史、报刊出版史与数字阅读论文", "openalex_source_id": "S4306550246"},
-    {"name": "新闻记者", "issn": "1006-3277", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "上海报业集团 / 上海社会科学院新闻研究所", "note": "新传核心刊，关注新闻生产、平台治理与媒体出版转型", "openalex_source_id": "S4306550259"},
-    {"name": "新闻与写作", "issn": "1002-2295", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "北京日报报业集团", "note": "新传核心刊，关注新闻编辑、融合出版与数字内容生产", "openalex_source_id": "S4306550239"},
-    {"name": "全球传媒学刊", "issn": "2095-9516", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "清华大学新闻与传播学院", "note": "新传核心刊，关注国际传播、计算传播、平台治理与全球知识流动", "openalex_source_id": "S4387289078", "founded_year": 2014},
-    {"name": "新闻界", "issn": "1007-2438", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "四川日报报业集团", "note": "新传核心刊，交叉识别智能出版、融合出版、平台版权与知识付费论文", "openalex_source_id": "S4306550255"},
-    {"name": "当代传播", "issn": "1009-5322", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "新疆日报社 / 新疆新闻学会", "note": "新传核心刊，交叉识别融合出版、网络文学出海与微短剧 IP 出版论文", "openalex_source_id": "S4306548750"},
-    {"name": "青年记者", "issn": "1002-2759", "layer": "cn_l4_comm", "core_tier": "北核/CSSCI扩", "publisher": "大众报业集团", "note": "新传实务核心刊，交叉识别传统书刊创新、期刊转型与编辑伦理论文", "openalex_source_id": "S4306559970"},
-    {"name": "传媒", "issn": "1009-9263", "layer": "cn_l4_comm", "core_tier": "北核/CSSCI扩", "publisher": "中国新闻出版研究院", "note": "传媒产业核心刊，交叉识别出版集团转型、数字阅读与版权运营论文", "openalex_source_id": "S4306543386"},
-    {"name": "传媒观察", "issn": "1672-3406", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "publisher": "新华报业传媒集团", "note": "新传核心刊，交叉识别数字出版、AIGC 版权与知识传播论文", "openalex_source_id": "S4306543387"},
-    {"name": "中国记者", "issn": "1003-1146", "layer": "cn_l4_comm", "core_tier": "北核", "publisher": "新华社", "note": "新闻核心刊，交叉识别主题出版、报刊融合出版与国际传播论文", "openalex_source_id": "S7407153197"},
+    {"name": "新闻与传播研究", "issn": "1005-2577", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "sponsor": "中国社会科学院新闻与传播研究所", "publisher": "《新闻与传播研究》编辑部", "note": "新传顶刊，全量留存新传参照并交叉识别出版史、印刷文化与数字出版论文", "openalex_source_id": "S4306550238"},
+    {"name": "国际新闻界", "issn": "1002-5685", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "sponsor": "中国人民大学", "publisher": "中国人民大学新闻学院 / 《国际新闻界》编辑部", "note": "新传顶刊（含官方开放过刊），全量留存新传参照并交叉识别出版与印刷文化论文", "openalex_source_id": "S4306546033", "oa_cms": "magtech", "oa_archive_url": "http://cjjc.ruc.edu.cn/CN/article/showOldVolumn.do"},
+    {"name": "现代传播", "issn": "1007-8770", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "sponsor": "中国传媒大学", "publisher": "《现代传播》编辑部", "note": "新传核心刊，全量留存新传参照并交叉识别数字出版、版权与网络文学论文", "openalex_source_id": "S4306554675"},
+    {"name": "新闻大学", "issn": "1006-1460", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "sponsor": "复旦大学", "publisher": "复旦大学新闻学院 / 《新闻大学》编辑部", "note": "新传核心刊，全量留存新传参照并交叉识别书籍史、报刊出版史与数字阅读论文", "openalex_source_id": "S4306550246"},
+    {"name": "新闻记者", "issn": "1006-3277", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "sponsor": "上海报业集团 / 上海社会科学院新闻研究所", "publisher": "《新闻记者》编辑部", "note": "新传核心刊，关注新闻生产、平台治理与媒体出版转型", "openalex_source_id": "S4306550259"},
+    {"name": "新闻与写作", "issn": "1002-2295", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "sponsor": "北京日报报业集团", "publisher": "《新闻与写作》编辑部", "note": "新传核心刊，关注新闻编辑、融合出版与数字内容生产", "openalex_source_id": "S4306550239"},
+    {"name": "全球传媒学刊", "issn": "2095-9516", "layer": "cn_l4_comm", "core_tier": "CSSCI", "sponsor": "清华大学", "publisher": "清华大学出版社", "host_organization": "SciOpen / 清华大学新闻与传播学院", "note": "CSSCI（2025—2026）来源刊（非2023北核），关注国际传播、计算传播、平台治理与全球知识流动", "openalex_source_id": "S4387289078", "founded_year": 2014},
+    {"name": "新闻界", "issn": "1007-2438", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "sponsor": "四川日报报业集团", "publisher": "《新闻界》杂志社", "note": "新传核心刊，交叉识别智能出版、融合出版、平台版权与知识付费论文", "openalex_source_id": "S4306550255"},
+    {"name": "当代传播", "issn": "1009-5322", "layer": "cn_l4_comm", "core_tier": "CSSCI/北核", "sponsor": "新疆日报社 / 新疆新闻工作者协会", "publisher": "《当代传播》杂志社", "note": "新传核心刊，交叉识别融合出版、网络文学出海与微短剧 IP 出版论文", "openalex_source_id": "S4306548750"},
+    {"name": "青年记者", "issn": "1002-2759", "layer": "cn_l4_comm", "core_tier": "北核/CSSCI扩", "sponsor": "大众报业集团 / 山东省新闻工作者协会 / 山东省新闻学会", "publisher": "大众报业集团", "note": "新传实务核心刊，交叉识别传统书刊创新、期刊转型与编辑伦理论文", "openalex_source_id": "S4306559970"},
+    {"name": "传媒", "issn": "1009-9263", "layer": "cn_l4_comm", "core_tier": "北核/CSSCI扩", "sponsor": "中国新闻出版研究院", "publisher": "《传媒》杂志社", "note": "传媒产业核心刊，交叉识别出版集团转型、数字阅读与版权运营论文", "openalex_source_id": "S4306543386"},
+    {"name": "传媒观察", "issn": "1672-3406", "layer": "cn_l4_comm", "core_tier": "CSSCI", "sponsor": "新华报业传媒集团", "publisher": "《传媒观察》杂志社", "note": "CSSCI（2025—2026）来源刊（北核仅历史版本），交叉识别数字出版、AIGC 版权与知识传播论文", "openalex_source_id": "S4306543387"},
+    {"name": "中国记者", "issn": "1003-1146", "layer": "cn_l4_comm", "core_tier": "AMI扩展/非当前核心", "sponsor": "新华通讯社", "publisher": "《中国记者》杂志社", "note": "新闻核心历史刊（北核仅至2014版，当前为AMI扩展），交叉识别主题出版、报刊融合出版与国际传播论文", "openalex_source_id": "S7407153197"},
 ]
 
 HYBRID_FILTER_JOURNALS = {j["name"] for j in CN_JOURNALS if j.get("hybrid_filter")}

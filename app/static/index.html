@@ -426,8 +426,8 @@
             <span>出版学前沿</span><span class="text-[10px] opacity-75">▾</span>
           </button>
           <div class="inst-nav-dropdown">
-            <button type="button" onclick="openFrontierView('overview')">国际工作区（L1+L2）</button>
-            <button type="button" onclick="openCnFrontierView('overview')">国内工作区（CN-L1～L4）</button>
+            <button type="button" onclick="openFrontierView('overview')">国际出版学研究工作区（L1+L2 · 16 刊）</button>
+            <button type="button" onclick="openCnFrontierView('overview')">中国出版学研究工作区（CN-L1～L4 · 50 刊）</button>
           </div>
         </div>
         <button data-main-tab="saved" class="main-nav-btn py-3.5 px-5 whitespace-nowrap text-white/90 hover:bg-[#0c3c78] hover:text-white transition">
@@ -927,8 +927,8 @@
           </div>
           <div class="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
             <div class="min-w-0">
-              <h2 id="frontier-main-heading" class="inst-heading text-xl sm:text-2xl">全球出版学研究工作区</h2>
-              <p id="frontier-main-desc" class="hidden sm:block text-xs text-[#4b5563] mt-1.5 max-w-2xl">16 种国际期刊（L1 核心 6 刊 + L2 交叉 10 刊），支持前沿分析、文献下钻与数据导出。</p>
+              <h2 id="frontier-main-heading" class="inst-heading text-xl sm:text-2xl">出版学研究工作区</h2>
+              <p id="frontier-main-desc" class="hidden sm:block text-xs text-[#4b5563] mt-1.5 max-w-2xl">16 种国际英语期刊（L1 核心 6 刊 + L2 交叉 10 刊），支持前沿分析、文献下钻与数据导出。</p>
             </div>
             <div class="flex items-center gap-2 max-w-full">
               <span id="frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">加载中…</span>
@@ -940,8 +940,8 @@
           <!-- Dual Workspace Switcher: International vs Chinese Domestic -->
           <div class="mt-3 flex flex-wrap items-center gap-2">
             <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-xs font-semibold">
-              <button type="button" data-frontier-region="intl" onclick="switchFrontierRegion('intl')" class="frontier-region-btn px-3.5 py-1.5 bg-[#002147] text-white transition whitespace-nowrap">国际工作区（16 刊）</button>
-              <button type="button" data-frontier-region="cn" onclick="switchFrontierRegion('cn')" class="frontier-region-btn px-3.5 py-1.5 text-[#374151] hover:bg-white transition whitespace-nowrap">中国工作区（49 刊）</button>
+              <button type="button" data-frontier-region="intl" onclick="switchFrontierRegion('intl')" class="frontier-region-btn px-3.5 py-1.5 bg-[#002147] text-white transition whitespace-nowrap">国际出版学研究工作区（L1+L2 · 16 刊）</button>
+              <button type="button" data-frontier-region="cn" onclick="switchFrontierRegion('cn')" class="frontier-region-btn px-3.5 py-1.5 text-[#374151] hover:bg-white transition whitespace-nowrap">中国出版学研究工作区（CN-L1～L4 · 50 刊）</button>
             </div>
           </div>
         </div>
@@ -1698,16 +1698,16 @@
                   <option value="filtered">出版学全景（推荐）</option>
                   <option value="publishing_direct">出版学核心（直接）</option>
                   <option value="comm_reference">新传参照（19 刊）</option>
-                  <option value="reference">全库 49 刊（研究）</option>
+                  <option value="reference">全库 50 刊（研究）</option>
                   <option value="publishing_only">仅出版刊（L1+L2）</option>
                   <option value="core_only">仅 L1 核心刊</option>
                 </select>
                 <select id="cn-frontier-index-tier" aria-label="评价层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="">全部层级（C刊/北核/普刊）</option>
+                  <option value="">全部层级（C刊/北核/其他）</option>
                   <option value="cssci">CSSCI 来源刊（31 刊）</option>
-                  <option value="pkucore">北大核心全量（35 刊）</option>
-                  <option value="pkucore_only">仅北核 / CSSCI 扩（5 刊）</option>
-                  <option value="general">普通期刊 / 非核心（13 刊）</option>
+                  <option value="pkucore">北大核心全量（32 刊）</option>
+                  <option value="pkucore_only">仅北核 / CSSCI 扩（4 刊）</option>
+                  <option value="general">其他（非 CSSCI / 非北核，15 刊）</option>
                 </select>
                 <select id="cn-frontier-data-mode" aria-label="数据层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
                   <option value="all">全部数据（含目录补采）</option>
@@ -1766,7 +1766,7 @@
                 <option value="unfunded">无基金标注</option>
               </select>
               <label class="inline-flex items-center gap-1 text-[#374151] cursor-pointer select-none ml-1">
-                <input id="cn-frontier-exclude-general" type="checkbox" class="accent-[#002147]" /><span>排 L2 普刊</span>
+                <input id="cn-frontier-exclude-general" type="checkbox" class="accent-[#002147]" /><span>排 L2 专业/综合刊</span>
               </label>
               <label class="inline-flex items-center gap-1 text-[#374151] cursor-pointer select-none">
                 <input id="cn-frontier-exclude-lis" type="checkbox" class="accent-[#002147]" /><span>排 L3 图情</span>
@@ -1797,8 +1797,8 @@
           <!-- Empty-Corpus Guide Banner (shown only when DB is empty) -->
           <div id="cn-empty-guide" class="hidden inst-callout px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div>
-              <span id="cn-empty-guide-title" class="font-semibold text-[#002147]">国内工作区准备就绪</span>
-              <span id="cn-empty-guide-desc" class="text-[#374151] ml-2">49 种现刊目录已配置，可在后台同步或导入知网/CSSCI 题录。</span>
+              <span id="cn-empty-guide-title" class="font-semibold text-[#002147]">中国出版学研究工作区准备就绪</span>
+              <span id="cn-empty-guide-desc" class="text-[#374151] ml-2">50 种现刊目录已配置，可在后台同步或导入知网/CSSCI 题录。</span>
             </div>
             <a href="/admin#sec-cn-frontier" class="px-3 py-1.5 bg-[#002147] text-white font-semibold shrink-0">前往后台 →</a>
           </div>
@@ -1848,11 +1848,11 @@
               </div>
             </div>
 
-            <!-- Collapsible 49-Journal Catalog (Clean, out of the way by default) -->
+            <!-- Collapsible 50-Journal Catalog (Clean, out of the way by default) -->
             <details id="cn-four-layer-catalog" class="bg-white border border-[#cbd5e1]">
               <summary class="px-4 py-3 cursor-pointer flex items-center justify-between gap-2 text-xs font-semibold text-[#111827] hover:bg-[#f8fafc] select-none">
-                <span>查看收录期刊目录（CN-L1 ～ CN-L4 · 共 49 种现刊）</span>
-                <span id="cn-catalog-total-badge" class="font-mono text-[11px] text-stone-500">49 种现刊 · 展开 ▾</span>
+                <span>查看收录期刊目录（CN-L1 ～ CN-L4 · 共 50 种现刊）</span>
+                <span id="cn-catalog-total-badge" class="font-mono text-[11px] text-stone-500">50 种现刊 · 展开 ▾</span>
               </summary>
               <div class="p-4 pt-2 border-t border-stone-200 grid lg:grid-cols-2 gap-3.5">
                 <div class="border border-stone-200 bg-[#f8fafc] p-3">
@@ -1864,8 +1864,8 @@
                 </div>
                 <div class="border border-stone-200 bg-[#f8fafc] p-3">
                   <div class="flex items-center justify-between gap-2 text-xs">
-                    <div><span class="px-1.5 py-0.5 bg-[#1b2a4a] text-white text-[10px] font-semibold">CN-L2</span><span class="font-bold text-[#111827] ml-1.5">出版/传媒普刊（6 刊逐篇过滤）</span></div>
-                    <span id="cn-l2-count" class="text-[11px] font-mono text-[#1b2a4a]">13 种</span>
+                    <div><span class="px-1.5 py-0.5 bg-[#1b2a4a] text-white text-[10px] font-semibold">CN-L2</span><span class="font-bold text-[#111827] ml-1.5">出版与传媒专业/综合刊（含核心扩展与普刊）</span></div>
+                    <span id="cn-l2-count" class="text-[11px] font-mono text-[#1b2a4a]">14 种</span>
                   </div>
                   <div id="cn-l2-journal-list" class="mt-2.5 grid sm:grid-cols-2 gap-1.5 text-xs"></div>
                 </div>
@@ -2126,7 +2126,7 @@
             <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 class="font-editorial text-sm font-bold text-[#111827]">CSSCI · 北核 · 普刊 三层学者合著网络结构对比</h3>
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">CSSCI · 北核 · 其他（非核心）三层学者合著网络结构对比</h3>
                   <p class="text-[11px] text-stone-500 mt-0.5">对比三类评价层级期刊的合著率、篇均作者、核心团抱团度与学者重合率；金色外圈标示跨层桥接学者，点击节点直达该学者在对应层级的论文。</p>
                 </div>
                 <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-[11px] font-medium shrink-0">
@@ -2218,7 +2218,7 @@
             <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 id="cn-quality-heatmap-title" class="font-editorial text-sm font-bold text-[#111827]">49 种现刊 × 年度（2006–2026）覆盖热力矩阵</h3>
+                  <h3 id="cn-quality-heatmap-title" class="font-editorial text-sm font-bold text-[#111827]">50 种现刊 × 年度（2006–2026）覆盖热力矩阵</h3>
                   <p class="text-[11px] text-stone-500 mt-0.5">点击任意单元格直达对应文献；浅灰“未创刊”为早于该刊公开创刊年份；顶部可一键切换“全历史”或“仅完整题录”。</p>
                 </div>
                 <select id="cn-quality-heat-mode" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs">
@@ -2233,7 +2233,7 @@
             </div>
 
             <div class="bg-white border border-[#cbd5e1] p-4">
-              <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">逐刊元数据完整率审计表（已校对 7 处 ISSN）</h4>
+              <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">逐刊元数据完整率审计表（50 刊 · 已核验 ISSN、核心类别与主办/出版机构）</h4>
               <div class="overflow-x-auto"><table class="w-full min-w-[740px] text-xs" id="cn-quality-audit-table"></table></div>
             </div>
           </div>
@@ -2809,6 +2809,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261217_03"></script>
+  <script src="/static/app.js?v=20261217_04"></script>
 </body>
 </html>

@@ -336,14 +336,22 @@
     if ($("frontier-l1-count")) $("frontier-l1-count").textContent = `${l1.length} 种`;
     if ($("frontier-l2-count")) $("frontier-l2-count").textContent = `${l2.length} 种`;
 
-    const cardHtml = (j, accentCls) => `
-      <button type="button" class="w-full text-left rounded bg-white border border-stone-200 hover:border-[#bf462b] px-3 py-2 transition group" data-drill-source="${esc(j.openalex_source_id)}" data-drill-title="期刊：${esc(j.name)}">
+    const cardHtml = (j, accentCls) => {
+      const issnTip = [
+        j.issn ? `pISSN ${j.issn}` : "",
+        j.eissn && j.eissn !== j.issn ? `eISSN ${j.eissn}` : "",
+        j.owner ? `Owner: ${j.owner}` : "",
+        j.publisher ? `Publisher: ${j.publisher}` : "",
+      ].filter(Boolean).join(" · ");
+      return `
+      <button type="button" title="${esc(issnTip)}" class="w-full text-left rounded bg-white border border-stone-200 hover:border-[#bf462b] px-3 py-2 transition group" data-drill-source="${esc(j.openalex_source_id)}" data-drill-title="期刊：${esc(j.name)}">
         <div class="flex items-baseline justify-between gap-2">
           <span class="font-semibold text-[#1c1917] group-hover:text-[#bf462b] leading-snug">${esc(j.name)}</span>
-          <span class="text-[10px] font-mono ${accentCls} shrink-0">${esc(j.issn || "")}</span>
+          <span class="text-[10px] font-mono ${accentCls} shrink-0">${esc(j.issn || j.eissn || "")}</span>
         </div>
         <div class="text-[11px] text-stone-500 mt-0.5 leading-snug">${esc(j.name_zh || "")}${j.note ? ` · ${esc(j.note)}` : ""}</div>
       </button>`;
+    };
 
     const l1Box = $("frontier-l1-journal-list");
     if (l1Box) {
