@@ -177,6 +177,10 @@ def run_all_tests() -> None:
             assert meta0["layer_journal_counts"]["cn_l2_general"] == 13
             assert meta0["layer_journal_counts"]["cn_l3_lis"] == 13
             assert meta0["layer_journal_counts"]["cn_l4_comm"] == 13
+            assert meta0["index_tier_journal_counts"]["cssci"] == 31, meta0["index_tier_journal_counts"]
+            assert meta0["index_tier_journal_counts"]["pkucore"] == 35, meta0["index_tier_journal_counts"]
+            assert meta0["index_tier_journal_counts"]["pkucore_only"] == 5, meta0["index_tier_journal_counts"]
+            assert meta0["index_tier_journal_counts"]["general"] == 13, meta0["index_tier_journal_counts"]
             j_issn = {j["name"]: j["issn"] for j in meta0["journals"]}
             assert j_issn["全球传媒学刊"] == "2095-9516"
             assert j_issn["传播与版权"] == "2096-8078"
@@ -288,9 +292,21 @@ def run_all_tests() -> None:
             assert cas_rows and cas_rows[0]["inst_type"] == "research_inst", cas_rows
             assert len(ri["inst_coauth_graph"]["links"]) >= 2
 
-            # 7. Authors, funds/cited/theories & VERIFIED P0 Sino-Foreign comparison
+            # 7. Authors, 3-tier CSSCI/北核/普刊 co-authorship comparison, funds/cited/theories & VERIFIED P0 Sino-Foreign comparison
             au = client.get("/api/cn-frontier/authors?from_year=2020&to_year=2026").json()
             assert any(a["name"] == "王明" and a["works"] == 3 for a in au["items"]), au["items"]
+            # Global index_tier slicing (CSSCI vs 仅北核/C扩 vs 普刊)
+            ov_c = client.get("/api/cn-frontier/overview?scope_mode=filtered&index_tier=cssci&from_year=2020&to_year=2026").json()
+            ov_p = client.get("/api/cn-frontier/overview?scope_mode=filtered&index_tier=pkucore_only&from_year=2020&to_year=2026").json()
+            ov_g = client.get("/api/cn-frontier/overview?scope_mode=filtered&index_tier=general&from_year=2020&to_year=2026").json()
+            assert ov_c["totals"]["works"] == 4 and ov_p["totals"]["works"] == 1 and ov_g["totals"]["works"] == 2, (ov_c["totals"], ov_p["totals"], ov_g["totals"])
+            tco_ex = client.get("/api/cn-frontier/tier-coauth?compare_mode=exclusive&from_year=2020&to_year=2026").json()
+            assert len(tco_ex["tiers"]) == 3 and [t["tier_key"] for t in tco_ex["tiers"]] == ["cssci", "pkucore_only", "general"]
+            assert any(b["name"] == "王明" for b in tco_ex["bridge_scholars"]), tco_ex["bridge_scholars"]
+            assert len(tco_ex["insights"]) >= 2
+            tco_in = client.get("/api/cn-frontier/tier-coauth?compare_mode=inclusive&from_year=2020&to_year=2026").json()
+            assert [t["tier_key"] for t in tco_in["tiers"]] == ["cssci", "pkucore", "general"]
+            assert tco_in["tiers"][1]["works"] == 5  # 4 CSSCI/北核 dual-core + 1 青年记者(北核/C扩)
             fc = client.get("/api/cn-frontier/funds-cited?from_year=2020&to_year=2026").json()
             assert fc["total_works"] == 7 and len(fc["theories"]) == 10 and len(fc["methods"]) == 8
             cmp_res = client.get("/api/cn-frontier/compare-intl?from_year=2020&to_year=2026").json()
@@ -304,7 +320,7 @@ def run_all_tests() -> None:
             w_res = client.get("/api/cn-frontier/works?from_year=2020&to_year=2026&keyword=AIGC").json()
             assert w_res["total"] == 1 and "同行评议" in w_res["items"][0]["title"]
             csv_r = client.get("/api/cn-frontier/export/works.csv?from_year=2020&to_year=2026")
-            assert csv_r.status_code == 200 and "生成式人工智能" in csv_r.text and "论文相关性" in csv_r.text
+            assert csv_r.status_code == 200 and "生成式人工智能" in csv_r.text and "论文相关性" in csv_r.text and "评价层级" in csv_r.text
             bib_r = client.get("/api/cn-frontier/export/bibtex?from_year=2020&to_year=2026")
             assert bib_r.status_code == 200 and "@article{cn_pub_" in bib_r.text
 
@@ -335,7 +351,7 @@ def run_all_tests() -> None:
 
             # 10. Frontend HTML & JS assets check
             home = client.get("/")
-            assert home.status_code == 200 and 'id="frontier-workspace-cn"' in home.text and 'id="cn-diagnostic-board"' in home.text and 'id="cn-quality-heatmap"' in home.text
+            assert home.status_code == 200 and 'id="frontier-workspace-cn"' in home.text and 'id="cn-diagnostic-board"' in home.text and 'id="cn-quality-heatmap"' in home.text and 'id="cn-frontier-index-tier"' in home.text and 'id="cn-tier-coauth-grid"' in home.text
             assert client.get("/static/cn_frontier.js").status_code == 200
             adm = client.get("/admin")
             assert adm.status_code == 200 and 'id="sec-cn-frontier"' in adm.text and 'id="form-cn-import"' in adm.text and 'id="btn-cn-auto-sync"' in adm.text

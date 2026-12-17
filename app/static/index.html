@@ -1702,6 +1702,13 @@
                   <option value="publishing_only">仅出版刊（L1+L2）</option>
                   <option value="core_only">仅 L1 核心刊</option>
                 </select>
+                <select id="cn-frontier-index-tier" aria-label="评价层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                  <option value="">全部层级（C刊/北核/普刊）</option>
+                  <option value="cssci">CSSCI 来源刊（31 刊）</option>
+                  <option value="pkucore">北大核心全量（35 刊）</option>
+                  <option value="pkucore_only">仅北核 / CSSCI 扩（5 刊）</option>
+                  <option value="general">普通期刊 / 非核心（13 刊）</option>
+                </select>
                 <select id="cn-frontier-data-mode" aria-label="数据层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
                   <option value="all">全部数据（含目录补采）</option>
                   <option value="full_meta">仅完整题录（含摘要/机构）</option>
@@ -2115,6 +2122,23 @@
 
           <!-- ==================== CN View 5: 学者与机构 ==================== -->
           <div id="cn-frontier-view-community" class="cn-frontier-view hidden space-y-4">
+            <!-- CSSCI / 北核 / 普刊 Three-Tier Scholar Co-Authorship Comparison -->
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">CSSCI · 北核 · 普刊 三层学者合著网络结构对比</h3>
+                  <p class="text-[11px] text-stone-500 mt-0.5">对比三类评价层级期刊的合著率、篇均作者、核心团抱团度与学者重合率；金色外圈标示跨层桥接学者，点击节点直达该学者在对应层级的论文。</p>
+                </div>
+                <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-[11px] font-medium shrink-0">
+                  <button type="button" data-cn-tier-mode="exclusive" class="cn-tier-mode-btn px-2.5 py-1 bg-[#002147] text-white transition">互斥三梯队（推荐）</button>
+                  <button type="button" data-cn-tier-mode="inclusive" class="cn-tier-mode-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">收录全口径（含双核）</button>
+                </div>
+              </div>
+              <div id="cn-tier-coauth-insights" class="bg-[#f8fafc] border border-stone-200 px-3.5 py-2.5 text-xs text-[#374151] space-y-1 leading-relaxed"></div>
+              <div id="cn-tier-coauth-grid" class="grid lg:grid-cols-3 gap-3.5"></div>
+              <div id="cn-tier-coauth-bridges" class="pt-2.5 border-t border-stone-200 text-xs"></div>
+            </div>
+
             <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-[#cbd5e1] px-4 py-2.5 text-xs">
               <div id="cn-comm-coverage-notice" class="text-stone-600"></div>
               <div class="flex items-center gap-2">
@@ -2785,6 +2809,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261217_02"></script>
+  <script src="/static/app.js?v=20261217_03"></script>
 </body>
 </html>

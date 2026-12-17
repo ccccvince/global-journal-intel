@@ -6,6 +6,7 @@
     mounted: false,
     view: "overview",
     topicPane: "topics",
+    tierCompareMode: "exclusive",
     meta: null,
     charts: {},
     chartObservers: {},
@@ -51,6 +52,8 @@
       from_year: $("cn-frontier-from")?.value || "2016",
       to_year: $("cn-frontier-to")?.value || "2026",
     });
+    const itier = $("cn-frontier-index-tier")?.value || "";
+    if (itier) p.set("index_tier", itier);
     const dom = $("cn-frontier-domain")?.value || "";
     if (dom) p.set("domain_code", dom);
     const atype = $("cn-frontier-article-type")?.value || "";
@@ -410,6 +413,8 @@
     if (obj) p.set("research_object", obj);
     const disc = $("cn-s-disc")?.value || "";
     if (disc) p.set("discipline_code", disc);
+    const itier = $("cn-frontier-index-tier")?.value || "";
+    if (itier) p.set("index_tier", itier);
     if (state.searchExactYear) p.set("exact_year", String(state.searchExactYear));
     return p;
   }
@@ -440,6 +445,7 @@
               (w) => `<article class="py-3.5 space-y-1.5 text-xs">
                 <div class="flex flex-wrap items-center gap-1.5">
                   ${layerBadge(w.layer)}
+                  ${w.index_tier_label ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold ${w.index_tier === "cssci" ? "bg-[#eef3f8] text-[#002147] border border-[#cbd5e1]" : (w.index_tier === "pkucore_only" ? "bg-teal-50 text-teal-800 border border-teal-200" : "bg-amber-50 text-amber-800 border border-amber-200")}">${esc(w.index_tier_label)}</span>` : ""}
                   ${relBadge(w.pub_relevance)}
                   <span class="font-semibold text-[#002147]">《${esc(w.journal_name)}》</span>
                   <span class="font-mono text-stone-500">${esc(w.pub_year || "—")}${w.issue ? `(${esc(w.issue)})` : ""}${w.pages ? `:${esc(w.pages)}` : ""}</span>
@@ -795,14 +801,151 @@
   }
 
   // ==================== View 5: 学术共同体（省市、机构与学者） ====================
+  // ==================== View 5: 省市、机构与学者共同体（含 CSSCI/北核/普刊三层合著对比） ====================
+  async function renderTierCoauth(tco) {
+    const insBox = $("cn-tier-coauth-insights");
+    const grid = $("cn-tier-coauth-grid");
+    const brBox = $("cn-tier-coauth-bridges");
+    if (!grid || !tco) return;
+
+    const tiers = tco.tiers || [];
+    const insights = tco.insights || [];
+    if (insBox) {
+      insBox.innerHTML = insights.length
+        ? insights.map((s) => `<div>• ${esc(s)}</div>`).join("")
+        : `<div class="text-stone-400">当前切片下暂无足够作者数据用于三层对比。</div>`;
+    }
+
+    grid.innerHTML = tiers
+      .map((t, idx) => {
+        const pairHtml = (t.top_pairs || [])
+          .slice(0, 3)
+          .map((p) => `<span class="inline-flex items-center px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-[10px] text-stone-600">${esc(p.a)}↔${esc(p.b)} (${p.works})</span>`)
+          .join(" ");
+        return `<div class="border border-[#cbd5e1] bg-white flex flex-col">
+          <div class="px-3 py-2.5 border-b border-stone-200 flex items-center justify-between gap-2" style="border-top:3px solid ${esc(t.color)};">
+            <div class="min-w-0">
+              <div class="font-bold text-xs text-[#111827] truncate">${esc(t.label)} <span class="font-mono font-normal text-[11px] text-stone-400">(${t.journal_count} 刊)</span></div>
+              <div class="text-[10px] text-stone-500 truncate mt-0.5">${esc(t.desc)}</div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="font-mono font-bold text-sm" style="color:${esc(t.color)};">${fmt(t.works)}</div>
+              <div class="text-[10px] text-stone-400">${fmt(t.unique_authors)} 学者</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-4 divide-x divide-stone-100 border-b border-stone-200 bg-[#f8fafc] text-center py-1.5">
+            <div><div class="text-[10px] text-stone-500">合著率</div><div class="font-mono text-xs font-bold text-[#111827]">${pct(t.coauth_rate)}</div></div>
+            <div><div class="text-[10px] text-stone-500">篇均作者</div><div class="font-mono text-xs font-bold text-[#111827]">${t.avg_authors_per_work}</div></div>
+            <div><div class="text-[10px] text-stone-500">最大核心团</div><div class="font-mono text-xs font-bold text-[#111827]">${pct(t.giant_component_share)}</div></div>
+            <div><div class="text-[10px] text-stone-500">人均合作</div><div class="font-mono text-xs font-bold text-[#111827]">${t.avg_degree}</div></div>
+          </div>
+          <div id="cn-tier-graph-${idx}" class="h-64 w-full"></div>
+          <div class="px-3 py-2 border-t border-stone-100 bg-[#fcfdfd] space-y-1 text-[10px] text-stone-500">
+            <div class="flex justify-between font-mono"><span>核心网密度 ${(t.core_density * 100).toFixed(1)}% · ${t.components_count} 个社群</span><span>跨层学者 ${fmt(t.bridge_authors_in_tier)} 人</span></div>
+            <div class="flex flex-wrap gap-1 pt-0.5">${pairHtml || `<span class="text-stone-400">暂无高频合著对</span>`}</div>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    await ensureEcharts();
+    tiers.forEach((t, idx) => {
+      const domId = `cn-tier-graph-${idx}`;
+      const g = t.coauth_graph || { nodes: [], links: [] };
+      if (!g.nodes.length) {
+        emptyChart(domId, "该层级在当前切片下暂无足够合著样本。");
+        return;
+      }
+      const maxW = Math.max(1, ...g.nodes.map((n) => n.works || 1));
+      mountChart(
+        domId,
+        {
+          tooltip: {
+            formatter: (p) => {
+              if (p.dataType === "edge") return `${esc(p.data.source)} ↔ ${esc(p.data.target)}<br/>${esc(t.label)}合著：<b>${fmt(p.data.works)}</b> 篇`;
+              const d = p.data;
+              const brTag = d.is_bridge ? `<br/><span style="color:#b45309;font-weight:600;">★ 跨层桥接学者（活跃于 ${d.bridge_tiers.length} 个梯队）</span>` : "";
+              return `<b>${esc(d.name)}</b>${d.institution ? ` · ${esc(d.institution)}` : ""}<br/>${esc(t.label)}发文：<b>${fmt(d.works)}</b> 篇 · 合作者：${fmt(d.total_coauthors)} 人${brTag}`;
+            },
+          },
+          series: [
+            {
+              type: "graph",
+              layout: "force",
+              roam: true,
+              draggable: true,
+              force: { repulsion: 115, edgeLength: [28, 80], gravity: 0.14 },
+              label: { show: true, position: "right", fontSize: 9.5, color: "#111827" },
+              data: g.nodes.map((n) => ({
+                ...n,
+                symbolSize: 8 + (n.works / maxW) * 18,
+                itemStyle: {
+                  color: t.color,
+                  borderColor: n.is_bridge ? "#d97706" : "#ffffff",
+                  borderWidth: n.is_bridge ? 2.2 : 1,
+                },
+              })),
+              links: g.links.map((l) => ({
+                ...l,
+                lineStyle: { width: Math.min(4.5, 0.9 + Math.log2(1 + l.works)), color: "#94a3b8", opacity: 0.65 },
+              })),
+            },
+          ],
+        },
+        (p) => {
+          if (p.dataType === "node" && p.data?.name) {
+            openWorksDrawer(`${t.label} · 学者：${p.data.name}`, { author_name: p.data.name, index_tier: t.filter_code });
+          }
+        }
+      );
+    });
+
+    if (brBox) {
+      const ov = tco.overlap || {};
+      const brs = tco.bridge_scholars || [];
+      const k0 = tiers[0]?.tier_key || "cssci";
+      const k1 = tiers[1]?.tier_key || "pkucore_only";
+      const k2 = tiers[2]?.tier_key || "general";
+      const s0 = tiers[0]?.label?.split("（")[0] || "CSSCI";
+      const s1 = tiers[1]?.label?.split("（")[0] || "北核/C扩";
+      const s2 = tiers[2]?.label?.split("（")[0] || "普刊";
+      brBox.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div class="font-semibold text-[#111827]">跨层级桥接学者（同时活跃在核心与普刊的共同体枢纽）</div>
+          <div class="text-[11px] text-stone-500 font-mono">C刊∩北核 ${fmt(ov.cssci_vs_pku?.count)} (${pct(ov.cssci_vs_pku?.jaccard)}) · C刊∩普刊 ${fmt(ov.cssci_vs_general?.count)} (${pct(ov.cssci_vs_general?.jaccard)}) · 横跨三层 ${fmt(ov.all_three_count)} 人</div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          ${brs.length
+            ? brs
+                .slice(0, 12)
+                .map(
+                  (b) => `<button type="button" class="px-2 py-1 border border-stone-200 bg-[#f8fafc] hover:border-[#002147] text-[11px] text-left transition" data-cn-drill-author="${esc(b.name)}" data-cn-drill-title="跨层学者：${esc(b.name)}">
+                    <span class="font-semibold text-[#111827]">${esc(b.name)}</span>
+                    <span class="font-mono text-[10px] text-stone-500 ml-1">${esc(s0)}:${b.counts?.[k0] || 0} / ${esc(s1)}:${b.counts?.[k1] || 0} / ${esc(s2)}:${b.counts?.[k2] || 0}</span>
+                  </button>`
+                )
+                .join("")
+            : `<span class="text-stone-400">当前切片下暂无横跨多层的桥接学者。</span>`}
+        </div>`;
+    }
+  }
+
+  async function loadTierCoauthOnly() {
+    const data = await api(`/api/cn-frontier/tier-coauth?${params({ compare_mode: state.tierCompareMode })}`);
+    await renderTierCoauth(data);
+  }
+
   async function loadCommunity() {
     return runViewLoad("community", async ({ signal, isStale }) => {
       const instType = $("cn-inst-type-filter")?.value || "";
       const sortBy = $("cn-author-sort")?.value || "works";
-      const [ri, au] = await Promise.all([
+      const [ri, au, tco] = await Promise.all([
         api(`/api/cn-frontier/regions-insts?${params({ inst_type: instType })}`, { signal }),
         api(`/api/cn-frontier/authors?${params({ sort_by: sortBy })}`, { signal }),
+        api(`/api/cn-frontier/tier-coauth?${params({ compare_mode: state.tierCompareMode })}`, { signal }),
       ]);
+      if (isStale()) return;
+
+      await renderTierCoauth(tco);
       if (isStale()) return;
 
       const cov = ri.metadata_coverage || {};
@@ -1369,8 +1512,20 @@
         $("cn-s-adv-btn").textContent = hidden ? "按刊群 / 学科 / 类型筛选 ▾" : "收起高级筛选 ▴";
       });
       $("cn-frontier-apply")?.addEventListener("click", () => switchView(state.view));
-      ["cn-frontier-scope", "cn-frontier-data-mode", "cn-frontier-domain", "cn-frontier-article-type", "cn-frontier-fund", "cn-frontier-exclude-general", "cn-frontier-exclude-lis", "cn-frontier-exclude-comm"].forEach((id) => {
+      ["cn-frontier-scope", "cn-frontier-index-tier", "cn-frontier-data-mode", "cn-frontier-domain", "cn-frontier-article-type", "cn-frontier-fund", "cn-frontier-exclude-general", "cn-frontier-exclude-lis", "cn-frontier-exclude-comm"].forEach((id) => {
         $(id)?.addEventListener("change", () => switchView(state.view));
+      });
+      document.querySelectorAll(".cn-tier-mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.tierCompareMode = btn.dataset.cnTierMode || "exclusive";
+          document.querySelectorAll(".cn-tier-mode-btn").forEach((b) => {
+            const on = b.dataset.cnTierMode === state.tierCompareMode;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          loadTierCoauthOnly().catch((e) => console.error("[CN tier-coauth]", e));
+        });
       });
       document.querySelectorAll(".cn-year-preset").forEach((btn) => {
         btn.addEventListener("click", () => {

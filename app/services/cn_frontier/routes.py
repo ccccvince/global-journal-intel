@@ -22,6 +22,7 @@ from .analytics import (
     get_cn_positioning,
     get_cn_quality_matrix,
     get_cn_regions_and_insts,
+    get_cn_tier_coauth,
     list_cn_works,
 )
 from .config import CN_LAYERS, CN_SCOPE_MODES
@@ -75,12 +76,13 @@ def cn_frontier_overview(
     article_type: str = Query(""),
     research_object: str = Query(""),
     data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
     return get_cn_overview(
         scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
-        domain_code, method_code, fund_level, article_type, research_object, data_mode,
+        domain_code, method_code, fund_level, article_type, research_object, data_mode, index_tier,
     )
 
 
@@ -124,10 +126,11 @@ def cn_frontier_journals_topics(
     method_code: str = Query(""),
     fund_level: str = Query(""),
     data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
-    return get_cn_journals_and_topics(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, data_mode)
+    return get_cn_journals_and_topics(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, data_mode, index_tier)
 
 
 @cn_router.get("/regions-insts")
@@ -144,10 +147,11 @@ def cn_frontier_regions_insts(
     fund_level: str = Query(""),
     inst_type: str = Query(""),
     data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
-    return get_cn_regions_and_insts(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, inst_type, data_mode)
+    return get_cn_regions_and_insts(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, inst_type, data_mode, index_tier)
 
 
 @cn_router.get("/authors")
@@ -164,10 +168,36 @@ def cn_frontier_authors(
     fund_level: str = Query(""),
     sort_by: str = Query("works", pattern="^(works|citations|downloads)$"),
     data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
-    return get_cn_authors(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, sort_by, data_mode)
+    return get_cn_authors(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, sort_by, data_mode, index_tier)
+
+
+@cn_router.get("/tier-coauth")
+def cn_frontier_tier_coauth(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    fund_level: str = Query(""),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    compare_mode: str = Query("exclusive", pattern="^(exclusive|inclusive)$"),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_tier_coauth(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level,
+        data_mode=data_mode, compare_mode=compare_mode,
+    )
 
 
 @cn_router.get("/funds-cited")
@@ -184,10 +214,11 @@ def cn_frontier_funds_cited(
     fund_level: str = Query(""),
     metric: str = Query("citations", pattern="^(citations|downloads|recent)$"),
     data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
-    return get_cn_funds_and_cited(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, metric, data_mode)
+    return get_cn_funds_and_cited(scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm, domain_code, method_code, fund_level, metric, data_mode, index_tier)
 
 
 @cn_router.get("/compare-intl")
@@ -203,12 +234,13 @@ def cn_frontier_compare_intl(
     method_code: str = Query(""),
     fund_level: str = Query(""),
     data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
     return get_cn_compare_intl(
         scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
-        domain_code, method_code, fund_level, data_mode,
+        domain_code, method_code, fund_level, data_mode, index_tier,
     )
 
 
@@ -220,6 +252,7 @@ def cn_frontier_works(
     to_year: int = Query(2026, ge=1980, le=2100),
     layer: str = Query(""),
     journal_group: str = Query(""),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
     exclude_general: bool = Query(False),
     exclude_lis: bool = Query(False),
     exclude_comm: bool = Query(False),
@@ -251,7 +284,7 @@ def cn_frontier_works(
     _validate_cn_slice(scope_mode, from_year, to_year)
     return list_cn_works(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year, layer=layer,
-        journal_group=journal_group,
+        journal_group=journal_group, index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         pub_relevance=pub_relevance, article_type=article_type, research_object=research_object,
         research_orientation=research_orientation, discipline_code=discipline_code, theory_code=theory_code,
@@ -271,6 +304,7 @@ def export_cn_works_csv(
     to_year: int = Query(2026, ge=1980, le=2100),
     layer: str = Query(""),
     journal_group: str = Query(""),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
     exclude_general: bool = Query(False),
     exclude_lis: bool = Query(False),
     exclude_comm: bool = Query(False),
@@ -291,7 +325,7 @@ def export_cn_works_csv(
     _validate_cn_slice(scope_mode, from_year, to_year)
     data = list_cn_works(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year, layer=layer,
-        journal_group=journal_group,
+        journal_group=journal_group, index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         pub_relevance=pub_relevance, article_type=article_type, research_object=research_object,
         discipline_code=discipline_code, domain_code=domain_code, method_code=method_code,
@@ -300,10 +334,10 @@ def export_cn_works_csv(
     )
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["题名", "期刊", "渠道层级", "数据层级", "论文相关性", "文章类型", "研究对象", "多学科归属", "年份", "期号", "页码", "栏目", "作者", "第一机构", "省份", "关键词", "基金级别", "被引", "下载", "DOI"])
+    writer.writerow(["题名", "期刊", "渠道层级", "评价层级", "数据层级", "论文相关性", "文章类型", "研究对象", "多学科归属", "年份", "期号", "页码", "栏目", "作者", "第一机构", "省份", "关键词", "基金级别", "被引", "下载", "DOI"])
     for w in data["items"]:
         writer.writerow([
-            w["title"], w["journal_name"], w["layer_code"], "目录补采" if w.get("data_tier") == "toc_catalog" else "完整题录",
+            w["title"], w["journal_name"], w["layer_code"], w.get("index_tier_label", ""), "目录补采" if w.get("data_tier") == "toc_catalog" else "完整题录",
             w["relevance_label"], w["article_type_label"], w["object_label"], "; ".join(w["discipline_labels"]),
             w["pub_year"], w.get("issue", ""), w.get("pages", ""), w.get("column_name", ""),
             "; ".join(w["authors"]), w["first_institution"], w["province"],
@@ -324,6 +358,7 @@ def export_cn_works_bibtex(
     to_year: int = Query(2026, ge=1980, le=2100),
     layer: str = Query(""),
     journal_group: str = Query(""),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
     exclude_general: bool = Query(False),
     exclude_lis: bool = Query(False),
     exclude_comm: bool = Query(False),
@@ -344,7 +379,7 @@ def export_cn_works_bibtex(
     _validate_cn_slice(scope_mode, from_year, to_year)
     data = list_cn_works(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year, layer=layer,
-        journal_group=journal_group,
+        journal_group=journal_group, index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         pub_relevance=pub_relevance, article_type=article_type, research_object=research_object,
         discipline_code=discipline_code, domain_code=domain_code, method_code=method_code,

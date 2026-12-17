@@ -6,7 +6,49 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Tuple
 
-CN_WORKSPACE_VERSION = "2.3.0"
+CN_WORKSPACE_VERSION = "2.4.0"
+
+CN_INDEX_TIERS: Dict[str, Dict[str, str]] = {
+    "cssci": {
+        "code": "CSSCI",
+        "label": "CSSCI 来源刊",
+        "short": "CSSCI",
+        "desc": "南大核心正刊（含 CSSCI/北核双核心 31 刊）",
+        "color": "#002147",
+    },
+    "pkucore": {
+        "code": "北核",
+        "label": "北大中文核心（全量）",
+        "short": "北核全量",
+        "desc": "北大核心全量（含双核心 31 刊 + 仅北核 4 刊，共 35 刊）",
+        "color": "#2a6f68",
+    },
+    "pkucore_only": {
+        "code": "北核/C扩",
+        "label": "仅北核 / CSSCI 扩",
+        "short": "北核/C扩",
+        "desc": "非 CSSCI 正刊之北核或 CSSCI 扩展版（5 刊：出版广角、青年记者、传媒、中国记者、文献与数据学报）",
+        "color": "#2a6f68",
+    },
+    "general": {
+        "code": "普刊",
+        "label": "普通期刊（非核心）",
+        "short": "普刊",
+        "desc": "非 CSSCI 且非北核之出版与传媒专业普刊（13 刊）",
+        "color": "#9a5b13",
+    },
+}
+CN_INDEX_TIER_LABELS: Dict[str, str] = {k: v["label"] for k, v in CN_INDEX_TIERS.items()}
+
+
+def classify_index_tier(core_tier: str) -> str:
+    """Classify a journal's core_tier into mutually exclusive 3-way index tier: cssci / pkucore_only / general."""
+    ct = (core_tier or "").strip()
+    if "CSSCI" in ct and "CSSCI扩" not in ct:
+        return "cssci"
+    if "北核" in ct or "CSSCI扩" in ct:
+        return "pkucore_only"
+    return "general"
 
 CN_DATA_MODES: Dict[str, str] = {
     "all": "全部数据（含目录补采）",

@@ -19,6 +19,8 @@ from .config import (
     CN_DOMAINS,
     CN_DOMAIN_LABELS,
     CN_FUND_LEVELS,
+    CN_INDEX_TIERS,
+    CN_INDEX_TIER_LABELS,
     CN_JOURNALS,
     CN_LAYERS,
     CN_LAYER_ORDER,
@@ -37,10 +39,11 @@ from .config import (
     HYBRID_FILTER_JOURNALS,
     INST_TYPE_RULES,
     SINO_FOREIGN_COMPARE_BUCKETS,
+    classify_index_tier,
 )
 from .db import get_cn_frontier_db
 
-CACHE_NS = "cn_v22:"
+CACHE_NS = "cn_v24:"
 
 _EFFECTIVE_SCOPE_SQL = """
 CASE
@@ -99,12 +102,28 @@ def _window_splits(from_year: int, to_year: int) -> Tuple[int, int, int, int]:
     return recent_start, recent_yrs, base_start, base_yrs
 
 
+_CORE_TIER_EXPR = "COALESCE(NULLIF(j.core_tier, ''), w.core_tier, '')"
+
+
+def _index_tier_sql(index_tier: str) -> str:
+    if index_tier == "cssci":
+        return f"({_CORE_TIER_EXPR} LIKE '%CSSCI%' AND {_CORE_TIER_EXPR} NOT LIKE '%CSSCI扩%')"
+    if index_tier == "pkucore":
+        return f"({_CORE_TIER_EXPR} LIKE '%北核%')"
+    if index_tier == "pkucore_only":
+        return f"(({_CORE_TIER_EXPR} LIKE '%北核%' OR {_CORE_TIER_EXPR} LIKE '%CSSCI扩%') AND NOT ({_CORE_TIER_EXPR} LIKE '%CSSCI%' AND {_CORE_TIER_EXPR} NOT LIKE '%CSSCI扩%'))"
+    if index_tier == "general":
+        return f"({_CORE_TIER_EXPR} NOT LIKE '%CSSCI%' AND {_CORE_TIER_EXPR} NOT LIKE '%北核%')"
+    return ""
+
+
 def _filters(
     scope_mode: str = "filtered",
     from_year: int = 2016,
     to_year: int = 2026,
     layers: Optional[Sequence[str]] = None,
     journal_group: str = "",
+    index_tier: str = "",
     exclude_general: bool = False,
     exclude_lis: bool = False,
     exclude_comm: bool = False,
@@ -175,6 +194,10 @@ def _filters(
     elif journal_group in CN_LAYERS:
         clauses.append("w.layer = ?")
         params.append(journal_group)
+
+    idx_sql = _index_tier_sql(index_tier)
+    if idx_sql:
+        clauses.append(idx_sql)
 
     if exclude_general:
         clauses.append("w.layer != 'cn_l2_general'")
@@ -408,9 +431,17 @@ def get_cn_meta() -> Dict[str, Any]:
         global_cov = _compute_metadata_coverage(conn, "(j.id IS NULL OR j.enabled = 1)", [])
 
     j_list = []
+    index_tier_counts = {"cssci": 0, "pkucore": 0, "pkucore_only": 0, "general": 0}
     for j in journals:
         d = dict(j)
         cfg = _JOURNAL_META_BY_NAME.get(d["name"], {})
+        ct = d.get("core_tier") or ""
+        tier_ex = classify_index_tier(ct)
+        d["index_tier"] = tier_ex
+        d["index_tier_label"] = CN_INDEX_TIERS[tier_ex]["short"]
+        index_tier_counts[tier_ex] += 1
+        if "北核" in ct:
+            index_tier_counts["pkucore"] += 1
         d["hybrid_filter"] = bool(cfg.get("hybrid_filter"))
         d["has_oa_portal"] = bool(cfg.get("oa_archive_url"))
         d["has_openalex"] = bool(cfg.get("openalex_source_id"))
@@ -420,6 +451,8 @@ def get_cn_meta() -> Dict[str, Any]:
         "counts": counts,
         "metadata_coverage": global_cov,
         "layer_journal_counts": layer_journal_counts,
+        "index_tiers": CN_INDEX_TIERS,
+        "index_tier_journal_counts": index_tier_counts,
         "layers": CN_LAYERS,
         "layer_order": CN_LAYER_ORDER,
         "scope_modes": CN_SCOPE_MODES,
@@ -513,14 +546,16 @@ def get_cn_overview(
     article_type: str = "",
     research_object: str = "",
     data_mode: str = "all",
+    index_tier: str = "",
 ) -> Dict[str, Any]:
-    key = f"ov|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{article_type}|{research_object}|{data_mode}"
+    key = f"ov|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{article_type}|{research_object}|{data_mode}|{index_tier}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level,
         article_type=article_type, research_object=research_object, data_mode=data_mode,
@@ -879,14 +914,16 @@ def get_cn_journals_and_topics(
     method_code: str = "",
     fund_level: str = "",
     data_mode: str = "all",
+    index_tier: str = "",
 ) -> Dict[str, Any]:
-    key = f"jt|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}"
+    key = f"jt|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}|{index_tier}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
@@ -1109,14 +1146,16 @@ def get_cn_regions_and_insts(
     fund_level: str = "",
     inst_type: str = "",
     data_mode: str = "all",
+    index_tier: str = "",
 ) -> Dict[str, Any]:
-    key = f"ri|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{inst_type}|{data_mode}"
+    key = f"ri|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{inst_type}|{data_mode}|{index_tier}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level, inst_type=inst_type, data_mode=data_mode,
     )
@@ -1265,14 +1304,16 @@ def get_cn_authors(
     fund_level: str = "",
     sort_by: str = "works",
     data_mode: str = "all",
+    index_tier: str = "",
 ) -> Dict[str, Any]:
-    key = f"au|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{sort_by}|{data_mode}"
+    key = f"au|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{sort_by}|{data_mode}|{index_tier}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
@@ -1332,6 +1373,328 @@ def get_cn_authors(
     return payload
 
 
+def _graph_components_metrics(node_ids: List[str], edges: List[Tuple[str, str]]) -> Tuple[int, float]:
+    """Compute connected-component count and giant-component node share via pure-stdlib BFS."""
+    if not node_ids:
+        return 0, 0.0
+    adj: Dict[str, List[str]] = {n: [] for n in node_ids}
+    nset = set(node_ids)
+    for a, b in edges:
+        if a in nset and b in nset and a != b:
+            adj[a].append(b)
+            adj[b].append(a)
+    visited: set = set()
+    comp_sizes: List[int] = []
+    for n in node_ids:
+        if n in visited:
+            continue
+        stack = [n]
+        visited.add(n)
+        sz = 0
+        while stack:
+            cur = stack.pop()
+            sz += 1
+            for nxt in adj[cur]:
+                if nxt not in visited:
+                    visited.add(nxt)
+                    stack.append(nxt)
+        comp_sizes.append(sz)
+    max_sz = max(comp_sizes) if comp_sizes else 0
+    return len(comp_sizes), round(max_sz / max(len(node_ids), 1), 4)
+
+
+def get_cn_tier_coauth(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    exclude_general: bool = False,
+    exclude_lis: bool = False,
+    exclude_comm: bool = False,
+    domain_code: str = "",
+    method_code: str = "",
+    fund_level: str = "",
+    data_mode: str = "all",
+    compare_mode: str = "exclusive",
+) -> Dict[str, Any]:
+    """Compare scholar co-authorship network structures across CSSCI / 北核 / 普刊 in a single SQL pass."""
+    if compare_mode not in ("exclusive", "inclusive"):
+        compare_mode = "exclusive"
+    key = f"tco|{compare_mode}|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}"
+    cached = _cache_get(key)
+    if cached:
+        return cached
+
+    where, params = _filters(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
+    )
+
+    tier_defs = (
+        [
+            ("cssci", "CSSCI 来源刊", "南大核心正刊（含双核心）", "#002147", "cssci"),
+            ("pkucore_only", "仅北核 / CSSCI 扩", "非 C 正刊之北核及 C 扩（5 刊，互斥对照）", "#2a6f68", "pkucore_only"),
+            ("general", "普通期刊（非核心）", "非 CSSCI 且非北核之专业与综合普刊", "#9a5b13", "general"),
+        ]
+        if compare_mode == "exclusive"
+        else [
+            ("cssci", "CSSCI 来源刊", "南大核心正刊（含双核心）", "#002147", "cssci"),
+            ("pkucore", "北大中文核心（全量）", "含双核心 + 单北核（与 CSSCI 存在重叠）", "#2a6f68", "pkucore"),
+            ("general", "普通期刊（非核心）", "非 CSSCI 且非北核之专业与综合普刊", "#9a5b13", "general"),
+        ]
+    )
+    tier_keys = [t[0] for t in tier_defs]
+
+    # Single SQL pass across all works + authors in slice
+    with get_cn_frontier_db() as conn:
+        work_meta_rows = conn.execute(
+            f"""
+            SELECT w.id, {_CORE_TIER_EXPR} AS ct, w.journal_name, w.first_institution, w.province, w.citations
+            {_base_from()}
+            WHERE {where}
+            """,
+            params,
+        ).fetchall()
+        author_rows = conn.execute(
+            f"""
+            SELECT wa.work_id, wa.author_name
+            {_base_from()}
+            JOIN cn_work_authors wa ON wa.work_id = w.id
+            WHERE {where}
+            """,
+            params,
+        ).fetchall()
+
+    # Group authors per work_id (filtering obvious editorial placeholder strings)
+    _NOISE_AUTH = {"本刊编辑部", "编辑部", "本刊记者", "本刊讯", "佚名", "无"}
+    authors_by_work: Dict[int, List[str]] = defaultdict(list)
+    for r in author_rows:
+        an = (r["author_name"] or "").strip()
+        if an and an not in _NOISE_AUTH:
+            authors_by_work[int(r["work_id"])].append(an)
+
+    # Distribute works into the 3 tiers
+    tier_works: Dict[str, List[int]] = {k: [] for k in tier_keys}
+    tier_journals: Dict[str, set] = {k: set() for k in tier_keys}
+    tier_author_works: Dict[str, Counter] = {k: Counter() for k in tier_keys}
+    tier_author_cites: Dict[str, Counter] = {k: Counter() for k in tier_keys}
+    author_inst: Dict[str, str] = {}
+    author_prov: Dict[str, str] = {}
+
+    for r in work_meta_rows:
+        wid = int(r["id"])
+        ct = r["ct"] or ""
+        is_c = ("CSSCI" in ct) and ("CSSCI扩" not in ct)
+        is_pku = "北核" in ct
+        is_cext = "CSSCI扩" in ct
+        if compare_mode == "exclusive":
+            buckets = ["cssci"] if is_c else (["pkucore_only"] if (is_pku or is_cext) else ["general"])
+        else:
+            buckets = []
+            if is_c:
+                buckets.append("cssci")
+            if is_pku:
+                buckets.append("pkucore")
+            if (not is_c) and (not is_pku):
+                buckets.append("general")
+        alist = list(dict.fromkeys(authors_by_work.get(wid, [])))
+        inst = r["first_institution"] or ""
+        prov = r["province"] or ""
+        cites = int(r["citations"] or 0)
+        for tk in buckets:
+            tier_works[tk].append(wid)
+            tier_journals[tk].add(r["journal_name"])
+            for an in alist:
+                tier_author_works[tk][an] += 1
+                tier_author_cites[tk][an] += cites
+                if inst and an not in author_inst:
+                    author_inst[an] = inst
+                if prov and an not in author_prov:
+                    author_prov[an] = prov
+
+    # Cross-tier author sets & bridge identification
+    author_sets: Dict[str, set] = {tk: set(tier_author_works[tk].keys()) for tk in tier_keys}
+    k0, k1, k2 = tier_keys[0], tier_keys[1], tier_keys[2]
+    all_authors_union = author_sets[k0] | author_sets[k1] | author_sets[k2]
+    bridge_map: Dict[str, List[str]] = {}
+    for an in all_authors_union:
+        present = [tk for tk in tier_keys if an in author_sets[tk]]
+        if len(present) >= 2:
+            bridge_map[an] = present
+
+    def _jaccard(s1: set, s2: set) -> Tuple[int, float]:
+        inter = len(s1 & s2)
+        uni = len(s1 | s2)
+        return inter, round(inter / uni, 4) if uni else 0.0
+
+    c_p_n, c_p_j = _jaccard(author_sets[k0], author_sets[k1])
+    c_g_n, c_g_j = _jaccard(author_sets[k0], author_sets[k2])
+    p_g_n, p_g_j = _jaccard(author_sets[k1], author_sets[k2])
+    all_three = author_sets[k0] & author_sets[k1] & author_sets[k2]
+
+    # Top bridge scholars spanning CSSCI & non-CSSCI (or multi-tier)
+    bridge_scholars = []
+    for an, tlist in bridge_map.items():
+        tot_w = sum(tier_author_works[tk][an] for tk in tier_keys)
+        bridge_scholars.append(
+            {
+                "name": an,
+                "institution": author_inst.get(an, ""),
+                "province": author_prov.get(an, ""),
+                "tiers": tlist,
+                "tier_count": len(tlist),
+                "total_works": tot_w,
+                "counts": {tk: int(tier_author_works[tk][an]) for tk in tier_keys},
+            }
+        )
+    bridge_scholars.sort(key=lambda x: (x["tier_count"], min(x["counts"][k0], max(x["counts"][k1], x["counts"][k2])), x["total_works"]), reverse=True)
+
+    # Build per-tier topology metrics + interactive core co-authorship graph
+    tiers_out = []
+    for tk, label, desc, color, filter_code in tier_defs:
+        wids = tier_works[tk]
+        total_w = len(wids)
+        with_auth = 0
+        coauth_w = 0
+        sum_auths = 0
+        all_neighbors: Dict[str, set] = defaultdict(set)
+        all_pairs: Counter = Counter()
+
+        for wid in wids:
+            alist = sorted(set(authors_by_work.get(wid, [])))
+            if not alist:
+                continue
+            with_auth += 1
+            sum_auths += len(alist)
+            if len(alist) >= 2:
+                coauth_w += 1
+                # Cap extreme consortium edge explosion at first 12 authors per paper
+                for a, b in itertools.combinations(alist[:12], 2):
+                    all_pairs[(a, b)] += 1
+                    all_neighbors[a].add(b)
+                    all_neighbors[b].add(a)
+
+        uniq_a = len(author_sets[tk])
+        coauth_rate = round(coauth_w / with_auth, 4) if with_auth else 0.0
+        avg_auths = round(sum_auths / with_auth, 2) if with_auth else 0.0
+        avg_degree = round(sum(len(v) for v in all_neighbors.values()) / uniq_a, 2) if uniq_a else 0.0
+        multi_author_scholars = sum(1 for v in all_neighbors.values() if v)
+        collab_scholar_rate = round(multi_author_scholars / uniq_a, 4) if uniq_a else 0.0
+
+        # Core subgraph (Top 50 prolific authors in this tier)
+        top_authors = [name for name, _ in tier_author_works[tk].most_common(50)]
+        top_set = set(top_authors)
+        core_pair_c: Counter = Counter()
+        for (a, b), cnt in all_pairs.items():
+            if a in top_set and b in top_set:
+                core_pair_c[(a, b)] = cnt
+
+        top_links = [{"source": a, "target": b, "works": int(c)} for (a, b), c in core_pair_c.most_common(75)]
+        conn_nodes = {l["source"] for l in top_links} | {l["target"] for l in top_links}
+        # Show connected core authors first; if sparse, keep top 25 authors so graph isn't blank
+        display_names = [a for a in top_authors if a in conn_nodes] if len(conn_nodes) >= 6 else top_authors[:25]
+        disp_set = set(display_names)
+        display_links = [l for l in top_links if l["source"] in disp_set and l["target"] in disp_set]
+
+        comp_cnt, giant_share = _graph_components_metrics(display_names, [(l["source"], l["target"]) for l in display_links])
+        max_possible_edges = len(display_names) * (len(display_names) - 1) / 2
+        core_density = round(len(display_links) / max_possible_edges, 4) if max_possible_edges > 0 else 0.0
+
+        node_deg: Counter = Counter()
+        for l in display_links:
+            node_deg[l["source"]] += 1
+            node_deg[l["target"]] += 1
+
+        nodes = [
+            {
+                "id": an,
+                "name": an,
+                "works": int(tier_author_works[tk][an]),
+                "citations": int(tier_author_cites[tk][an]),
+                "degree": int(node_deg[an]),
+                "total_coauthors": len(all_neighbors.get(an, ())),
+                "institution": author_inst.get(an, ""),
+                "province": author_prov.get(an, ""),
+                "is_bridge": an in bridge_map,
+                "bridge_tiers": bridge_map.get(an, [tk]),
+            }
+            for an in display_names
+        ]
+        top_pairs_global = [
+            {"a": a, "b": b, "works": int(c)}
+            for (a, b), c in all_pairs.most_common(6)
+        ]
+
+        tiers_out.append(
+            {
+                "tier_key": tk,
+                "filter_code": filter_code,
+                "label": label,
+                "desc": desc,
+                "color": color,
+                "journal_count": len(tier_journals[tk]),
+                "works": total_w,
+                "works_with_authors": with_auth,
+                "unique_authors": uniq_a,
+                "coauthored_works": coauth_w,
+                "coauth_rate": coauth_rate,
+                "single_author_rate": round(1.0 - coauth_rate, 4) if with_auth else 0.0,
+                "avg_authors_per_work": avg_auths,
+                "avg_degree": avg_degree,
+                "collab_scholar_rate": collab_scholar_rate,
+                "core_nodes_count": len(nodes),
+                "core_edges_count": len(display_links),
+                "core_density": core_density,
+                "components_count": comp_cnt,
+                "giant_component_share": giant_share,
+                "bridge_authors_in_tier": sum(1 for an in author_sets[tk] if an in bridge_map),
+                "top_pairs": top_pairs_global,
+                "coauth_graph": {"nodes": nodes, "links": display_links},
+            }
+        )
+
+    # Auto-generated comparative insights grounded directly in the computed numbers
+    t_c, t_p, t_g = tiers_out[0], tiers_out[1], tiers_out[2]
+    insights: List[str] = []
+    if t_c["works_with_authors"] and t_g["works_with_authors"]:
+        diff_pp = (t_c["coauth_rate"] - t_g["coauth_rate"]) * 100
+        direction = "高于" if diff_pp >= 0 else "低于"
+        insights.append(
+            f"合著率分化：{t_c['label']}合著率 {t_c['coauth_rate']*100:.1f}%（篇均 {t_c['avg_authors_per_work']} 人），"
+            f"{t_p['label']} {t_p['coauth_rate']*100:.1f}%（篇均 {t_p['avg_authors_per_work']} 人），"
+            f"{t_g['label']} {t_g['coauth_rate']*100:.1f}%（篇均 {t_g['avg_authors_per_work']} 人）——"
+            f"C 刊合著率{direction}普刊 {abs(diff_pp):.1f} 个百分点。"
+        )
+    if t_c["core_nodes_count"] and t_g["core_nodes_count"]:
+        insights.append(
+            f"网络抱团形态：{t_c['label']}核心网最大连通团占 {t_c['giant_component_share']*100:.1f}%（人均合作者 {t_c['avg_degree']} 人、{t_c['components_count']} 个社群），"
+            f"而{t_g['label']}最大连通团占 {t_g['giant_component_share']*100:.1f}%（人均合作者 {t_g['avg_degree']} 人、{t_g['components_count']} 个社群）。"
+        )
+    insights.append(
+        f"共同体分层：同时活跃在 {t_c['label']} 与 {t_g['label']} 的跨层学者仅 {c_g_n:,} 人（Jaccard 重合率 {c_g_j*100:.1f}%），"
+        f"横跨全部三层的全梯队桥接学者共 {len(all_three):,} 人。"
+    )
+
+    payload = {
+        "compare_mode": compare_mode,
+        "from_year": from_year,
+        "to_year": to_year,
+        "scope_mode": scope_mode,
+        "tiers": tiers_out,
+        "overlap": {
+            "cssci_vs_pku": {"count": c_p_n, "jaccard": c_p_j, "labels": [t_c["label"], t_p["label"]]},
+            "cssci_vs_general": {"count": c_g_n, "jaccard": c_g_j, "labels": [t_c["label"], t_g["label"]]},
+            "pku_vs_general": {"count": p_g_n, "jaccard": p_g_j, "labels": [t_p["label"], t_g["label"]]},
+            "all_three_count": len(all_three),
+            "bridge_total": len(bridge_map),
+        },
+        "bridge_scholars": bridge_scholars[:16],
+        "insights": insights,
+    }
+    _cache_set(key, payload)
+    return payload
+
+
 def get_cn_funds_and_cited(
     scope_mode: str = "filtered",
     from_year: int = 2016,
@@ -1344,14 +1707,16 @@ def get_cn_funds_and_cited(
     fund_level: str = "",
     metric: str = "citations",
     data_mode: str = "all",
+    index_tier: str = "",
 ) -> Dict[str, Any]:
-    key = f"fc|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{metric}|{data_mode}"
+    key = f"fc|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{metric}|{data_mode}|{index_tier}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
@@ -1474,19 +1839,21 @@ def get_cn_compare_intl(
     method_code: str = "",
     fund_level: str = "",
     data_mode: str = "all",
+    index_tier: str = "",
 ) -> Dict[str, Any]:
     """Verified Sino-Foreign comparison using single-pass distinct work_id counting on verified T01–T28 codes + 4-orientation profile."""
     from ..frontier.analytics import _filters as intl_filters
     from ..frontier.analytics import _base_joins as intl_base_joins
     from ..frontier.db import get_frontier_db
 
-    ckey = f"cmp|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}"
+    ckey = f"cmp|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}|{index_tier}"
     cached = _cache_get(ckey)
     if cached:
         return cached
 
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
     )
@@ -1746,6 +2113,7 @@ def list_cn_works(
     to_year: int = 2026,
     layer: str = "",
     journal_group: str = "",
+    index_tier: str = "",
     exclude_general: bool = False,
     exclude_lis: bool = False,
     exclude_comm: bool = False,
@@ -1776,7 +2144,7 @@ def list_cn_works(
     layers = [layer] if layer else None
     where, params = _filters(
         scope_mode=scope_mode, from_year=from_year, to_year=to_year, layers=layers,
-        journal_group=journal_group,
+        journal_group=journal_group, index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         pub_relevance=pub_relevance, article_type=article_type, research_object=research_object,
         research_orientation=research_orientation, discipline_code=discipline_code, theory_code=theory_code,
@@ -1820,6 +2188,9 @@ def list_cn_works(
         d["theories"] = json.loads(d.pop("theories_json") or "[]")
         d["layer_code"] = CN_LAYERS.get(d["layer"], {}).get("code", d["layer"])
         d["layer_label"] = CN_LAYERS.get(d["layer"], {}).get("short", d["layer"])
+        itier = classify_index_tier(d.get("core_tier") or "")
+        d["index_tier"] = itier
+        d["index_tier_label"] = CN_INDEX_TIERS[itier]["short"]
         d["fund_label"] = CN_FUND_LEVELS.get(d["fund_level"], d["fund_level"])
         d["relevance_label"] = CN_RELEVANCE_LEVELS.get(d.get("pub_relevance") or "", "")
         d["article_type_label"] = CN_ARTICLE_TYPE_LABELS.get(d.get("article_type") or "", "")
