@@ -21,6 +21,7 @@ from urllib.parse import urljoin
 import httpx
 
 from ..frontier.sync import _get_openalex_api_key
+from .citations import parse_magtech_references
 from .config import CN_JOURNALS, CN_PUB_ANCHOR_RE
 from .db import get_cn_frontier_db
 from .importer import (
@@ -692,6 +693,9 @@ def parse_magtech_article(html_text: str, stub: Dict[str, Any]) -> Dict[str, Any
             rec["pub_year"] = yr
     if doi:
         rec["doi"] = doi[:120]
+    refs = parse_magtech_references(html_text)
+    if refs:
+        rec["references"] = refs
     return rec
 
 

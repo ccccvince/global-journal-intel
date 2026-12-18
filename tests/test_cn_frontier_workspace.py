@@ -388,6 +388,10 @@ def run_all_tests() -> None:
             )
             assert add_j.status_code == 200
             recls = client.post("/api/admin/cn-frontier/reclassify", cookies=admin_cookie)
+            cit_empty = client.get("/api/cn-frontier/citations?from_year=2020&to_year=2026")
+            assert cit_empty.status_code == 200 and "coverage" in cit_empty.json() and "layer_matrix" in cit_empty.json()
+            res_cit_adm = client.post("/api/admin/cn-frontier/resolve-citations", cookies=admin_cookie)
+            assert res_cit_adm.status_code == 200 and "resolved" in res_cit_adm.json()
             assert recls.status_code == 200 and recls.json()["processed"] == 13
 
             # 10. Frontend HTML & JS assets check
@@ -725,7 +729,109 @@ def run_all_tests() -> None:
             r_twins = conn.execute("SELECT COUNT(*) FROM cn_works WHERE title = '人工智能时代科技期刊预防学术不端行为的策略研究'").fetchone()[0]
             assert r_twins == 2, r_twins
 
-        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7/v2.7.1 dedup & rekey, 6-view analytics, exports & admin tests passed!")
+        # v2.8.0 Cross-Citation Network tests (GB/T 7714, Magtech, APA, CSSCI 【参考文献】, dedup edge migration & analytics)
+        from app.services.cn_frontier.analytics import get_cn_cross_citations
+        from app.services.cn_frontier.citations import parse_cn_reference_line, parse_magtech_references
+        from app.services.cn_frontier.importer import parse_uploaded_file, resolve_cn_citation_links
+
+        ref_j = parse_cn_reference_line("［1］王明，张华\ue010生成式人工智能赋能学术期刊同行评议的治理框架［J］.出版科学，2025(3)：12\ue01119.")
+        assert ref_j and ref_j["cited_journal_name"] == "出版科学" and ref_j["cited_layer"] == "cn_l1_core" and ref_j["cited_year"] == 2025, ref_j
+        ref_apa = parse_cn_reference_line("[2] 白红义, 陈炜漫( 2024 ). “在线骚扰”:一个理解新闻业-公众关系的新面向. 《当代传播》 ,(1),45-53.")
+        assert ref_apa and ref_apa["cited_journal_name"] == "当代传播" and ref_apa["cited_layer"] == "cn_l4_comm" and ref_apa["cited_year"] == 2024, ref_apa
+        ref_ext = parse_cn_reference_line("[3] Waltman L. Citation analysis in Scientometrics[J]. Scientometrics, 2023, 128(4): 100-112.")
+        assert ref_ext and ref_ext["cited_layer"] == "" and ref_ext["external_discipline"] == "出版与编辑国际外刊", ref_ext
+        ref_jas = parse_cn_reference_line("[4] Smith J. Information retrieval study[J]. Journal of the Association for Information Science and Technology, 2023, 74(1): 1-10.")
+        assert ref_jas and ref_jas["external_discipline"] == "图书情报与科学计量", ref_jas
+        ref_tf = parse_cn_reference_line("[5] Lee K. Digital media communication adoption[J]. Technological Forecasting and Social Change, 2024, 198: 122.")
+        assert ref_tf and ref_tf["external_discipline"] == "经济与管理学", ref_tf
+        ref_nat = parse_cn_reference_line("[6] Coley C. AI synthesis[J]. Science, 2019, 365(6453): 1.")
+        assert ref_nat and ref_nat["external_discipline"] == "综合科学国际顶刊", ref_nat
+        ref_bk = parse_cn_reference_line("[7] 某编委会. 《中国科技期刊发展蓝皮书(2024)》[M]. 北京: 北京师范大学出版杜, 2024.")
+        assert ref_bk and not ref_bk["cited_title"].startswith("《") and ref_bk["cited_journal_name"] == "北京师范大学出版社", ref_bk
+
+        import json as _json
+        from app.services.cn_frontier.importer import OA_REFS_V28_SEED_PATH
+        assert OA_REFS_V28_SEED_PATH.is_file(), f"Missing v2.8 seed: {OA_REFS_V28_SEED_PATH}"
+        with _gzip.open(OA_REFS_V28_SEED_PATH, "rt", encoding="utf-8") as vf:
+            v_samples = [_json.loads(next(vf)) for _ in range(10)]
+            assert all(x.get("journal_name") and x.get("title") and x.get("refs") for x in v_samples), v_samples[:2]
+
+        mag_refs = parse_magtech_references(
+            '<tr><td><span class="magtech_ref_source">[1] 陈静.开放获取转换协议对学术出版生态的影响研究[J].<span class="sourceStyle">图书情报工作</span>,2024(6):22-30.</span></td></tr>'
+            '<tr><td><span class="magtech_ref_source">[2] 迈克尔·波特.国家竞争优势[M].北京:华夏出版社,1990:2.</span></td></tr>'
+        )
+        assert len(mag_refs) == 2 and mag_refs[0]["cited_layer"] == "cn_l3_lis" and mag_refs[1]["ref_type"] == "book", mag_refs
+
+        cssci_sample = (
+            "【来源篇名】科技期刊交叉引文实证研究测试\n"
+            "【来源作者】赵强\n"
+            "【机构名称】北京大学出版研究院\n"
+            "【期刊】科技与出版\n"
+            "【年代卷期】2025,(04)\n"
+            "【关键词】引文网络; 学术出版\n"
+            "【摘要】本文通过 CSSCI 参考文献探讨科技与出版与图书情报及国际出版期刊的跨学科引文流动。\n"
+            "【参考文献】\n"
+            "1.王明,张华.生成式人工智能赋能学术期刊同行评议的治理框架[J].出版科学,2025,(3):12-19.\n"
+            "2.陈静.开放获取转换协议对学术出版生态的影响研究[J].图书情报工作,2024,(6):10-20.\n"
+            "3.Waltman L. Peer review innovation[J]. Scientometrics,2023,128(2):100-110.\n"
+            "4.布迪厄.实践感[M].南京:译林出版社,2003:15.\n"
+        )
+        fmt_cs, cs_recs = parse_uploaded_file("cssci_cit_test.txt", cssci_sample.encode("utf-8"))
+        assert fmt_cs == "cssci_txt" and len(cs_recs) == 1 and len(cs_recs[0]["references"]) == 4, cs_recs
+        cit_pers = persist_cn_records(cs_recs, filename="cssci_cit_test.txt", source_format=fmt_cs)
+        assert cit_pers["inserted"] == 1, cit_pers
+
+        with cn_db.get_cn_frontier_db() as conn:
+            linked_now = conn.execute("SELECT COUNT(*) FROM cn_citation_edges WHERE cited_work_id IS NOT NULL").fetchone()[0]
+            assert linked_now >= 2, linked_now
+        cit_res = resolve_cn_citation_links()
+        assert cit_res["checked"] >= 0, cit_res
+        persist_cn_records(
+            [{
+                "title": "生成式人工智能赋能学术期刊同行评议的治理框架",
+                "journal_name": "出版科学",
+                "pub_year": 2025,
+                "authors": ["王明", "张华"],
+                "references": [ref_apa],
+                "data_tier": "full_meta",
+            }],
+            filename="cit_merge_test",
+            source_format="manual",
+        )
+        with cn_db.get_cn_frontier_db() as conn:
+            kjc_id = conn.execute("SELECT id FROM cn_works WHERE title = '科技期刊交叉引文实证研究测试'").fetchone()["id"]
+            conn.execute(
+                """
+                INSERT INTO cn_works (
+                    dedup_key, title, journal_id, journal_name, layer, core_tier, pub_year, pub_date,
+                    authors_json, institutions_json, first_institution, province, inst_type, keywords_json,
+                    abstract, fund_raw, fund_checked, fund_level, citations, downloads, doi, cnki_url,
+                    issue, pages, column_name, data_tier, doc_type, pub_relevance, article_type,
+                    research_object, research_orientation, disciplines_json, theories_json, scope_class,
+                    scope_reason, human_final_scope, created_at, updated_at
+                )
+                SELECT 'dup_kjc_twin', '科技期刊交叉引文实证研究测试*', journal_id, journal_name, layer, core_tier, pub_year, pub_date,
+                       authors_json, '[]', '', '', 'other', '[]', '', '', 0, 'unknown', 0, 0, '', '', issue, pages, '', 'toc_catalog',
+                       doc_type, pub_relevance, article_type, research_object, research_orientation, disciplines_json, theories_json,
+                       scope_class, scope_reason, human_final_scope, created_at, updated_at
+                FROM cn_works WHERE id = ?
+                """,
+                (kjc_id,),
+            )
+            conn.execute("DELETE FROM cn_meta WHERE key = 'dedup_rekey_v271_done'")
+        dedup_cit = deduplicate_and_rekey_cn_works(force=True)
+        assert dedup_cit["merged_groups"] == 1, dedup_cit
+
+        cit_stats = get_cn_cross_citations(scope_mode="filtered", from_year=2016, to_year=2026)
+        assert cit_stats["coverage"]["parsed_works"] >= 2, cit_stats["coverage"]
+        assert cit_stats["coverage"]["total_edges"] >= 5, cit_stats["coverage"]
+        assert cit_stats["coverage"]["internal_50_edges"] >= 3, cit_stats["coverage"]
+        assert cit_stats["coverage"]["linked_local_works"] >= 2, cit_stats["coverage"]
+        assert any(x["journal_name"] == "出版科学" for x in cit_stats["top_local_works"]), cit_stats["top_local_works"]
+        assert any(x["discipline"] == "出版与编辑国际外刊" for x in cit_stats["external_disciplines"]), cit_stats["external_disciplines"]
+        assert len(cit_stats["graph"]["links"]) >= 2 and len(cit_stats["top_books"]) >= 1, cit_stats
+
+        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7/v2.7.1 dedup & rekey, v2.8 cross-citation network, analytics, exports & admin tests passed!")
 
 
 if __name__ == "__main__":

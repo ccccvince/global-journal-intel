@@ -1787,6 +1787,7 @@
               <button type="button" data-cn-view="overview" class="cn-frontier-sub-btn sub-tab-active px-3.5 py-1.5 border whitespace-nowrap shrink-0">概览</button>
               <button type="button" data-cn-view="search" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">文献检索</button>
               <button type="button" data-cn-view="positioning" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">学科定位</button>
+              <button type="button" data-cn-view="citations" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">引文互引</button>
               <button type="button" data-cn-view="topics" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">议题与方法</button>
               <button type="button" data-cn-view="community" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">学者与机构</button>
               <button type="button" data-cn-view="compare_intl" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">中外对照</button>
@@ -1996,7 +1997,10 @@
             <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
               <div class="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 class="font-editorial text-sm font-bold text-[#111827]">出版学在新传与图情中的双向位置</h3>
-                <span class="text-[11px] text-stone-500">出版议题占比（相邻刊分母）vs 跨刊发表比例（出版研究分母）</span>
+                <div class="flex items-center gap-3 text-[11px]">
+                  <span class="text-stone-500">出版议题占比（相邻刊分母）vs 跨刊发表比例（出版研究分母）</span>
+                  <button type="button" data-cn-jump-view="citations" class="text-[#002147] font-semibold hover:underline">查看引文互引与知识流动 →</button>
+                </div>
               </div>
               <div id="cn-pos-dual-cards" class="grid md:grid-cols-3 gap-3 text-xs"></div>
             </div>
@@ -2245,6 +2249,79 @@
               <h4 class="font-editorial text-sm font-bold text-[#111827] mb-2.5">逐刊元数据完整率审计表（50 刊 · 已核验 ISSN、核心类别与主办/出版机构）</h4>
               <div class="overflow-x-auto"><table class="w-full min-w-[740px] text-xs" id="cn-quality-audit-table"></table></div>
             </div>
+          </div>
+
+          <!-- ==================== CN View 8: 引文互引网络 ==================== -->
+          <div id="cn-frontier-view-citations" class="cn-frontier-view hidden space-y-4">
+            <div id="cn-cit-coverage-banner" class="bg-[#fffbeb] border border-[#f59e0b]/40 border-l-4 border-l-[#b45309] px-4 py-3 text-xs text-[#78350f]"></div>
+
+            <div id="cn-cit-kpis" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"></div>
+
+            <div class="grid lg:grid-cols-12 gap-4">
+              <div class="lg:col-span-6 bg-white border border-[#cbd5e1] p-4 space-y-2.5">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">四层期刊互引流动矩阵（行=施引 → 列=被引）</h3>
+                  <span class="text-[11px] text-stone-500">测度出版学、图情与新传间的知识吸收与学科交叉</span>
+                </div>
+                <div class="overflow-x-auto"><table class="w-full text-xs" id="cn-cit-layer-matrix"></table></div>
+              </div>
+
+              <div class="lg:col-span-6 bg-white border border-[#cbd5e1] p-4 space-y-2">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">跨学科知识流入结构（50 刊外外部引用）</h3>
+                  <span class="text-[11px] text-stone-500">按外部来源学科与文献类型拆分</span>
+                </div>
+                <div id="cn-cit-reftypes" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+                <div id="cn-cit-ext-chart" class="h-64 w-full"></div>
+              </div>
+            </div>
+
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">国内出版与交叉期刊定向引文网络（点击节点下钻论文）</h3>
+                  <p class="text-[11px] text-stone-500 mt-0.5">箭头方向表示“施引刊 → 被引刊”；节点大小反映跨刊引用度数；非 OA 期刊暂只作为被引目标出现。</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" id="cn-cit-cross-layer-btn" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[11px] text-[#374151] transition">仅看跨层级互引：关</button>
+                </div>
+              </div>
+              <div id="cn-cit-graph-chart" class="h-[460px] w-full"></div>
+            </div>
+
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-2.5">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 class="font-editorial text-sm font-bold text-[#111827]">施引刊 × 被引刊高频互引矩阵（含自引率诊断）</h3>
+                <span class="text-[11px] text-stone-500">琥珀边框为同刊自引；深蓝色阶为跨刊知识吸收频次</span>
+              </div>
+              <div class="overflow-x-auto border border-stone-200">
+                <table class="w-full text-[11px] border-collapse" id="cn-cit-journal-matrix"></table>
+              </div>
+            </div>
+
+            <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 class="font-editorial text-sm font-bold text-[#111827]">本土库内高被引代表作 Top 25（按本地跨刊/跨层被引次数排序）</h3>
+                <span class="text-[11px] text-stone-500">含非开放期刊中已被高密度引用的关键成果 · 点击篇名检索全文题录</span>
+              </div>
+              <div class="overflow-x-auto"><table class="w-full min-w-[740px] text-xs" id="cn-cit-local-works"></table></div>
+            </div>
+
+            <div class="grid lg:grid-cols-2 gap-4">
+              <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">高频引用外部来源期刊 Top 25（科学计量 / 外刊 / 法学经管 / AI）</h4>
+                <div class="overflow-x-auto"><table class="w-full text-xs" id="cn-cit-ext-journals"></table></div>
+              </div>
+              <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                <h4 class="font-editorial text-sm font-bold text-[#111827]">高频引用经典专著与教材 Top 20（[M] 书目）</h4>
+                <div class="overflow-x-auto"><table class="w-full text-xs" id="cn-cit-top-books"></table></div>
+              </div>
+            </div>
+
+            <details class="bg-white border border-[#cbd5e1] p-4">
+              <summary class="cursor-pointer font-editorial text-sm font-bold text-[#111827] select-none">展开查看：50 种期刊参考文献解析覆盖率与被引用明细表（可核验口径边界）</summary>
+              <div class="overflow-x-auto mt-3"><table class="w-full min-w-[720px] text-xs" id="cn-cit-cov-table"></table></div>
+            </details>
           </div>
         </div>
       </div><!-- /#frontier-workspace-cn -->
@@ -2818,6 +2895,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261217_05"></script>
+  <script src="/static/app.js?v=20261218_08"></script>
 </body>
 </html>

@@ -179,6 +179,33 @@ def init_cn_frontier_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_cn_wth_code ON cn_work_theories(theory_code);
 
+            CREATE TABLE IF NOT EXISTS cn_citation_edges (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                citing_work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                citing_journal_name TEXT NOT NULL,
+                citing_layer TEXT NOT NULL,
+                citing_year INTEGER NOT NULL DEFAULT 0,
+                cited_work_id INTEGER DEFAULT NULL,
+                cited_raw TEXT NOT NULL,
+                cited_title TEXT DEFAULT '',
+                cited_norm_title TEXT NOT NULL DEFAULT '',
+                cited_authors TEXT DEFAULT '',
+                cited_journal_name TEXT DEFAULT '',
+                cited_journal_norm TEXT NOT NULL DEFAULT '',
+                cited_layer TEXT DEFAULT '',
+                cited_year INTEGER NOT NULL DEFAULT 0,
+                cited_doi TEXT DEFAULT '',
+                ref_type TEXT NOT NULL DEFAULT 'journal',
+                external_discipline TEXT DEFAULT '',
+                UNIQUE(citing_work_id, cited_norm_title, cited_journal_norm, cited_year)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cn_ce_citing ON cn_citation_edges(citing_work_id);
+            CREATE INDEX IF NOT EXISTS idx_cn_ce_cited ON cn_citation_edges(cited_work_id);
+            CREATE INDEX IF NOT EXISTS idx_cn_ce_citing_j ON cn_citation_edges(citing_journal_name, citing_year);
+            CREATE INDEX IF NOT EXISTS idx_cn_ce_cited_j ON cn_citation_edges(cited_journal_norm);
+            CREATE INDEX IF NOT EXISTS idx_cn_ce_layers ON cn_citation_edges(citing_layer, cited_layer);
+            CREATE INDEX IF NOT EXISTS idx_cn_ce_disc ON cn_citation_edges(external_discipline);
+
             CREATE TABLE IF NOT EXISTS cn_analysis_cache (
                 cache_key TEXT PRIMARY KEY,
                 payload_json TEXT NOT NULL,
@@ -206,6 +233,8 @@ def init_cn_frontier_db() -> None:
             ("column_name", "TEXT DEFAULT ''"),
             ("data_tier", "TEXT NOT NULL DEFAULT 'full_meta'"),
             ("fund_checked", "INTEGER NOT NULL DEFAULT 0"),
+            ("references_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("references_parsed", "INTEGER NOT NULL DEFAULT 0"),
         ]
         for col, ddl in migrations:
             if col not in existing_cols:

@@ -35,6 +35,13 @@ from .config import (
     infer_inst_type,
     infer_province,
 )
+from .citations import (
+    classify_external_ref_discipline,
+    norm_cited_title,
+    normalize_cited_journal,
+    parse_cn_reference_line,
+    parse_cssci_references,
+)
 from .db import get_cn_frontier_db
 
 
@@ -267,6 +274,9 @@ def _parse_cssci_txt(text: str) -> List[Dict[str, Any]]:
             m = re.search(rf"【{tag}】([^\n【]*)", blk)
             return m.group(1).strip() if m else ""
 
+        m_ref_blk = re.search(r"【参考文献】\s*([\s\S]*?)(?=\n\s*【|$)", blk)
+        parsed_refs = parse_cssci_references(m_ref_blk.group(1)) if m_ref_blk else []
+
         title = _grab("来源篇名")
         if not title:
             continue
@@ -291,6 +301,7 @@ def _parse_cssci_txt(text: str) -> List[Dict[str, Any]]:
                 "downloads": 0,
                 "doi": "",
                 "cnki_url": "",
+                "references": parsed_refs,
             }
         )
     return records
@@ -872,6 +883,175 @@ def _flush_junction_batches(conn: Any, updated_wids: List[int], pending_junc: Di
             conn.executemany(ins_sql, rows)
 
 
+def _normalize_edge_item(raw_item: Any) -> Optional[Dict[str, Any]]:
+    """Normalize a compact seed ref, parsed ref dict, or raw citation string into unified DB edge fields."""
+    if isinstance(raw_item, str):
+        return parse_cn_reference_line(raw_item)
+    if not isinstance(raw_item, dict):
+        return None
+    raw = str(raw_item.get("cited_raw") or raw_item.get("raw") or "").strip()
+    title = str(raw_item.get("cited_title") or raw_item.get("t") or "").strip("《》 ").strip()
+    ref_type = str(raw_item.get("ref_type") or raw_item.get("rt") or "journal").strip() or "journal"
+    j_orig = str(raw_item.get("cited_journal_name") or raw_item.get("j") or "").strip()
+    if ref_type == "book" and j_orig and title and j_orig.strip().lower() == title.strip().lower():
+        j_orig = ""
+    j_disp, j_norm, c_layer = normalize_cited_journal(j_orig, ref_type=ref_type) if j_orig else ("", "", "")
+    nt = str(raw_item.get("cited_norm_title") or raw_item.get("nt") or "").strip() or norm_cited_title(title, raw)
+    if not nt:
+        return None
+    ext_disc = classify_external_ref_discipline(title, j_disp or j_orig, raw, ref_type, c_layer)
+    return {
+        "cited_raw": (raw or title)[:500],
+        "cited_title": (title or raw)[:240],
+        "cited_norm_title": nt,
+        "cited_authors": str(raw_item.get("cited_authors") or raw_item.get("a") or "")[:120],
+        "cited_journal_name": j_disp,
+        "cited_journal_norm": j_norm,
+        "cited_layer": c_layer,
+        "cited_year": int(raw_item.get("cited_year") or raw_item.get("y") or 0),
+        "cited_doi": str(raw_item.get("cited_doi") or raw_item.get("d") or "").strip().lower()[:120],
+        "ref_type": ref_type,
+        "external_discipline": ext_disc,
+    }
+
+
+def _persist_pending_citation_edges(
+    conn: Any,
+    pending_refs: Dict[int, Tuple[str, str, int, List[Any]]],
+) -> int:
+    """Persist parsed citation edges into cn_citation_edges and mark citing cn_works as parsed."""
+    if not pending_refs:
+        return 0
+    edge_rows: List[Tuple[Any, ...]] = []
+    citing_wids: List[int] = []
+    for wid, (jname, layer, pub_year, refs) in pending_refs.items():
+        citing_wids.append(wid)
+        for raw_it in refs:
+            ed = _normalize_edge_item(raw_it)
+            if not ed:
+                continue
+            edge_rows.append(
+                (
+                    wid,
+                    jname,
+                    layer,
+                    int(pub_year or 0),
+                    ed["cited_raw"],
+                    ed["cited_title"],
+                    ed["cited_norm_title"],
+                    ed["cited_authors"],
+                    ed["cited_journal_name"],
+                    ed["cited_journal_norm"],
+                    ed["cited_layer"],
+                    int(ed["cited_year"] or 0),
+                    ed["cited_doi"],
+                    ed["ref_type"],
+                    ed["external_discipline"],
+                )
+            )
+    if edge_rows:
+        conn.executemany(
+            """
+            INSERT OR IGNORE INTO cn_citation_edges (
+                citing_work_id, citing_journal_name, citing_layer, citing_year,
+                cited_raw, cited_title, cited_norm_title, cited_authors,
+                cited_journal_name, cited_journal_norm, cited_layer, cited_year,
+                cited_doi, ref_type, external_discipline
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            edge_rows,
+        )
+    for i in range(0, len(citing_wids), 400):
+        part = citing_wids[i : i + 400]
+        ph = ",".join("?" for _ in part)
+        conn.execute(
+            f"""
+            UPDATE cn_works
+            SET references_parsed = 1,
+                references_count = (SELECT COUNT(*) FROM cn_citation_edges e WHERE e.citing_work_id = cn_works.id)
+            WHERE id IN ({ph})
+            """,
+            part,
+        )
+    return len(edge_rows)
+
+
+def resolve_cn_citation_links(conn: Any = None, chunk_size: int = 2000) -> Dict[str, int]:
+    """Resolve cited_work_id links on cn_citation_edges against local cn_works (DOI + canonical title/journal/year)."""
+    own_conn = conn is None
+    cm = get_cn_frontier_db() if own_conn else None
+    c = cm.__enter__() if cm is not None else conn
+    try:
+        pending = c.execute(
+            """
+            SELECT id, cited_doi, cited_journal_name, cited_year, cited_norm_title, cited_layer
+            FROM cn_citation_edges
+            WHERE cited_work_id IS NULL AND (cited_doi != '' OR (cited_layer != '' AND cited_norm_title != ''))
+            """
+        ).fetchall()
+        if not pending:
+            return {"checked": 0, "resolved": 0}
+
+        wanted_dois = {r["cited_doi"] for r in pending if r["cited_doi"]}
+        wanted_tj = {(r["cited_journal_name"], r["cited_norm_title"]) for r in pending if r["cited_layer"] and r["cited_journal_name"] and r["cited_norm_title"]}
+        if not wanted_dois and not wanted_tj:
+            return {"checked": len(pending), "resolved": 0}
+
+        doi_map: Dict[str, int] = {}
+        tj_cands: Dict[Tuple[str, str], List[Tuple[int, int, int]]] = {}
+        wanted_journals = {jn for jn, _ in wanted_tj}
+        cur = c.execute("SELECT id, journal_name, pub_year, title, LOWER(TRIM(doi)) AS ldoi, data_tier FROM cn_works")
+        while True:
+            batch = cur.fetchmany(4000)
+            if not batch:
+                break
+            for row in batch:
+                wid = int(row["id"])
+                ldoi = (row["ldoi"] or "").strip()
+                if ldoi and ldoi in wanted_dois and ldoi not in doi_map:
+                    doi_map[ldoi] = wid
+                if wanted_tj:
+                    jn = normalize_journal_name(row["journal_name"] or "")
+                    if jn in wanted_journals:
+                        nt = norm_cited_title(clean_cn_title(row["title"] or ""))
+                        key = (jn, nt)
+                        if key in wanted_tj:
+                            tier_rank = 1 if row["data_tier"] == "full_meta" else 0
+                            tj_cands.setdefault(key, []).append((int(row["pub_year"] or 0), tier_rank, wid))
+
+        updates: List[Tuple[int, int]] = []
+        for r in pending:
+            matched_id = 0
+            doi = r["cited_doi"]
+            if doi and doi in doi_map:
+                matched_id = doi_map[doi]
+            else:
+                cands = tj_cands.get((r["cited_journal_name"], r["cited_norm_title"]))
+                if cands:
+                    cy = int(r["cited_year"] or 0)
+                    if cy > 0:
+                        exact = [cnd for cnd in cands if cnd[0] == cy]
+                        if exact:
+                            exact.sort(key=lambda x: (-x[1], x[2]))
+                            matched_id = exact[0][2]
+                        else:
+                            near = [cnd for cnd in cands if abs(cnd[0] - cy) <= 1 and cnd[0] > 0]
+                            if near:
+                                near.sort(key=lambda x: (abs(x[0] - cy), -x[1], x[2]))
+                                matched_id = near[0][2]
+                    elif len(cands) == 1:
+                        matched_id = cands[0][2]
+            if matched_id:
+                updates.append((matched_id, int(r["id"])))
+
+        for i in range(0, len(updates), chunk_size):
+            c.executemany("UPDATE cn_citation_edges SET cited_work_id = ? WHERE id = ?", updates[i : i + chunk_size])
+        return {"checked": len(pending), "resolved": len(updates)}
+    finally:
+        if cm is not None:
+            cm.__exit__(None, None, None)
+
+
 def persist_cn_records(
     records: List[Dict[str, Any]],
     filename: str,
@@ -918,6 +1098,7 @@ def persist_cn_records(
         existing_map = _fetch_existing_works_map(conn, prefetch_keys)
         updated_wids: set[int] = set()
         pending_junc: Dict[int, Dict[str, List[Tuple[Any, ...]]]] = {}
+        pending_refs: Dict[int, Tuple[str, str, int, List[Any]]] = {}
 
         for rec in records:
             title = clean_cn_title(rec.get("title") or "")
@@ -1160,9 +1341,15 @@ def persist_cn_records(
                 "cn_work_theories": [(wid, thcode) for thcode in cls["theories"]],
             }
 
+            if rec.get("references"):
+                pending_refs[wid] = (jname, layer, pub_year, list(rec.get("references") or []))
+
             layer_counts[layer] = layer_counts.get(layer, 0) + 1
 
         _flush_junction_batches(conn, list(updated_wids), pending_junc)
+        if pending_refs:
+            _persist_pending_citation_edges(conn, pending_refs)
+            resolve_cn_citation_links(conn)
 
         conn.execute(
             "UPDATE cn_import_batches SET inserted_count = inserted_count + ?, updated_count = updated_count + ?, skipped_count = skipped_count + ? WHERE id = ?",
@@ -1212,6 +1399,8 @@ OA_FUND_V26_SEED_ID = "cn_oa_fund_v26_20261217"
 OA_FUND_V26_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OA_FUND_V26_SEED_ID}.jsonl.gz"
 BACKFILL_2006_2026_V27_SEED_ID = "cn_backfill_2006_2026_v27"
 BACKFILL_2006_2026_V27_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{BACKFILL_2006_2026_V27_SEED_ID}.csv.gz"
+OA_REFS_V28_SEED_ID = "cn_oa_refs_v28_20261218"
+OA_REFS_V28_SEED_PATH = Path(__file__).resolve().parent / "seeds" / f"{OA_REFS_V28_SEED_ID}.jsonl.gz"
 
 
 def _import_toc_csv_seed(
@@ -1458,6 +1647,139 @@ def import_backfill_2006_2026_v27_seed(force: bool = False, chunk_size: int = 25
         force=force,
         chunk_size=chunk_size,
     )
+
+
+def import_oa_refs_v28_seed(force: bool = False, chunk_size: int = 800) -> Dict[str, Any]:
+    """Idempotently attach v2.8.0 OA/OpenAlex parsed references to existing cn_works in low-RAM chunks."""
+    if not OA_REFS_V28_SEED_PATH.is_file():
+        return {"skipped": True, "reason": "seed_file_missing"}
+    meta_key = f"seed_applied_{OA_REFS_V28_SEED_ID}"
+    with get_cn_frontier_db() as conn:
+        if not force:
+            row = conn.execute("SELECT value FROM cn_meta WHERE key = ?", (meta_key,)).fetchone()
+            if row and row["value"] == "1":
+                return {"skipped": True, "reason": "already_applied"}
+
+        # First collect target journals present in seed to keep memory footprint tiny on e2-micro
+        target_journals: set[str] = set()
+        with gzip.open(OA_REFS_V28_SEED_PATH, "rt", encoding="utf-8") as gf:
+            for line in gf:
+                if not line.strip():
+                    continue
+                obj = json.loads(line)
+                jn = normalize_journal_name(obj.get("journal_name") or "")
+                if jn:
+                    target_journals.add(jn)
+
+        if not target_journals:
+            return {"skipped": True, "reason": "empty_seed"}
+
+        ph_j = ",".join("?" for _ in target_journals)
+        title_map: Dict[Tuple[str, str], List[Tuple[int, int, str, int]]] = {}
+        doi_map: Dict[str, Tuple[int, str, str, int]] = {}
+        cur = conn.execute(
+            f"""
+            SELECT id, journal_name, layer, pub_year, title, LOWER(TRIM(doi)) AS ldoi, data_tier
+            FROM cn_works WHERE journal_name IN ({ph_j})
+            """,
+            sorted(target_journals),
+        )
+        while True:
+            batch = cur.fetchmany(4000)
+            if not batch:
+                break
+            for r in batch:
+                wid = int(r["id"])
+                jn = normalize_journal_name(r["journal_name"] or "")
+                layer = r["layer"] or "cn_l2_general"
+                yr = int(r["pub_year"] or 0)
+                nt = _norm_title_for_dedup(r["title"] or "")
+                trank = 1 if r["data_tier"] == "full_meta" else 0
+                if nt:
+                    title_map.setdefault((jn, nt), []).append((yr, trank, layer, wid))
+                ldoi = (r["ldoi"] or "").strip()
+                if ldoi and ldoi not in doi_map:
+                    doi_map[ldoi] = (wid, jn, layer, yr)
+
+        batch_cur = conn.execute(
+            """
+            INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
+            VALUES (?, 'oa_refs_v28_seed', 0, 0, 0, 0, ?, ?)
+            """,
+            (
+                f"{OA_REFS_V28_SEED_ID}.jsonl.gz",
+                "官方开放期刊（编辑学报/科技与出版/出版科学/数据分析与知识发现/情报学报/图书馆论坛/情报理论与实践/国际新闻界）及 OpenAlex 引文题录导入",
+                _now(),
+            ),
+        )
+        batch_id = int(batch_cur.lastrowid)
+
+        matched_papers = 0
+        unmatched_papers = 0
+        edges_written = 0
+        pending_refs: Dict[int, Tuple[str, str, int, List[Any]]] = {}
+
+        with gzip.open(OA_REFS_V28_SEED_PATH, "rt", encoding="utf-8") as gf:
+            for line in gf:
+                if not line.strip():
+                    continue
+                obj = json.loads(line)
+                refs = obj.get("refs") or []
+                if not refs:
+                    continue
+                jn = normalize_journal_name(obj.get("journal_name") or "")
+                yr = int(obj.get("pub_year") or 0)
+                doi = (obj.get("doi") or "").strip().lower()
+                nt = _norm_title_for_dedup(obj.get("title") or "")
+
+                target_info = None
+                if doi and doi in doi_map:
+                    target_info = doi_map[doi]
+                elif nt and (jn, nt) in title_map:
+                    cands = title_map[(jn, nt)]
+                    exact = [c for c in cands if c[0] == yr]
+                    if exact:
+                        exact.sort(key=lambda x: (-x[1], x[3]))
+                        chosen = exact[0]
+                    else:
+                        near = [c for c in cands if yr and c[0] and abs(c[0] - yr) <= 1]
+                        if near:
+                            near.sort(key=lambda x: (abs(x[0] - yr), -x[1], x[3]))
+                            chosen = near[0]
+                        else:
+                            cands_sorted = sorted(cands, key=lambda x: (-x[1], x[3]))
+                            chosen = cands_sorted[0]
+                    target_info = (chosen[3], jn, chosen[2], chosen[0] or yr)
+
+                if not target_info:
+                    unmatched_papers += 1
+                    continue
+                wid, m_j, m_l, m_y = target_info
+                matched_papers += 1
+                pending_refs[wid] = (m_j, m_l, m_y, refs)
+                if len(pending_refs) >= chunk_size:
+                    edges_written += _persist_pending_citation_edges(conn, pending_refs)
+                    pending_refs.clear()
+
+        if pending_refs:
+            edges_written += _persist_pending_citation_edges(conn, pending_refs)
+            pending_refs.clear()
+
+        links_res = resolve_cn_citation_links(conn)
+        conn.execute(
+            "UPDATE cn_import_batches SET total_parsed = ?, updated_count = ?, skipped_count = ? WHERE id = ?",
+            (matched_papers + unmatched_papers, matched_papers, unmatched_papers, batch_id),
+        )
+        conn.execute("INSERT INTO cn_meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'", (meta_key,))
+        conn.execute("DELETE FROM cn_analysis_cache")
+
+    return {
+        "skipped": False,
+        "matched_papers": matched_papers,
+        "unmatched_papers": unmatched_papers,
+        "edges_written": edges_written,
+        "internal_links_resolved": links_res["resolved"],
+    }
 
 
 def _merge_duplicate_group(
@@ -1807,6 +2129,32 @@ def deduplicate_and_rekey_cn_works(force: bool = False) -> Dict[str, Any]:
                 mg = _merge_duplicate_group(rows, journal_cache, now)
                 merged_payloads.append(mg)
                 loser_ids.extend(mg["loser_ids"])
+
+        # Preserve any parsed citation edges pointing to/from loser_ids before ON DELETE CASCADE
+        migrated_winners: set[int] = set()
+        for mg in merged_payloads:
+            win_id = int(mg["winner_id"])
+            for lid in mg["loser_ids"]:
+                conn.execute("UPDATE OR IGNORE cn_citation_edges SET citing_work_id = ? WHERE citing_work_id = ?", (win_id, lid))
+                conn.execute("UPDATE cn_citation_edges SET cited_work_id = ? WHERE cited_work_id = ?", (win_id, lid))
+                migrated_winners.add(win_id)
+        if migrated_winners:
+            win_list = sorted(migrated_winners)
+            for i in range(0, len(win_list), 400):
+                part = win_list[i : i + 400]
+                ph = ",".join("?" for _ in part)
+                conn.execute(
+                    f"""
+                    UPDATE cn_works
+                    SET references_count = (SELECT COUNT(*) FROM cn_citation_edges e WHERE e.citing_work_id = cn_works.id),
+                        references_parsed = CASE
+                            WHEN references_parsed = 1 OR EXISTS (SELECT 1 FROM cn_citation_edges e WHERE e.citing_work_id = cn_works.id) THEN 1
+                            ELSE 0
+                        END
+                    WHERE id IN ({ph})
+                    """,
+                    part,
+                )
 
         # Step 1 of write phase: DELETE all losers FIRST so target dedup_keys never fail UNIQUE constraint
         for i in range(0, len(loser_ids), 450):

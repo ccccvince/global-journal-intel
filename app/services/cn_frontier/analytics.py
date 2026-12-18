@@ -44,7 +44,7 @@ from .config import (
 )
 from .db import get_cn_frontier_db
 
-CACHE_NS = "cn_v271:"
+CACHE_NS = "cn_v28:"
 
 _EFFECTIVE_SCOPE_SQL = """
 CASE
@@ -430,6 +430,9 @@ def get_cn_meta() -> Dict[str, Any]:
                     (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_relevance != 'noise') AS research_works,
                     (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.data_tier = 'full_meta') AS full_meta_works,
                     (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.data_tier = 'toc_catalog') AS toc_catalog_works,
+                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.references_parsed = 1) AS parsed_citation_works,
+                    (SELECT COUNT(*) FROM cn_citation_edges) AS citation_edges_total,
+                    (SELECT COUNT(*) FROM cn_citation_edges WHERE cited_work_id IS NOT NULL) AS citation_internal_links,
                     (SELECT COUNT(*) FROM cn_journals WHERE enabled = 1) AS enabled_journals,
                     (SELECT COUNT(*) FROM cn_import_batches) AS batch_count,
                     (SELECT MIN(pub_year) FROM cn_works WHERE pub_year > 0) AS min_year,
@@ -2245,3 +2248,423 @@ def list_cn_works(
         d["discipline_labels"] = [CN_DISCIPLINE_LABELS.get(c, c) for c in d["disciplines"]]
         items.append(d)
     return {"total": total, "page": page, "per_page": per_page, "items": items}
+
+
+_REF_TYPE_LABELS_ZH = {
+    "journal": "期刊论文 [J]",
+    "book": "学术专著/图书 [M]",
+    "policy_web": "政策/标准/报告/网络 [EB/OL·N·R]",
+    "thesis": "博硕士学位论文 [D]",
+    "conference": "会议论文集 [C]",
+}
+
+
+def get_cn_cross_citations(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    exclude_general: bool = False,
+    exclude_lis: bool = False,
+    exclude_comm: bool = False,
+    domain_code: str = "",
+    article_type: str = "",
+    fund_level: str = "",
+    data_mode: str = "all",
+    index_tier: str = "",
+) -> Dict[str, Any]:
+    """Cross-citation network, 4x4 layer matrix, external disciplinary knowledge inflow & top locally-cited works."""
+    key = (
+        f"cit|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|"
+        f"{domain_code}|{article_type}|{fund_level}|{data_mode}|{index_tier}"
+    )
+    cached = _cache_get(key)
+    if cached:
+        return cached
+
+    where, params = _filters(
+        scope_mode=scope_mode,
+        from_year=from_year,
+        to_year=to_year,
+        exclude_general=exclude_general,
+        exclude_lis=exclude_lis,
+        exclude_comm=exclude_comm,
+        domain_code=domain_code,
+        article_type=article_type,
+        fund_level=fund_level,
+        data_mode=data_mode,
+        index_tier=index_tier,
+    )
+
+    with get_cn_frontier_db() as conn:
+        # 1. Single-pass journal/layer/global coverage scan
+        j_cov_rows = conn.execute(
+            f"""
+            SELECT w.journal_name, w.layer,
+                   COUNT(*) AS total_works,
+                   SUM(CASE WHEN w.references_parsed = 1 THEN 1 ELSE 0 END) AS parsed_works,
+                   SUM(w.references_count) AS refs_sum
+            {_base_from()} WHERE {where}
+            GROUP BY w.journal_name, w.layer
+            ORDER BY parsed_works DESC, total_works DESC
+            """,
+            params,
+        ).fetchall()
+        j_cov_map = {r["journal_name"]: dict(r) for r in j_cov_rows}
+        total_works = sum(int(r["total_works"] or 0) for r in j_cov_rows)
+        parsed_works = sum(int(r["parsed_works"] or 0) for r in j_cov_rows)
+        layer_cov_map: Dict[str, Dict[str, int]] = {}
+        for r in j_cov_rows:
+            lc = layer_cov_map.setdefault(r["layer"], {"total_works": 0, "parsed_works": 0, "refs_sum": 0})
+            lc["total_works"] += int(r["total_works"] or 0)
+            lc["parsed_works"] += int(r["parsed_works"] or 0)
+            lc["refs_sum"] += int(r["refs_sum"] or 0)
+
+        # 2. Materialize only parsed works in slice into TEMP PK table so all edge aggregations avoid 233k scans
+        conn.execute("DROP TABLE IF EXISTS temp._cit_slice")
+        conn.execute("CREATE TEMP TABLE _cit_slice (id INTEGER PRIMARY KEY)")
+        try:
+            conn.execute(
+                f"INSERT INTO temp._cit_slice (id) SELECT w.id {_base_from()} WHERE {where} AND w.references_parsed = 1",
+                params,
+            )
+
+            edge_sum = conn.execute(
+                """
+                SELECT COUNT(*) AS total_edges,
+                       SUM(CASE WHEN e.cited_layer != '' THEN 1 ELSE 0 END) AS internal_50_edges,
+                       SUM(CASE WHEN e.cited_layer != '' AND e.citing_journal_name != e.cited_journal_name THEN 1 ELSE 0 END) AS cross_journal_edges,
+                       SUM(CASE WHEN e.cited_work_id IS NOT NULL THEN 1 ELSE 0 END) AS linked_local_works,
+                       SUM(CASE WHEN e.cited_layer = '' THEN 1 ELSE 0 END) AS external_edges
+                FROM cn_citation_edges e
+                JOIN temp._cit_slice s ON s.id = e.citing_work_id
+                """
+            ).fetchone()
+            total_edges = int((edge_sum["total_edges"] if edge_sum else 0) or 0)
+            internal_50_edges = int((edge_sum["internal_50_edges"] if edge_sum else 0) or 0)
+            cross_journal_edges = int((edge_sum["cross_journal_edges"] if edge_sum else 0) or 0)
+            linked_local_works = int((edge_sum["linked_local_works"] if edge_sum else 0) or 0)
+            external_edges = int((edge_sum["external_edges"] if edge_sum else 0) or 0)
+
+            # 4x4 layer citation matrix + external count in a single grouped query
+            lm_all_rows = conn.execute(
+                """
+                SELECT e.citing_layer, e.cited_layer, COUNT(*) AS edges
+                FROM cn_citation_edges e
+                JOIN temp._cit_slice s ON s.id = e.citing_work_id
+                GROUP BY e.citing_layer, e.cited_layer
+                """
+            ).fetchall()
+            lm_rows = [r for r in lm_all_rows if r["cited_layer"] != ""]
+            layer_ext_map = {r["citing_layer"]: int(r["edges"] or 0) for r in lm_all_rows if r["cited_layer"] == ""}
+
+            jj_rows = conn.execute(
+                """
+                SELECT e.citing_journal_name AS src, e.citing_layer AS src_layer,
+                       e.cited_journal_name AS dst, e.cited_layer AS dst_layer,
+                       COUNT(*) AS edges
+                FROM cn_citation_edges e
+                JOIN temp._cit_slice s ON s.id = e.citing_work_id
+                WHERE e.cited_layer != ''
+                GROUP BY e.citing_journal_name, e.citing_layer, e.cited_journal_name, e.cited_layer
+                """
+            ).fetchall()
+
+            rt_rows = conn.execute(
+                """
+                SELECT e.ref_type, COUNT(*) AS edges
+                FROM cn_citation_edges e
+                JOIN temp._cit_slice s ON s.id = e.citing_work_id
+                GROUP BY e.ref_type ORDER BY edges DESC
+                """
+            ).fetchall()
+
+            ext_disc_rows = conn.execute(
+                """
+                SELECT e.external_discipline, e.citing_layer, COUNT(*) AS edges
+                FROM cn_citation_edges e
+                JOIN temp._cit_slice s ON s.id = e.citing_work_id
+                WHERE e.cited_layer = '' AND e.external_discipline != ''
+                GROUP BY e.external_discipline, e.citing_layer
+                """
+            ).fetchall()
+
+            top_ext_journals_rows = conn.execute(
+                """
+                SELECT e.cited_journal_name AS name, e.external_discipline AS discipline,
+                       COUNT(*) AS edges, COUNT(DISTINCT e.citing_work_id) AS citing_papers
+                FROM cn_citation_edges e
+                JOIN temp._cit_slice s ON s.id = e.citing_work_id
+                WHERE e.cited_layer = '' AND e.ref_type = 'journal' AND e.cited_journal_name != ''
+                GROUP BY e.cited_journal_name
+                ORDER BY edges DESC LIMIT 25
+                """
+            ).fetchall()
+
+            top_books_rows = conn.execute(
+                """
+                SELECT MIN(e.cited_title) AS title,
+                       MIN(e.cited_authors) AS authors,
+                       MIN(e.cited_journal_name) AS publisher,
+                       MAX(e.cited_year) AS cited_year,
+                       MIN(e.external_discipline) AS discipline,
+                       COUNT(*) AS cited_count
+                FROM cn_citation_edges e
+                JOIN temp._cit_slice s ON s.id = e.citing_work_id
+                WHERE e.ref_type = 'book' AND e.cited_norm_title != '' AND LENGTH(e.cited_title) >= 2
+                GROUP BY e.cited_norm_title
+                ORDER BY cited_count DESC LIMIT 20
+                """
+            ).fetchall()
+
+            top_local_rows = conn.execute(
+                """
+                SELECT w2.id AS work_id, w2.title, w2.journal_name, w2.layer, w2.pub_year, w2.authors_json,
+                       COUNT(DISTINCT e.citing_work_id) AS local_citations,
+                       COUNT(DISTINCT CASE WHEN e.citing_layer != w2.layer THEN e.citing_work_id END) AS cross_layer_citations,
+                       COUNT(DISTINCT CASE WHEN e.citing_journal_name != w2.journal_name THEN e.citing_work_id END) AS cross_journal_citations
+                FROM cn_citation_edges e
+                JOIN temp._cit_slice s ON s.id = e.citing_work_id
+                JOIN cn_works w2 ON w2.id = e.cited_work_id
+                WHERE e.cited_work_id IS NOT NULL
+                GROUP BY w2.id
+                ORDER BY local_citations DESC, cross_journal_citations DESC, w2.pub_year DESC
+                LIMIT 25
+                """
+            ).fetchall()
+        finally:
+            conn.execute("DROP TABLE IF EXISTS temp._cit_slice")
+
+    # Format 4x4 layer matrix
+    lm_lookup: Dict[Tuple[str, str], int] = {(r["citing_layer"], r["cited_layer"]): int(r["edges"] or 0) for r in lm_rows}
+    layer_matrix = []
+    for cl in CN_LAYER_ORDER:
+        row_cells = {dl: lm_lookup.get((cl, dl), 0) for dl in CN_LAYER_ORDER}
+        int_sum = sum(row_cells.values())
+        ext_cnt = layer_ext_map.get(cl, 0)
+        tot_cnt = int_sum + ext_cnt
+        cov_info = layer_cov_map.get(cl) or {}
+        layer_matrix.append(
+            {
+                "layer": cl,
+                "code": CN_LAYERS[cl]["code"],
+                "label": CN_LAYERS[cl]["short"],
+                "color": CN_LAYERS[cl]["color"],
+                "total_works": int(cov_info.get("total_works") or 0),
+                "parsed_works": int(cov_info.get("parsed_works") or 0),
+                "internal_edges": int_sum,
+                "external_edges": ext_cnt,
+                "total_edges": tot_cnt,
+                "cells": row_cells,
+            }
+        )
+
+    # Journal node stats & cross-citation graph
+    j_out_int: Counter = Counter()
+    j_out_cross: Counter = Counter()
+    j_in_int: Counter = Counter()
+    j_in_cross: Counter = Counter()
+    j_self: Counter = Counter()
+    pair_edges: Dict[Tuple[str, str], Tuple[str, str, int]] = {}
+    for r in jj_rows:
+        src, sl, dst, dl, cnt = r["src"], r["src_layer"], r["dst"], r["dst_layer"], int(r["edges"] or 0)
+        j_out_int[src] += cnt
+        j_in_int[dst] += cnt
+        if src == dst:
+            j_self[src] += cnt
+        else:
+            j_out_cross[src] += cnt
+            j_in_cross[dst] += cnt
+            pair_edges[(src, dst)] = (sl, dl, cnt)
+
+    active_j_set = set(j_out_int.keys()) | set(j_in_int.keys())
+    ranked_journals = sorted(
+        active_j_set,
+        key=lambda jn: (
+            (j_cov_map.get(jn, {}).get("parsed_works") or 0) > 0,
+            j_out_cross[jn] + j_in_cross[jn],
+            j_out_int[jn] + j_in_int[jn],
+        ),
+        reverse=True,
+    )
+    top_node_names = set(ranked_journals[:28])
+
+    nodes = []
+    for jn in ranked_journals:
+        if jn not in top_node_names:
+            continue
+        meta_j = _JOURNAL_META_BY_NAME.get(jn, {})
+        layer = (j_cov_map.get(jn) or {}).get("layer") or meta_j.get("layer") or "cn_l2_general"
+        p_works = int((j_cov_map.get(jn) or {}).get("parsed_works") or 0)
+        t_works = int((j_cov_map.get(jn) or {}).get("total_works") or 0)
+        nodes.append(
+            {
+                "id": jn,
+                "name": jn,
+                "layer": layer,
+                "layer_code": CN_LAYERS.get(layer, {}).get("code", layer),
+                "color": CN_LAYERS.get(layer, {}).get("color", "#475569"),
+                "total_works": t_works,
+                "parsed_works": p_works,
+                "out_internal": j_out_int[jn],
+                "out_cross": j_out_cross[jn],
+                "in_internal": j_in_int[jn],
+                "in_cross": j_in_cross[jn],
+                "self_cites": j_self[jn],
+                "self_cite_rate": round(j_self[jn] / j_out_int[jn], 4) if j_out_int[jn] else 0.0,
+                "degree_score": j_out_cross[jn] + j_in_cross[jn] + (10 if p_works else 0),
+            }
+        )
+
+    links = []
+    for (src, dst), (sl, dl, cnt) in sorted(pair_edges.items(), key=lambda kv: -kv[1][2]):
+        if src in top_node_names and dst in top_node_names and cnt >= 1:
+            links.append(
+                {
+                    "source": src,
+                    "target": dst,
+                    "value": cnt,
+                    "src_layer": sl,
+                    "dst_layer": dl,
+                    "is_cross_layer": sl != dl,
+                }
+            )
+            if len(links) >= 180:
+                break
+
+    # Journal matrix (top citing journals with parsed refs vs top cited CN journals)
+    citing_matrix_j = [jn for jn in ranked_journals if int((j_cov_map.get(jn) or {}).get("parsed_works") or 0) > 0][:14]
+    cited_matrix_j = sorted(active_j_set, key=lambda jn: (j_in_cross[jn], j_in_int[jn]), reverse=True)[:16]
+    # Include citing journals in columns if needed for symmetry
+    for cjn in citing_matrix_j:
+        if cjn not in cited_matrix_j and len(cited_matrix_j) < 18:
+            cited_matrix_j.append(cjn)
+
+    edge_grid_lookup: Dict[Tuple[str, str], int] = {(r["src"], r["dst"]): int(r["edges"] or 0) for r in jj_rows}
+    matrix_rows = []
+    for sj in citing_matrix_j:
+        s_layer = (j_cov_map.get(sj) or {}).get("layer") or (_JOURNAL_META_BY_NAME.get(sj) or {}).get("layer") or "cn_l2_general"
+        matrix_rows.append(
+            {
+                "journal_name": sj,
+                "layer": s_layer,
+                "layer_code": CN_LAYERS.get(s_layer, {}).get("code", ""),
+                "parsed_works": int((j_cov_map.get(sj) or {}).get("parsed_works") or 0),
+                "out_internal": j_out_int[sj],
+                "self_cite_rate": round(j_self[sj] / j_out_int[sj], 4) if j_out_int[sj] else 0.0,
+                "cells": [edge_grid_lookup.get((sj, dj), 0) for dj in cited_matrix_j],
+            }
+        )
+
+    # External discipline breakdown
+    disc_totals: Counter = Counter()
+    disc_by_layer: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for r in ext_disc_rows:
+        ed = r["external_discipline"]
+        cl = r["citing_layer"]
+        c = int(r["edges"] or 0)
+        disc_totals[ed] += c
+        disc_by_layer[ed][cl] += c
+    external_disciplines = [
+        {
+            "discipline": ed,
+            "edges": cnt,
+            "share": round(cnt / max(external_edges, 1), 4),
+            "by_layer": {cl: disc_by_layer[ed].get(cl, 0) for cl in CN_LAYER_ORDER},
+        }
+        for ed, cnt in disc_totals.most_common()
+    ]
+
+    ref_types = [
+        {
+            "ref_type": r["ref_type"],
+            "label": _REF_TYPE_LABELS_ZH.get(r["ref_type"], r["ref_type"]),
+            "edges": int(r["edges"] or 0),
+            "share": round(int(r["edges"] or 0) / max(total_edges, 1), 4),
+        }
+        for r in rt_rows
+    ]
+
+    top_local_works = []
+    for r in top_local_rows:
+        top_local_works.append(
+            {
+                "work_id": int(r["work_id"]),
+                "title": r["title"],
+                "journal_name": r["journal_name"],
+                "layer": r["layer"],
+                "layer_code": CN_LAYERS.get(r["layer"], {}).get("code", ""),
+                "pub_year": int(r["pub_year"] or 0),
+                "authors": json.loads(r["authors_json"] or "[]")[:4],
+                "local_citations": int(r["local_citations"] or 0),
+                "cross_journal_citations": int(r["cross_journal_citations"] or 0),
+                "cross_layer_citations": int(r["cross_layer_citations"] or 0),
+            }
+        )
+
+    # Full 50-journal coverage list for transparency
+    journal_coverage_table = []
+    for jrow in sorted(j_cov_map.values(), key=lambda x: (-int(x["parsed_works"] or 0), -int(x["total_works"] or 0))):
+        tw = int(jrow["total_works"] or 0)
+        pw = int(jrow["parsed_works"] or 0)
+        jn = jrow["journal_name"]
+        journal_coverage_table.append(
+            {
+                "journal_name": jn,
+                "layer": jrow["layer"],
+                "layer_code": CN_LAYERS.get(jrow["layer"], {}).get("code", ""),
+                "total_works": tw,
+                "parsed_works": pw,
+                "parse_rate": round(pw / max(tw, 1), 4),
+                "refs_sum": int(jrow["refs_sum"] or 0),
+                "in_internal": j_in_int[jn],
+                "in_cross": j_in_cross[jn],
+            }
+        )
+
+    payload = {
+        "coverage": {
+            "total_works": total_works,
+            "parsed_works": parsed_works,
+            "parse_rate": round(parsed_works / max(total_works, 1), 4),
+            "total_edges": total_edges,
+            "internal_50_edges": internal_50_edges,
+            "cross_journal_edges": cross_journal_edges,
+            "linked_local_works": linked_local_works,
+            "external_edges": external_edges,
+            "parsed_journals": sum(1 for x in journal_coverage_table if x["parsed_works"] > 0),
+            "cited_target_journals": len(active_j_set),
+            "by_layer": [
+                {
+                    "layer": row["layer"],
+                    "code": row["code"],
+                    "label": row["label"],
+                    "total_works": row["total_works"],
+                    "parsed_works": row["parsed_works"],
+                    "parse_rate": round(row["parsed_works"] / max(row["total_works"], 1), 4),
+                }
+                for row in layer_matrix
+            ],
+            "journals": journal_coverage_table,
+        },
+        "layer_matrix": layer_matrix,
+        "graph": {"nodes": nodes, "links": links},
+        "journal_matrix": {
+            "cited_columns": [
+                {
+                    "journal_name": jn,
+                    "layer": (j_cov_map.get(jn) or {}).get("layer") or (_JOURNAL_META_BY_NAME.get(jn) or {}).get("layer") or "",
+                    "layer_code": CN_LAYERS.get((j_cov_map.get(jn) or {}).get("layer") or (_JOURNAL_META_BY_NAME.get(jn) or {}).get("layer") or "", {}).get("code", ""),
+                    "in_internal": j_in_int[jn],
+                }
+                for jn in cited_matrix_j
+            ],
+            "rows": matrix_rows,
+        },
+        "ref_types": ref_types,
+        "external_disciplines": external_disciplines,
+        "top_external_journals": [dict(r) for r in top_ext_journals_rows],
+        "top_books": [dict(r) for r in top_books_rows],
+        "top_local_works": top_local_works,
+    }
+    _cache_set(key, payload)
+    return payload

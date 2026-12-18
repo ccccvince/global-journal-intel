@@ -15,6 +15,7 @@ from ..frontier.routes import _enforce_frontier_rate_limit, require_frontier_adm
 from .analytics import (
     get_cn_authors,
     get_cn_compare_intl,
+    get_cn_cross_citations,
     get_cn_funds_and_cited,
     get_cn_journals_and_topics,
     get_cn_meta,
@@ -27,7 +28,7 @@ from .analytics import (
 )
 from .config import CN_LAYERS, CN_SCOPE_MODES
 from .db import get_cn_frontier_db
-from .importer import build_excel_template_bytes, import_cn_records, normalize_journal_name, reclassify_all_cn_works
+from .importer import build_excel_template_bytes, import_cn_records, normalize_journal_name, reclassify_all_cn_works, resolve_cn_citation_links
 from .sync import get_cn_sync_status, sync_cn_frontier
 
 cn_router = APIRouter(prefix="/api/cn-frontier", tags=["cn-frontier"])
@@ -241,6 +242,38 @@ def cn_frontier_compare_intl(
     return get_cn_compare_intl(
         scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
         domain_code, method_code, fund_level, data_mode, index_tier,
+    )
+
+
+@cn_router.get("/citations")
+def cn_frontier_citations(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    domain_code: str = Query(""),
+    article_type: str = Query(""),
+    fund_level: str = Query(""),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_cross_citations(
+        scope_mode=scope_mode,
+        from_year=from_year,
+        to_year=to_year,
+        exclude_general=exclude_general,
+        exclude_lis=exclude_lis,
+        exclude_comm=exclude_comm,
+        domain_code=domain_code,
+        article_type=article_type,
+        fund_level=fund_level,
+        data_mode=data_mode,
+        index_tier=index_tier,
     )
 
 
@@ -571,6 +604,14 @@ def admin_cn_update_journal(journal_id: int, payload: CnJournalUpdate) -> Dict[s
 @cn_admin_router.post("/reclassify")
 def admin_cn_reclassify() -> Dict[str, Any]:
     return reclassify_all_cn_works()
+
+
+@cn_admin_router.post("/resolve-citations")
+def admin_cn_resolve_citations() -> Dict[str, Any]:
+    res = resolve_cn_citation_links()
+    with get_cn_frontier_db() as conn:
+        conn.execute("DELETE FROM cn_analysis_cache")
+    return res
 
 
 @cn_admin_router.post("/sync")
