@@ -2326,92 +2326,306 @@
             </details>
           </div>
 
-          <!-- ==================== CN View 9: 五维单点漫游知识图谱 ==================== -->
+          <!-- ==================== CN View 9: 知识图谱中心（五维漫游 + 热点/机构/发文/方法独立图谱） ==================== -->
           <div id="cn-frontier-view-kg" class="cn-frontier-view hidden space-y-4">
-            <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
+            <!-- Graph Mode Switcher Bar -->
+            <div class="bg-white border border-[#cbd5e1] p-3 flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                <button type="button" data-cn-kg-mode="ego" class="cn-kg-mode-btn px-3 py-1.5 border border-[#002147] bg-[#002147] text-white font-semibold transition whitespace-nowrap">综合漫游</button>
+                <button type="button" data-cn-kg-mode="hotspots" class="cn-kg-mode-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] hover:border-[#002147] transition whitespace-nowrap">近期发文热点</button>
+                <button type="button" data-cn-kg-mode="institution" class="cn-kg-mode-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] hover:border-[#002147] transition whitespace-nowrap">机构图谱</button>
+                <button type="button" data-cn-kg-mode="publishing" class="cn-kg-mode-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] hover:border-[#002147] transition whitespace-nowrap">发文图谱</button>
+                <button type="button" data-cn-kg-mode="method" class="cn-kg-mode-btn px-3 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] hover:border-[#002147] transition whitespace-nowrap">方法图谱</button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <button type="button" id="cn-kg-export-gexf" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">导出 Gephi (.gexf)</button>
+                <button type="button" id="cn-kg-export-json" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">导出 JSON</button>
+              </div>
+            </div>
+
+            <!-- Sub-panel 1: 综合漫游（五维单点 Ego 知识图谱） -->
+            <div id="cn-kg-panel-ego" class="cn-kg-panel space-y-4">
+              <div class="bg-white border border-[#cbd5e1] p-4 space-y-3">
                 <div>
                   <h3 class="font-editorial text-sm font-bold text-[#111827]">五维单点漫游学术知识图谱（概念 · 理论 · 方法 · 学者 · 机构 · 期刊 · 经典底座）</h3>
                   <p class="text-[11px] text-stone-500 mt-0.5">以任意概念、学者、机构、期刊、理论或方法为圆心，一图展开五维学术关联与跨环连边；双击或点击「换心漫游」可无缝跳转探索。</p>
                 </div>
+
+                <div class="flex flex-wrap items-stretch gap-2">
+                  <select id="cn-kg-type" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                    <option value="" selected>智能识别（全实体）</option>
+                    <option value="concept">概念 / 议题</option>
+                    <option value="author">核心学者</option>
+                    <option value="institution">核心机构</option>
+                    <option value="journal">载文期刊</option>
+                    <option value="theory">理论框架</option>
+                    <option value="method">研究方法</option>
+                  </select>
+                  <div class="relative flex-1" style="min-width:220px;">
+                    <input id="cn-kg-input" type="text" autocomplete="off" placeholder="输入概念（如 AIGC、预印本、网络文学）、学者、高校、期刊名…" class="w-full px-3 py-1.5 border border-[#cbd5e1] text-xs focus:border-[#002147] focus:outline-none text-[#111827]" />
+                    <div id="cn-kg-suggest-list" class="hidden absolute mt-1 z-30 bg-white border border-[#cbd5e1] shadow-lg max-h-64 overflow-y-auto text-xs" style="left:0;right:0;top:100%;"></div>
+                  </div>
+                  <button type="button" id="cn-kg-go" class="px-4 py-1.5 bg-[#002147] hover:bg-[#111827] text-white text-xs font-semibold transition shrink-0">展开图谱</button>
+                </div>
+
                 <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <button type="button" id="cn-kg-export-gexf" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">导出 Gephi (.gexf)</button>
-                  <button type="button" id="cn-kg-export-json" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">导出 JSON</button>
+                  <span class="text-stone-500 shrink-0">快捷起点：</span>
+                  <div id="cn-kg-seeds" class="flex flex-wrap gap-1.5"></div>
+                </div>
+
+                <div id="cn-kg-trail" class="hidden pt-2 border-t border-stone-200 flex flex-wrap items-center gap-1.5 text-[11px]"></div>
+              </div>
+
+              <div class="grid lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-8 bg-white border border-[#cbd5e1] p-4 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200">
+                    <div id="cn-kg-center-summary" class="text-xs text-[#111827]">正在加载知识图谱…</div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc]">
+                        <button type="button" data-cn-kg-layout="radial" class="cn-kg-layout-btn px-2.5 py-1 bg-[#002147] text-white transition">星环放射</button>
+                        <button type="button" data-cn-kg-layout="force" class="cn-kg-layout-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">力导向聚类</button>
+                      </div>
+                      <button type="button" id="cn-kg-cross-btn" class="px-2.5 py-1 border border-[#002147] bg-[#002147] text-white transition">跨环连边：开</button>
+                      <select id="cn-kg-density" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
+                        <option value="5">每维 5 项</option>
+                        <option value="6" selected>每维 6 项</option>
+                        <option value="8">每维 8 项</option>
+                        <option value="10">每维 10 项</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div id="cn-kg-dim-pills" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+
+                  <div id="cn-kg-chart" class="w-full" style="height:560px;"></div>
+
+                  <div class="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200">
+                    <span>操作提示：单击节点看交集详情 · 双击节点（或点右侧「换心漫游」）直接切换圆心 · 滚轮缩放与拖拽画布</span>
+                    <span id="cn-kg-edge-stat" class="font-mono text-stone-400"></span>
+                  </div>
+                </div>
+
+                <div class="lg:col-span-4 space-y-4">
+                  <div id="cn-kg-inspector" class="bg-white border border-[#cbd5e1] p-4 space-y-3 text-xs"></div>
+
+                  <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                    <div class="flex items-baseline justify-between gap-2">
+                      <h4 class="font-editorial text-xs font-bold text-[#111827]">圆心年度演进走势</h4>
+                      <span id="cn-kg-trend-sub" class="text-[10px] text-stone-500 font-mono"></span>
+                    </div>
+                    <div id="cn-kg-trend-chart" class="w-full" style="height:152px;"></div>
+                  </div>
+
+                  <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                      <h4 class="font-editorial text-xs font-bold text-[#111827]">代表性文献速览</h4>
+                      <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-[10px]">
+                        <button type="button" data-cn-kg-worktab="recent" class="cn-kg-worktab-btn px-2 py-0.5 bg-[#002147] text-white transition">近期热点</button>
+                        <button type="button" data-cn-kg-worktab="cited" class="cn-kg-worktab-btn px-2 py-0.5 text-[#374151] hover:bg-white transition">高被引经典</button>
+                      </div>
+                    </div>
+                    <div id="cn-kg-works-list" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:300px;"></div>
+                  </div>
                 </div>
               </div>
-
-              <div class="flex flex-wrap items-stretch gap-2">
-                <select id="cn-kg-type" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="" selected>智能识别（全实体）</option>
-                  <option value="concept">概念 / 议题</option>
-                  <option value="author">核心学者</option>
-                  <option value="institution">核心机构</option>
-                  <option value="journal">载文期刊</option>
-                  <option value="theory">理论框架</option>
-                  <option value="method">研究方法</option>
-                </select>
-                <div class="relative flex-1" style="min-width:220px;">
-                  <input id="cn-kg-input" type="text" autocomplete="off" placeholder="输入概念（如 AIGC、预印本、网络文学）、学者、高校、期刊名…" class="w-full px-3 py-1.5 border border-[#cbd5e1] text-xs focus:border-[#002147] focus:outline-none text-[#111827]" />
-                  <div id="cn-kg-suggest-list" class="hidden absolute mt-1 z-30 bg-white border border-[#cbd5e1] shadow-lg max-h-64 overflow-y-auto text-xs" style="left:0;right:0;top:100%;"></div>
-                </div>
-                <button type="button" id="cn-kg-go" class="px-4 py-1.5 bg-[#002147] hover:bg-[#111827] text-white text-xs font-semibold transition shrink-0">展开图谱</button>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span class="text-stone-500 shrink-0">快捷起点：</span>
-                <div id="cn-kg-seeds" class="flex flex-wrap gap-1.5"></div>
-              </div>
-
-              <div id="cn-kg-trail" class="hidden pt-2 border-t border-stone-100 flex flex-wrap items-center gap-1.5 text-[11px]"></div>
             </div>
 
-            <div class="grid lg:grid-cols-12 gap-4">
-              <div class="lg:col-span-8 bg-white border border-[#cbd5e1] p-4 space-y-2.5">
-                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
-                  <div id="cn-kg-center-summary" class="text-xs text-[#111827]">正在加载知识图谱…</div>
-                  <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc]">
-                      <button type="button" data-cn-kg-layout="radial" class="cn-kg-layout-btn px-2.5 py-1 bg-[#002147] text-white transition">星环放射</button>
-                      <button type="button" data-cn-kg-layout="force" class="cn-kg-layout-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">力导向聚类</button>
+            <!-- Sub-panel 2: 近期发文热点独立图谱 -->
+            <div id="cn-kg-panel-hotspots" class="cn-kg-panel hidden space-y-4">
+              <div id="cn-kg-hot-banner" class="bg-[#fffbeb] border px-4 py-2.5 text-xs" style="border-color:rgba(245,158,11,0.45);border-left:4px solid #b45309;color:#78350f;"></div>
+              <div class="grid lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-8 bg-white border border-[#cbd5e1] p-4 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200">
+                    <div>
+                      <h3 class="font-editorial text-sm font-bold text-[#111827]">近期发文热点共现图谱（议题 · 本土概念 · 高频新词）</h3>
+                      <p class="text-[11px] text-stone-500 mt-0.5">按近期年均发文相对基期的增速着色，弥补近两年论文尚未累积被引的盲区；节点大小=近期篇数。</p>
                     </div>
-                    <button type="button" id="cn-kg-cross-btn" class="px-2.5 py-1 border border-[#002147] bg-[#002147] text-white transition">跨环连边：开</button>
-                    <select id="cn-kg-density" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
-                      <option value="5">每维 5 项</option>
-                      <option value="6" selected>每维 6 项</option>
-                      <option value="8">每维 8 项</option>
-                      <option value="10">每维 10 项</option>
-                    </select>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc]">
+                        <button type="button" data-cn-kg-hotwin="2" class="cn-kg-hotwin-btn px-2.5 py-1 bg-[#002147] text-white transition">近 2 年</button>
+                        <button type="button" data-cn-kg-hotwin="3" class="cn-kg-hotwin-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">近 3 年</button>
+                      </div>
+                      <select id="cn-kg-hot-cap" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
+                        <option value="20">20 节点</option>
+                        <option value="24" selected>24 节点</option>
+                        <option value="30">30 节点</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="cn-kg-hot-legend" class="flex flex-wrap gap-2 text-[11px]"></div>
+                  <div id="cn-kg-hot-chart" class="w-full" style="height:520px;"></div>
+                  <div class="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200">
+                    <span>提示：单击热点查看增速与下钻论文 · 双击直接跳入「综合漫游」展开五维关联</span>
+                    <span id="cn-kg-hot-stat" class="font-mono text-stone-400"></span>
                   </div>
                 </div>
-
-                <div id="cn-kg-dim-pills" class="flex flex-wrap gap-1.5 text-[11px]"></div>
-
-                <div id="cn-kg-chart" class="w-full" style="height:560px;"></div>
-
-                <div class="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-100">
-                  <span>操作提示：单击节点看交集详情 · 双击节点（或点右侧「换心漫游」）直接切换圆心 · 滚轮缩放与拖拽画布</span>
-                  <span id="cn-kg-edge-stat" class="font-mono text-stone-400"></span>
+                <div class="lg:col-span-4 space-y-4">
+                  <div id="cn-kg-hot-inspector" class="bg-white border border-[#cbd5e1] p-4 space-y-2.5 text-xs"></div>
+                  <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                    <div class="flex items-baseline justify-between gap-2">
+                      <h4 class="font-editorial text-xs font-bold text-[#111827]">升温增速榜 Top 12</h4>
+                      <span id="cn-kg-hot-rank-sub" class="text-[10px] text-stone-500 font-mono"></span>
+                    </div>
+                    <div id="cn-kg-hot-ranking" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:280px;"></div>
+                  </div>
+                  <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                    <div class="flex items-center justify-between gap-1.5">
+                      <h4 class="font-editorial text-xs font-bold text-[#111827]">近期热发论文</h4>
+                      <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-[10px]">
+                        <button type="button" data-cn-kg-hotlist="latest" class="cn-kg-hotlist-btn px-2 py-0.5 bg-[#002147] text-white transition">最新发布</button>
+                        <button type="button" data-cn-kg-hotlist="downloads" class="cn-kg-hotlist-btn px-2 py-0.5 text-[#374151] hover:bg-white transition">高下载</button>
+                      </div>
+                    </div>
+                    <div id="cn-kg-hot-works" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:280px;"></div>
+                  </div>
                 </div>
               </div>
-
-              <div class="lg:col-span-4 space-y-4">
-                <div id="cn-kg-inspector" class="bg-white border border-[#cbd5e1] p-4 space-y-3 text-xs"></div>
-
-                <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
-                  <div class="flex items-baseline justify-between gap-2">
-                    <h4 class="font-editorial text-xs font-bold text-[#111827]">圆心年度演进走势</h4>
-                    <span id="cn-kg-trend-sub" class="text-[10px] text-stone-500 font-mono"></span>
-                  </div>
-                  <div id="cn-kg-trend-chart" class="w-full" style="height:152px;"></div>
+              <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">Top 6 热点议题年度发文占比演进（消除采集量波动）</h4>
+                  <span class="text-[11px] text-stone-500">纵轴为该议题占当年切片发文总数的百分比</span>
                 </div>
+                <div id="cn-kg-hot-trend-chart" class="w-full" style="height:260px;"></div>
+              </div>
+            </div>
 
-                <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
-                  <div class="flex items-baseline justify-between gap-2">
-                    <h4 class="font-editorial text-xs font-bold text-[#111827]">代表性文献速览（点击检索）</h4>
-                    <span class="text-[10px] text-stone-400">按完整题录与被引优先</span>
+            <!-- Sub-panel 3: 机构独立图谱 -->
+            <div id="cn-kg-panel-institution" class="cn-kg-panel hidden space-y-4">
+              <div id="cn-kg-inst-banner" class="bg-[#f8fafc] border px-4 py-2.5 text-xs text-[#374151]" style="border-color:#cbd5e1;border-left:4px solid #1d4ed8;"></div>
+              <div class="grid lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-8 bg-white border border-[#cbd5e1] p-4 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200">
+                    <div>
+                      <h3 class="font-editorial text-sm font-bold text-[#111827]">机构关联独立图谱（议题分工 · 跨机构合作）</h3>
+                      <p class="text-[11px] text-stone-500 mt-0.5">独立观测高校、科研院所/图书馆、出版社与期刊社的研究聚焦与合作网络。</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc]">
+                        <button type="button" data-cn-kg-instmode="topic" class="cn-kg-instmode-btn px-2.5 py-1 bg-[#002147] text-white transition">机构—议题二分</button>
+                        <button type="button" data-cn-kg-instmode="collab" class="cn-kg-instmode-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">合作共著网络</button>
+                      </div>
+                      <select id="cn-kg-inst-type" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
+                        <option value="">全部机构类型</option>
+                        <option value="university">高校与院系</option>
+                        <option value="research_inst">科研院所/图书馆</option>
+                        <option value="publisher">出版社/集团</option>
+                        <option value="journal_office">期刊社/编辑部</option>
+                      </select>
+                      <select id="cn-kg-inst-cap" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
+                        <option value="16">Top 16</option>
+                        <option value="20" selected>Top 20</option>
+                        <option value="28">Top 28</option>
+                      </select>
+                    </div>
                   </div>
-                  <div id="cn-kg-works-list" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:300px;"></div>
+                  <div id="cn-kg-inst-legend" class="flex flex-wrap gap-2 text-[11px]"></div>
+                  <div id="cn-kg-inst-chart" class="w-full" style="height:520px;"></div>
+                  <div class="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200">
+                    <span>提示：单击节点看详情 · 双击机构或议题跳入「综合漫游」展开五维图谱</span>
+                    <span id="cn-kg-inst-stat" class="font-mono text-stone-400"></span>
+                  </div>
                 </div>
+                <div class="lg:col-span-4 space-y-4">
+                  <div id="cn-kg-inst-inspector" class="bg-white border border-[#cbd5e1] p-4 space-y-2.5 text-xs"></div>
+                  <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                    <h4 class="font-editorial text-xs font-bold text-[#111827]">核心机构榜 Top 15</h4>
+                    <div id="cn-kg-inst-ranking" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:360px;"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="grid lg:grid-cols-2 gap-4">
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">省份发文分布 Top 12（有效机构口径）</h4>
+                  <div id="cn-kg-inst-prov-chart" class="w-full mt-2" style="height:260px;"></div>
+                </div>
+                <div class="bg-white border border-[#cbd5e1] p-4">
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">机构类型结构（高校 / 院所 / 出版社 / 期刊社）</h4>
+                  <div id="cn-kg-inst-type-chart" class="w-full mt-2" style="height:260px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-panel 4: 发文刊群独立图谱 -->
+            <div id="cn-kg-panel-publishing" class="cn-kg-panel hidden space-y-4">
+              <div class="grid lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-8 bg-white border border-[#cbd5e1] p-4 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200">
+                    <div>
+                      <h3 class="font-editorial text-sm font-bold text-[#111827]">发文刊群独立图谱（期刊—领域—议题 · 共议题阵营）</h3>
+                      <p class="text-[11px] text-stone-500 mt-0.5">覆盖全量题录（含目录补采），直观呈现四层刊群发文流向及议题高度相似的期刊阵营。</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc]">
+                        <button type="button" data-cn-kg-pubmode="flow" class="cn-kg-pubmode-btn px-2.5 py-1 bg-[#002147] text-white transition">刊群—领域—议题</button>
+                        <button type="button" data-cn-kg-pubmode="similarity" class="cn-kg-pubmode-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">共议题相似阵营</button>
+                      </div>
+                      <select id="cn-kg-pub-cap" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
+                        <option value="16">Top 16 刊</option>
+                        <option value="20" selected>Top 20 刊</option>
+                        <option value="26">Top 26 刊</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="cn-kg-pub-legend" class="flex flex-wrap gap-2 text-[11px]"></div>
+                  <div id="cn-kg-pub-chart" class="w-full" style="height:560px;"></div>
+                  <div class="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200">
+                    <span>提示：单击节点看刊群/议题详情 · 双击期刊或议题跳入「综合漫游」</span>
+                    <span id="cn-kg-pub-stat" class="font-mono text-stone-400"></span>
+                  </div>
+                </div>
+                <div class="lg:col-span-4 space-y-4">
+                  <div id="cn-kg-pub-inspector" class="bg-white border border-[#cbd5e1] p-4 space-y-2.5 text-xs"></div>
+                  <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                    <h4 class="font-editorial text-xs font-bold text-[#111827]">活跃发文期刊榜 Top 16</h4>
+                    <div id="cn-kg-pub-ranking" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:380px;"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">四层刊群 × 八大本土领域发文占比对比</h4>
+                  <span class="text-[11px] text-stone-500">对比 CN-L1～CN-L4 的领域专注差异（篇次占比）</span>
+                </div>
+                <div id="cn-kg-pub-layer-chart" class="w-full" style="height:260px;"></div>
+              </div>
+            </div>
+
+            <!-- Sub-panel 5: 研究方法独立图谱 -->
+            <div id="cn-kg-panel-method" class="cn-kg-panel hidden space-y-4">
+              <div id="cn-kg-meth-banner" class="bg-[#f8fafc] border px-4 py-2.5 text-xs text-[#374151]" style="border-color:#cbd5e1;border-left:4px solid #0f766e;"></div>
+              <div class="grid lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-8 bg-white border border-[#cbd5e1] p-4 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200">
+                    <div>
+                      <h3 class="font-editorial text-sm font-bold text-[#111827]">研究方法独立图谱（方法—议题—理论 · 方法—期刊偏好）</h3>
+                      <p class="text-[11px] text-stone-500 mt-0.5">分离展示 8 类研究方法与热点议题、理论框架及主要载文期刊的绑定关系。</p>
+                    </div>
+                    <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-[11px]">
+                      <button type="button" data-cn-kg-methmode="theory_topic" class="cn-kg-methmode-btn px-2.5 py-1 bg-[#002147] text-white transition">方法—议题—理论</button>
+                      <button type="button" data-cn-kg-methmode="journal" class="cn-kg-methmode-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">方法—期刊偏好</button>
+                    </div>
+                  </div>
+                  <div id="cn-kg-meth-legend" class="flex flex-wrap gap-2 text-[11px]"></div>
+                  <div id="cn-kg-meth-chart" class="w-full" style="height:540px;"></div>
+                  <div class="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200">
+                    <span>提示：单击节点看搭配关系 · 双击跳入「综合漫游」展开单点图谱</span>
+                    <span id="cn-kg-meth-stat" class="font-mono text-stone-400"></span>
+                  </div>
+                </div>
+                <div class="lg:col-span-4 space-y-4">
+                  <div id="cn-kg-meth-inspector" class="bg-white border border-[#cbd5e1] p-4 space-y-2.5 text-xs"></div>
+                  <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                    <h4 class="font-editorial text-xs font-bold text-[#111827]">8 类研究方法频次与近期动量</h4>
+                    <div id="cn-kg-meth-ranking" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:380px;"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <h4 class="font-editorial text-sm font-bold text-[#111827]">8 类研究方法年度发文占比演进</h4>
+                  <span class="text-[11px] text-stone-500">观察计算方法/大模型实验、量化建模相对传统案例研究的演进</span>
+                </div>
+                <div id="cn-kg-meth-trend-chart" class="w-full" style="height:260px;"></div>
               </div>
             </div>
           </div>
@@ -2987,6 +3201,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261220_11"></script>
+  <script src="/static/app.js?v=20261220_12"></script>
 </body>
 </html>

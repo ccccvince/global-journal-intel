@@ -310,7 +310,7 @@ def get_cn_kg_ego(
     ev_norm = (entity_value or "AIGC").strip()
 
     key = (
-        f"kg_ego|{et_norm}|{ev_norm}|{scope_mode}|{from_year}|{to_year}|"
+        f"kg_ego_v2|{et_norm}|{ev_norm}|{scope_mode}|{from_year}|{to_year}|"
         f"{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{data_mode}|{index_tier}|{max_k}"
     )
     cached = _cache_get(key)
@@ -495,7 +495,7 @@ def get_cn_kg_ego(
                 (max_k,),
             ).fetchall()
 
-            # Representative works in center slice
+            # Representative works in center slice (both classic high-cited AND recent publication hotspots)
             sample_rows = conn.execute(
                 """
                 SELECT w.id, w.title, w.journal_name, w.layer, w.pub_year, w.authors_json,
@@ -504,6 +504,24 @@ def get_cn_kg_ego(
                 JOIN temp._kg_works kw ON kw.id = w.id
                 ORDER BY (CASE WHEN w.data_tier = 'full_meta' THEN 1 ELSE 0 END) DESC,
                          w.citations DESC, w.references_count DESC, w.pub_year DESC
+                LIMIT 12
+                """
+            ).fetchall()
+            recent_start = max(from_year, to_year - 1)
+            recent_cnt = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM cn_works w JOIN temp._kg_works kw ON kw.id = w.id WHERE w.pub_year BETWEEN ? AND ?",
+                    (recent_start, to_year),
+                ).fetchone()[0] or 0
+            )
+            recent_hot_rows = conn.execute(
+                """
+                SELECT w.id, w.title, w.journal_name, w.layer, w.pub_year, w.authors_json,
+                       w.first_institution, w.citations, w.downloads, w.references_count, w.data_tier
+                FROM cn_works w
+                JOIN temp._kg_works kw ON kw.id = w.id
+                ORDER BY w.pub_year DESC, (CASE WHEN w.data_tier = 'full_meta' THEN 1 ELSE 0 END) DESC,
+                         w.downloads DESC, w.references_count DESC, w.id DESC
                 LIMIT 12
                 """
             ).fetchall()
@@ -882,22 +900,26 @@ def get_cn_kg_ego(
         finally:
             conn.execute("DROP TABLE IF EXISTS temp._kg_works")
 
-    sample_works = [
-        {
-            "id": int(r["id"]),
-            "title": r["title"],
-            "journal_name": r["journal_name"],
-            "layer": r["layer"],
-            "layer_code": CN_LAYERS.get(r["layer"], {}).get("code", ""),
-            "pub_year": int(r["pub_year"] or 0),
-            "authors": json.loads(r["authors_json"] or "[]")[:4],
-            "first_institution": r["first_institution"] or "",
-            "citations": int(r["citations"] or 0),
-            "downloads": int(r["downloads"] or 0),
-            "references_count": int(r["references_count"] or 0),
-        }
-        for r in sample_rows
-    ]
+    def _fmt_sample(rows: Sequence[Any]) -> List[Dict[str, Any]]:
+        return [
+            {
+                "id": int(r["id"]),
+                "title": r["title"],
+                "journal_name": r["journal_name"],
+                "layer": r["layer"],
+                "layer_code": CN_LAYERS.get(r["layer"], {}).get("code", ""),
+                "pub_year": int(r["pub_year"] or 0),
+                "authors": json.loads(r["authors_json"] or "[]")[:4],
+                "first_institution": r["first_institution"] or "",
+                "citations": int(r["citations"] or 0),
+                "downloads": int(r["downloads"] or 0),
+                "references_count": int(r["references_count"] or 0),
+            }
+            for r in rows
+        ]
+
+    sample_works = _fmt_sample(sample_rows)
+    recent_hot_works = _fmt_sample(recent_hot_rows)
 
     payload = {
         "center": {
@@ -907,6 +929,8 @@ def get_cn_kg_ego(
             "label": center_meta["label"],
             "subtitle": center_meta["subtitle"],
             "total_works": center_works,
+            "recent_works": recent_cnt,
+            "recent_start": recent_start,
             "slice_total": slice_total,
             "share_of_slice": round(center_works / max(slice_total, 1), 4),
             "parsed_citation_works": parsed_cit_works,
@@ -932,6 +956,7 @@ def get_cn_kg_ego(
             for lc in CN_LAYER_ORDER
         ],
         "sample_works": sample_works,
+        "recent_hot_works": recent_hot_works,
         "hot_seeds": KG_DEFAULT_SEEDS,
     }
     _cache_set(key, payload)

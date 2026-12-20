@@ -855,7 +855,41 @@ def run_all_tests() -> None:
         sug_empty = suggest_cn_kg_entities(q="")
         assert len(sug_empty["items"]) >= 8, sug_empty
 
-        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7/v2.7.1 dedup & rekey, v2.8 cross-citation network, v2.9 5D ego KG, analytics, exports & admin tests passed!")
+        # v2.10.0 Multi-Perspective Knowledge Graphs (recent_hot_works + 4 standalone graphs)
+        assert len(kg_c.get("recent_hot_works", [])) >= 1 and kg_c["center"]["recent_works"] >= 1, kg_c
+        from app.services.cn_frontier.kg_views import (
+            get_cn_kg_hotspots,
+            get_cn_kg_institutions,
+            get_cn_kg_methods,
+            get_cn_kg_publishing,
+        )
+        kg_hot = get_cn_kg_hotspots(scope_mode="filtered", from_year=2016, to_year=2026, recent_years=2)
+        assert kg_hot["window"]["recent_total"] >= 1 and len(kg_hot["nodes"]) >= 2, kg_hot["window"]
+        assert len(kg_hot["recent_works_latest"]) >= 1 and len(kg_hot["annual_evolution"]["years"]) >= 1, kg_hot
+        kg_inst_t = get_cn_kg_institutions(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="topic")
+        assert kg_inst_t["coverage"]["inst_covered"] >= 1 and len(kg_inst_t["nodes"]) >= 2, kg_inst_t["coverage"]
+        kg_inst_c = get_cn_kg_institutions(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="collab")
+        assert len(kg_inst_c["nodes"]) >= 2 and len(kg_inst_c["type_breakdown"]) >= 1, kg_inst_c
+        kg_pub_f = get_cn_kg_publishing(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="flow")
+        assert len(kg_pub_f["nodes"]) >= 3 and len(kg_pub_f["links"]) >= 2 and len(kg_pub_f["layer_domain_matrix"]["layers"]) >= 1, kg_pub_f
+        kg_pub_s = get_cn_kg_publishing(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="similarity")
+        assert len(kg_pub_s["nodes"]) >= 2 and len(kg_pub_s["ranking"]) >= 2, kg_pub_s
+        kg_meth_tt = get_cn_kg_methods(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="theory_topic")
+        assert kg_meth_tt["coverage"]["method_covered"] >= 1 and len(kg_meth_tt["nodes"]) >= 2, kg_meth_tt["coverage"]
+        kg_meth_j = get_cn_kg_methods(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="journal")
+        assert len(kg_meth_j["nodes"]) >= 2 and len(kg_meth_j["annual_method_shares"]["years"]) >= 1, kg_meth_j
+
+        # HTTP route smoke checks for the 4 new standalone KG endpoints
+        for path in (
+            "/api/cn-frontier/kg/hotspots?from_year=2016&to_year=2026&recent_years=2",
+            "/api/cn-frontier/kg/institutions?from_year=2016&to_year=2026&sub_mode=topic",
+            "/api/cn-frontier/kg/publishing?from_year=2016&to_year=2026&sub_mode=flow",
+            "/api/cn-frontier/kg/methods?from_year=2016&to_year=2026&sub_mode=theory_topic",
+        ):
+            resp = client.get(path)
+            assert resp.status_code == 200, (path, resp.status_code, resp.text)
+
+        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7/v2.7.1 dedup & rekey, v2.8 cross-citation network, v2.9/v2.10 multi-perspective KG, analytics, exports & admin tests passed!")
 
 
 if __name__ == "__main__":

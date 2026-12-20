@@ -20,6 +20,21 @@
     kgSelectedNodeId: null,
     kgTrail: [],
     kgSuggestTimer: null,
+    kgMode: "ego",
+    kgWorkTab: "recent",
+    kgHotWin: 2,
+    kgHotCap: 24,
+    kgHotList: "latest",
+    kgHotData: null,
+    kgInstMode: "topic",
+    kgInstType: "",
+    kgInstCap: 20,
+    kgInstData: null,
+    kgPubMode: "flow",
+    kgPubCap: 20,
+    kgPubData: null,
+    kgMethMode: "theory_topic",
+    kgMethData: null,
     meta: null,
     charts: {},
     chartObservers: {},
@@ -1019,8 +1034,19 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function getActiveKgPayload() {
+    if (state.kgMode === "hotspots") return { data: state.kgHotData, name: `hotspots_${state.kgHotWin}y` };
+    if (state.kgMode === "institution") return { data: state.kgInstData, name: `institutions_${state.kgInstMode}` };
+    if (state.kgMode === "publishing") return { data: state.kgPubData, name: `publishing_${state.kgPubMode}` };
+    if (state.kgMode === "method") return { data: state.kgMethData, name: `methods_${state.kgMethMode}` };
+    return {
+      data: state.kgData,
+      name: (state.kgData?.center?.entity_value || "kg").replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]+/g, "_"),
+    };
+  }
+
   function exportKgGexf() {
-    const data = state.kgData;
+    const { data, name } = getActiveKgPayload();
     if (!data || !(data.nodes || []).length) return;
     const xmlEsc = (s) =>
       String(s ?? "")
@@ -1028,18 +1054,21 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
-    const visNodes = (data.nodes || []).filter((n) => n.is_center || !state.kgHiddenDims[n.entity_type]);
+    const isEgo = state.kgMode === "ego";
+    const visNodes = isEgo
+      ? (data.nodes || []).filter((n) => n.is_center || !state.kgHiddenDims[n.entity_type])
+      : (data.nodes || []);
     const visIds = new Set(visNodes.map((n) => n.id));
     const visLinks = (data.links || []).filter(
-      (l) => visIds.has(l.source) && visIds.has(l.target) && (state.kgShowCross || l.edge_kind !== "cross")
+      (l) => visIds.has(l.source) && visIds.has(l.target) && (!isEgo || state.kgShowCross || l.edge_kind !== "cross")
     );
     const lines = [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<gexf xmlns="http://www.gexf.net/1.2draft" version="1.2">',
       '  <graph defaultedgetype="undirected">',
       '    <attributes class="node">',
-      '      <attribute id="0" title="entity_type" type="string"/>',
-      '      <attribute id="1" title="co_works" type="integer"/>',
+      '      <attribute id="0" title="node_type" type="string"/>',
+      '      <attribute id="1" title="works" type="integer"/>',
       '      <attribute id="2" title="is_center" type="boolean"/>',
       '    </attributes>',
       '    <nodes>',
@@ -1047,8 +1076,8 @@
     visNodes.forEach((n) => {
       lines.push(
         `      <node id="${xmlEsc(n.id)}" label="${xmlEsc(n.label)}"><attvalues>` +
-          `<attvalue for="0" value="${xmlEsc(n.entity_type)}"/>` +
-          `<attvalue for="1" value="${Number(n.co_works || 0)}"/>` +
+          `<attvalue for="0" value="${xmlEsc(n.entity_type || n.node_type || "")}"/>` +
+          `<attvalue for="1" value="${Number(n.co_works ?? n.recent_works ?? n.works ?? 0)}"/>` +
           `<attvalue for="2" value="${n.is_center ? "true" : "false"}"/>` +
           `</attvalues></node>`
       );
@@ -1060,15 +1089,13 @@
       );
     });
     lines.push("    </edges>", "  </graph>", "</gexf>");
-    const safeName = (data.center?.entity_value || "kg").replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]+/g, "_");
-    kgTriggerDownload(`cn_publishing_kg_${safeName}.gexf`, lines.join("\n"), "application/gexf+xml;charset=utf-8");
+    kgTriggerDownload(`cn_publishing_kg_${name}.gexf`, lines.join("\n"), "application/gexf+xml;charset=utf-8");
   }
 
   function exportKgJson() {
-    const data = state.kgData;
+    const { data, name } = getActiveKgPayload();
     if (!data) return;
-    const safeName = (data.center?.entity_value || "kg").replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]+/g, "_");
-    kgTriggerDownload(`cn_publishing_kg_${safeName}.json`, JSON.stringify(data, null, 2), "application/json;charset=utf-8");
+    kgTriggerDownload(`cn_publishing_kg_${name}.json`, JSON.stringify(data, null, 2), "application/json;charset=utf-8");
   }
 
   function renderKgTrail() {
@@ -1437,7 +1464,819 @@
     loadKg();
   }
 
+  function renderKgEgoWorks() {
+    const data = state.kgData;
+    const box = $("cn-kg-works-list");
+    if (!box || !data) return;
+    const isRecent = state.kgWorkTab !== "cited";
+    const sw = isRecent
+      ? (data.recent_hot_works?.length ? data.recent_hot_works : (data.sample_works || []))
+      : (data.sample_works || []);
+    box.innerHTML = sw.length
+      ? sw
+          .map(
+            (w) => `<div class="py-2 space-y-0.5">
+              <button type="button" data-cn-example="${esc(w.title)}" class="text-left font-medium text-[#002147] hover:underline leading-snug">${esc(w.title)}</button>
+              <div class="text-[10px] text-stone-500">${layerBadge(w.layer)} 《${esc(w.journal_name)}》（${w.pub_year || "-"}）· ${esc((w.authors || []).join("；") || "作者未详")}${w.downloads ? ` · 载 ${fmt(w.downloads)}` : ""}${w.citations ? ` · 引 ${fmt(w.citations)}` : ""}</div>
+            </div>`
+          )
+          .join("")
+      : `<div class="py-4 text-center text-stone-400">当前筛选条件下暂无代表文献</div>`;
+  }
+
+  function setKgMode(mode, shouldLoad = true) {
+    const valid = ["ego", "hotspots", "institution", "publishing", "method"];
+    state.kgMode = valid.includes(mode) ? mode : "ego";
+    document.querySelectorAll(".cn-kg-mode-btn").forEach((b) => {
+      const on = b.dataset.cnKgMode === state.kgMode;
+      b.classList.toggle("bg-[#002147]", on);
+      b.classList.toggle("text-white", on);
+      b.classList.toggle("border-[#002147]", on);
+      b.classList.toggle("font-semibold", on);
+      b.classList.toggle("bg-white", !on);
+      b.classList.toggle("text-[#374151]", !on);
+      b.classList.toggle("border-[#cbd5e1]", !on);
+    });
+    document.querySelectorAll(".cn-kg-panel").forEach((p) => {
+      p.classList.toggle("hidden", p.id !== `cn-kg-panel-${state.kgMode}`);
+    });
+    if (shouldLoad) loadKg();
+  }
+
+  function kgTrunc(s, n = 13) {
+    const t = String(s || "");
+    return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+  }
+
+  function kgMountLayeredColumns(domId, cols, links, opts = {}) {
+    const nodes = [];
+    const colXs = cols.length === 3 ? [0, 380, 760] : [0, 560];
+    cols.forEach((col, cIdx) => {
+      const arr = col.items || [];
+      const h = 520;
+      const step = arr.length > 1 ? h / (arr.length - 1) : 0;
+      const maxW = Math.max(1, ...arr.map((it) => Number(it.works || it.recent_works || 1)));
+      arr.forEach((it, idx) => {
+        const y = arr.length === 1 ? h / 2 : Math.round(idx * step);
+        const sz = 14 + Math.round(18 * Math.sqrt(Number(it.works || it.recent_works || 1) / maxW));
+        const pos = cIdx === 0 ? "left" : (cIdx === cols.length - 1 ? "right" : "top");
+        nodes.push({
+          id: it.id,
+          name: it.label,
+          x: colXs[cIdx],
+          y,
+          symbol: col.symbol || "circle",
+          symbolSize: sz,
+          value: it.works || it.recent_works || 1,
+          itemStyle: { color: it.color || col.color || "#002147", borderColor: "#ffffff", borderWidth: 1.5 },
+          label: {
+            show: true,
+            position: pos,
+            distance: 6,
+            fontSize: 11,
+            color: "#1f2937",
+            backgroundColor: "rgba(255,255,255,0.78)",
+            padding: [1, 3],
+            formatter: () => kgTrunc(it.label, col.maxChars || 13),
+          },
+          _raw: it,
+        });
+      });
+    });
+    const maxEdge = Math.max(1, ...links.map((l) => Number(l.weight || 1)));
+    const eLinks = links.map((l) => ({
+      source: l.source,
+      target: l.target,
+      value: l.weight,
+      relation: l.relation,
+      lineStyle: {
+        width: l.edge_kind === "cross" ? 1 : Math.max(1, 0.9 + 3.8 * Math.sqrt(Number(l.weight || 1) / maxEdge)),
+        type: l.edge_kind === "cross" ? "dashed" : "solid",
+        curveness: l.edge_kind === "cross" ? 0.25 : 0.14,
+        opacity: l.edge_kind === "cross" ? 0.36 : 0.54,
+        color: l.edge_kind === "cross" ? "#94a3b8" : "#64748b",
+      },
+    }));
+    const inst = mountChart(
+      domId,
+      {
+        tooltip: {
+          trigger: "item",
+          formatter: (p) => {
+            if (p.dataType === "edge") return `<b>${esc(p.data.relation || "关联")}</b><br/>权重：<b>${fmt(p.data.value)}</b>`;
+            const raw = p.data?._raw || {};
+            return opts.tooltipFn ? opts.tooltipFn(raw) : `<b>${esc(raw.label)}</b><br/>篇数：<b>${fmt(raw.works || raw.recent_works || 0)}</b>`;
+          },
+        },
+        series: [
+          {
+            type: "graph",
+            layout: "none",
+            left: opts.left || "18%",
+            right: opts.right || "18%",
+            top: "8%",
+            bottom: "8%",
+            roam: true,
+            draggable: true,
+            emphasis: { focus: "adjacency", lineStyle: { width: 3.2, opacity: 0.95 } },
+            data: nodes,
+            links: eLinks,
+          },
+        ],
+      },
+      (p) => {
+        if (p.dataType === "node" && p.data?._raw && opts.onSelect) opts.onSelect(p.data._raw);
+      }
+    );
+    if (inst && opts.onPivot) {
+      inst.on("dblclick", (p) => {
+        const raw = p?.data?._raw;
+        if (p.dataType === "node" && raw?.pivot) opts.onPivot(raw.pivot);
+      });
+    }
+    return inst;
+  }
+
+  function kgRenderSubInspector(boxId, node, opts = {}) {
+    const box = $(boxId);
+    if (!box) return;
+    if (!node) {
+      box.innerHTML = `<div class="text-stone-400 py-4 text-center">点击左侧图谱节点查看详情</div>`;
+      return;
+    }
+    const metaRows = (opts.rows || [])
+      .map(
+        ([lbl, val]) => `<div class="bg-[#f8fafc] border border-stone-200 p-2">
+          <div class="text-[10px] text-stone-500">${esc(lbl)}</div>
+          <div class="font-mono text-sm font-bold text-[#111827] mt-0.5">${val}</div>
+        </div>`
+      )
+      .join("");
+    box.innerHTML = `
+      <div class="pb-2 border-b border-stone-200">
+        <span class="inline-block px-2 py-0.5 text-[10px] font-semibold text-white" style="background:${node.color || "#002147"}">${esc(opts.badge || "节点")}</span>
+        <h4 class="font-editorial text-sm font-bold text-[#111827] mt-1">${esc(node.label)}</h4>
+        ${opts.subtitle ? `<div class="text-[11px] text-stone-500 mt-0.5">${esc(opts.subtitle)}</div>` : ""}
+      </div>
+      ${metaRows ? `<div class="grid grid-cols-2 gap-2">${metaRows}</div>` : ""}
+      ${opts.extraHtml || ""}
+      <div class="pt-1 flex flex-col gap-1.5">
+        ${node.drill_params ? `<button type="button" data-kg-sub-drill="1" class="w-full px-3 py-1.5 bg-[#002147] hover:bg-[#111827] text-white text-xs font-semibold transition">下钻查看关联论文</button>` : ""}
+        ${node.pivot ? `<button type="button" data-kg-sub-pivot="1" class="w-full px-3 py-1.5 border border-[#002147] bg-white hover:bg-stone-50 text-[#002147] text-xs font-semibold transition">以此节点「换心漫游」五维图谱 →</button>` : ""}
+      </div>
+    `;
+    box.querySelector("[data-kg-sub-drill]")?.addEventListener("click", () => {
+      openWorksDrawer(`${opts.badge || "图谱节点"}：${node.label}`, node.drill_params);
+    });
+    box.querySelector("[data-kg-sub-pivot]")?.addEventListener("click", () => {
+      setKgMode("ego", false);
+      pivotKg(node.pivot.entity_type, node.pivot.entity_value, node.pivot.label);
+    });
+  }
+
+  function renderKgHotWorks() {
+    const data = state.kgHotData;
+    const box = $("cn-kg-hot-works");
+    if (!box || !data) return;
+    const list = state.kgHotList === "downloads" ? (data.recent_works_downloads || []) : (data.recent_works_latest || []);
+    box.innerHTML = list.length
+      ? list
+          .map(
+            (w) => `<div class="py-2 space-y-0.5">
+              <button type="button" data-cn-example="${esc(w.title)}" class="text-left font-medium text-[#002147] hover:underline leading-snug">${esc(w.title)}</button>
+              <div class="text-[10px] text-stone-500">${layerBadge(w.layer)} 《${esc(w.journal_name)}》（${w.pub_year || "-"}${w.issue ? `(${esc(w.issue)})` : ""}）${w.downloads ? ` · 载 ${fmt(w.downloads)}` : ""}${w.citations ? ` · 引 ${fmt(w.citations)}` : ""}</div>
+            </div>`
+          )
+          .join("")
+      : `<div class="py-4 text-center text-stone-400">当前近期窗口暂无匹配文献</div>`;
+  }
+
+  async function loadKgHotspots() {
+    return runViewLoad("kg", async ({ signal, isStale }) => {
+      const data = await api(`/api/cn-frontier/kg/hotspots?${params({ recent_years: state.kgHotWin, max_nodes: state.kgHotCap })}`, { signal });
+      if (isStale()) return;
+      state.kgHotData = data;
+      const win = data.window || {};
+      const cov = data.coverage || {};
+      if ($("cn-kg-hot-banner")) {
+        $("cn-kg-hot-banner").innerHTML =
+          `<b>热点口径：</b>近期窗口 <b>${win.recent_start}–${win.recent_end}</b>（共 <b>${fmt(win.recent_total)}</b> 篇，覆盖 <b>${fmt(cov.recent_journals)}</b> 刊；含完整题录 ${fmt(cov.recent_full_meta)} 篇、目录补采 ${fmt(cov.recent_toc_catalog)} 篇）` +
+          (win.base_years > 0 ? `，对比基期 <b>${win.base_start}–${win.base_end}</b>（${fmt(win.base_total)} 篇）计算年均增速。` : "（当前时间窗较短，按绝对发文量展示）。") +
+          ` 近期有被引论文仅 ${fmt(cov.cit_nonzero)} 篇，故按发文动量与下载呈现热点。`;
+      }
+      if ($("cn-kg-hot-rank-sub")) $("cn-kg-hot-rank-sub").textContent = `${win.recent_start}–${win.recent_end}`;
+      const stMeta = data.statuses || {};
+      if ($("cn-kg-hot-legend")) {
+        $("cn-kg-hot-legend").innerHTML = Object.entries(stMeta)
+          .map(([, v]) => `<span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block rounded-full mr-1.5" style="width:8px;height:8px;background:${v.color}"></span>${esc(v.label)}</span>`)
+          .join("");
+      }
+      const rank = data.surging_ranking || [];
+      if ($("cn-kg-hot-ranking")) {
+        $("cn-kg-hot-ranking").innerHTML = rank.length
+          ? rank
+              .map(
+                (r, i) => `<button type="button" data-kg-hot-pick="${esc(r.id)}" class="w-full py-2 text-left hover:bg-stone-50 flex items-center justify-between gap-2">
+                  <span class="min-w-0 truncate text-[#111827]"><span class="font-mono text-stone-400 mr-1.5">${i + 1}.</span><span class="inline-block rounded-full mr-1 align-middle" style="width:7px;height:7px;background:${r.color}"></span>${esc(r.label)}</span>
+                  <span class="font-mono text-[10px] shrink-0" style="color:${r.color};">${r.status === "emerging" ? "新涌现" : signedPct(r.growth_rate)} · ${fmt(r.recent_works)}篇</span>
+                </button>`
+              )
+              .join("")
+          : `<div class="py-4 text-center text-stone-400">暂无升温热点</div>`;
+      }
+      const selectHot = (node) => {
+        kgRenderSubInspector("cn-kg-hot-inspector", node, {
+          badge: `${node.status_label} · ${node.node_type === "topic" ? "细分议题" : (node.node_type === "concept" ? "本土概念" : "高频新词")}`,
+          subtitle: `对比基期 ${win.base_years > 0 ? `${win.base_start}–${win.base_end}` : "无"}`,
+          rows: [
+            [`${win.recent_start}–${win.recent_end} 篇数`, `${fmt(node.recent_works)} 篇`],
+            ["年均增速", node.status === "emerging" ? "新涌现" : (win.base_years > 0 ? signedPct(node.growth_rate) : "—")],
+            ["基期篇数", `${fmt(node.base_works)} 篇`],
+            ["近期占比", pct(node.share)],
+          ],
+        });
+      };
+      $("cn-kg-hot-ranking")?.querySelectorAll("[data-kg-hot-pick]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const hit = (data.nodes || []).find((x) => x.id === btn.dataset.kgHotPick) || rank.find((x) => x.id === btn.dataset.kgHotPick);
+          if (hit) selectHot(hit);
+        });
+      });
+      if ((data.nodes || []).length) selectHot(rank[0] || data.nodes[0]);
+      renderKgHotWorks();
+
+      await ensureEcharts();
+      if (isStale()) return;
+
+      const nodes = data.nodes || [];
+      const links = data.links || [];
+      if ($("cn-kg-hot-stat")) $("cn-kg-hot-stat").textContent = `热点节点 ${nodes.length} · 共现连边 ${links.length}`;
+      if (!nodes.length) {
+        emptyChart("cn-kg-hot-chart", "当前时间窗暂无足够热点数据。");
+      } else {
+        const maxW = Math.max(1, ...nodes.map((n) => Number(n.recent_works || 1)));
+        const maxE = Math.max(1, ...links.map((l) => Number(l.weight || 1)));
+        const inst = mountChart(
+          "cn-kg-hot-chart",
+          {
+            tooltip: {
+              trigger: "item",
+              formatter: (p) => {
+                if (p.dataType === "edge") return `<b>${esc(p.data.relation || "共现")}</b><br/>近期同篇：<b>${fmt(p.data.value)}</b> 篇`;
+                const r = p.data?._raw || {};
+                return `<b>${esc(r.label)}</b>（${esc(r.status_label)}）<br/>近期：<b>${fmt(r.recent_works)}</b> 篇 · 基期：${fmt(r.base_works)} 篇<br/>年均增速：<b>${r.status === "emerging" ? "新涌现" : (win.base_years > 0 ? signedPct(r.growth_rate) : "—")}</b>`;
+              },
+            },
+            series: [
+              {
+                type: "graph",
+                layout: "force",
+                roam: true,
+                draggable: true,
+                labelLayout: { moveOverlap: "shiftY" },
+                force: { repulsion: 420, edgeLength: [85, 190], gravity: 0.1 },
+                emphasis: { focus: "adjacency", lineStyle: { width: 3.2, opacity: 0.95 } },
+                data: nodes.map((n) => ({
+                  id: n.id,
+                  name: n.label,
+                  symbol: n.node_type === "topic" ? "circle" : (n.node_type === "concept" ? "roundRect" : "diamond"),
+                  symbolSize: 18 + Math.round(30 * Math.sqrt(Number(n.recent_works || 1) / maxW)),
+                  value: n.recent_works,
+                  itemStyle: { color: n.color, borderColor: "#ffffff", borderWidth: 1.5 },
+                  label: {
+                    show: true,
+                    position: "right",
+                    fontSize: 11,
+                    color: "#111827",
+                    backgroundColor: "rgba(255,255,255,0.75)",
+                    padding: [1, 3],
+                    formatter: () => kgTrunc(n.label, 12),
+                  },
+                  _raw: n,
+                })),
+                links: links.map((l) => ({
+                  source: l.source,
+                  target: l.target,
+                  value: l.weight,
+                  relation: l.relation,
+                  lineStyle: { width: Math.max(1, 0.8 + 3.6 * Math.sqrt(Number(l.weight || 1) / maxE)), color: "#94a3b8", opacity: 0.55, curveness: 0.14 },
+                })),
+              },
+            ],
+          },
+          (p) => { if (p.dataType === "node" && p.data?._raw) selectHot(p.data._raw); }
+        );
+        if (inst) {
+          inst.on("dblclick", (p) => {
+            const raw = p?.data?._raw;
+            if (p.dataType === "node" && raw?.pivot) {
+              setKgMode("ego", false);
+              pivotKg(raw.pivot.entity_type, raw.pivot.entity_value, raw.pivot.label);
+            }
+          });
+        }
+      }
+
+      const evo = data.annual_evolution || { years: [], series: [] };
+      if (!evo.years.length || !evo.series.length) {
+        emptyChart("cn-kg-hot-trend-chart");
+      } else {
+        mountChart("cn-kg-hot-trend-chart", {
+          tooltip: {
+            trigger: "axis",
+            formatter: (arr) =>
+              `<b>${arr[0].axisValue} 年</b><br/>` +
+              arr.map((it) => `${it.marker}${esc(it.seriesName)}：<b>${it.value}%</b>`).join("<br/>"),
+          },
+          legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+          grid: { left: 48, right: 20, top: 34, bottom: 26 },
+          xAxis: { type: "category", data: evo.years },
+          yAxis: { type: "value", name: "占比 (%)" },
+          series: evo.series.map((s) => ({
+            name: s.name,
+            type: "line",
+            smooth: true,
+            symbolSize: 5,
+            data: s.data.map((v) => Number((v * 100).toFixed(2))),
+          })),
+        });
+      }
+    });
+  }
+
+  async function loadKgInstitutions() {
+    return runViewLoad("kg", async ({ signal, isStale }) => {
+      const p = params({ sub_mode: state.kgInstMode, inst_type: state.kgInstType, max_insts: state.kgInstCap });
+      const data = await api(`/api/cn-frontier/kg/institutions?${p}`, { signal });
+      if (isStale()) return;
+      state.kgInstData = data;
+      const cov = data.coverage || {};
+      if ($("cn-kg-inst-banner")) {
+        $("cn-kg-inst-banner").innerHTML =
+          `<b>机构元数据口径：</b>当前切片共有 <b>${fmt(cov.inst_covered)} / ${fmt(cov.total_works)}</b> 篇（<b>${pct(cov.inst_rate)}</b>）含规范署名机构；仅含题名的目录补采记录暂未入机构网络（可切换顶部「仅完整题录」核验）。`;
+      }
+      const tc = data.type_colors || {};
+      const tl = data.type_labels || {};
+      if ($("cn-kg-inst-legend")) {
+        const items = Object.keys(tc).filter((k) => k !== "other");
+        $("cn-kg-inst-legend").innerHTML =
+          items.map((k) => `<span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block mr-1.5" style="width:8px;height:8px;background:${tc[k]}"></span>${esc(tl[k] || k)}</span>`).join("") +
+          (state.kgInstMode === "topic" ? `<span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block rounded-full mr-1.5" style="width:8px;height:8px;background:#002147"></span>主攻细分议题</span>` : "");
+      }
+      const selectInst = (node) => {
+        if (node.node_type === "topic") {
+          kgRenderSubInspector("cn-kg-inst-inspector", node, {
+            badge: "细分议题",
+            rows: [["覆盖机构论文次", `${fmt(node.works)}`]],
+          });
+        } else {
+          kgRenderSubInspector("cn-kg-inst-inspector", node, {
+            badge: node.inst_type_label || "研究机构",
+            subtitle: node.province ? `所属地区：${node.province}` : "地区未详",
+            rows: [
+              ["切片发文", `${fmt(node.works)} 篇`],
+              ["近两年发文", `${fmt(node.recent_works)} 篇`],
+              ["合作机构数", `${fmt(node.collab_peers)} 家`],
+              ["主攻议题", `<span class="text-[11px] font-normal">${esc(node.top_topic || "—")}</span>`],
+            ],
+          });
+        }
+      };
+      const ranking = data.ranking || [];
+      if ($("cn-kg-inst-ranking")) {
+        $("cn-kg-inst-ranking").innerHTML = ranking.length
+          ? ranking
+              .map(
+                (r, i) => `<button type="button" data-kg-inst-pick="${esc(r.institution)}" class="w-full py-2 text-left hover:bg-stone-50 flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="truncate font-medium text-[#111827]"><span class="font-mono text-stone-400 mr-1">${i + 1}.</span>${esc(r.institution)}</div>
+                    <div class="text-[10px] text-stone-500 truncate">${esc(r.province || "未知")} · ${esc(r.inst_type_label)}${r.top_topic_name ? ` · ${esc(r.top_topic_name)}` : ""}</div>
+                  </div>
+                  <span class="font-mono text-[11px] font-semibold text-[#002147] shrink-0">${fmt(r.works)}</span>
+                </button>`
+              )
+              .join("")
+          : `<div class="py-4 text-center text-stone-400">暂无有效机构数据</div>`;
+      }
+      $("cn-kg-inst-ranking")?.querySelectorAll("[data-kg-inst-pick]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const hit = (data.nodes || []).find((x) => x.label === btn.dataset.kgInstPick);
+          if (hit) selectInst(hit);
+          else {
+            const rk = ranking.find((x) => x.institution === btn.dataset.kgInstPick);
+            if (rk) selectInst({ label: rk.institution, node_type: "institution", inst_type_label: rk.inst_type_label, province: rk.province, works: rk.works, recent_works: rk.recent_works, collab_peers: rk.collab_peers, top_topic: rk.top_topic_name, color: tc[rk.inst_type] || "#1d4ed8", drill_params: { institution: rk.institution }, pivot: { entity_type: "institution", entity_value: rk.institution, label: rk.institution } });
+          }
+        });
+      });
+      if ((data.nodes || []).length) selectInst(data.nodes[0]);
+
+      await ensureEcharts();
+      if (isStale()) return;
+
+      const nodes = data.nodes || [];
+      const links = data.links || [];
+      if ($("cn-kg-inst-stat")) $("cn-kg-inst-stat").textContent = `节点 ${nodes.length} · 连边 ${links.length}`;
+      if (!nodes.length) {
+        emptyChart("cn-kg-inst-chart", "当前筛选条件下暂无规范机构记录，请放宽年份或切换至「全部数据」。");
+      } else if (state.kgInstMode === "topic") {
+        const instNodes = nodes.filter((n) => n.node_type === "institution");
+        const topicNodes = nodes.filter((n) => n.node_type === "topic");
+        kgMountLayeredColumns(
+          "cn-kg-inst-chart",
+          [
+            { items: instNodes, symbol: "rect", maxChars: 14 },
+            { items: topicNodes, symbol: "circle", maxChars: 14 },
+          ],
+          links,
+          {
+            left: "24%",
+            right: "22%",
+            onSelect: selectInst,
+            onPivot: (pv) => { setKgMode("ego", false); pivotKg(pv.entity_type, pv.entity_value, pv.label); },
+            tooltipFn: (r) => r.node_type === "topic"
+              ? `<b>${esc(r.label)}</b><br/>机构关联篇次：<b>${fmt(r.works)}</b>`
+              : `<b>${esc(r.label)}</b>（${esc(r.inst_type_label)}）<br/>发文：<b>${fmt(r.works)}</b> 篇 · 近两年：${fmt(r.recent_works)} 篇<br/>地区：${esc(r.province || "未详")}`,
+          }
+        );
+      } else {
+        const maxW = Math.max(1, ...nodes.map((n) => Number(n.works || 1)));
+        const maxE = Math.max(1, ...links.map((l) => Number(l.weight || 1)));
+        const inst = mountChart(
+          "cn-kg-inst-chart",
+          {
+            tooltip: {
+              trigger: "item",
+              formatter: (p) => p.dataType === "edge"
+                ? `跨机构合著：<b>${fmt(p.data.value)}</b> 篇`
+                : `<b>${esc(p.data._raw.label)}</b>（${esc(p.data._raw.inst_type_label)}）<br/>发文：<b>${fmt(p.data._raw.works)}</b> 篇 · 合作伙伴：${fmt(p.data._raw.collab_peers)} 家`,
+            },
+            series: [
+              {
+                type: "graph",
+                layout: "force",
+                roam: true,
+                draggable: true,
+                labelLayout: { moveOverlap: "shiftY" },
+                force: { repulsion: 420, edgeLength: [80, 190], gravity: 0.1 },
+                emphasis: { focus: "adjacency", lineStyle: { width: 3.2, opacity: 0.95 } },
+                data: nodes.map((n) => ({
+                  id: n.id,
+                  name: n.label,
+                  symbol: "rect",
+                  symbolSize: 16 + Math.round(24 * Math.sqrt(Number(n.works || 1) / maxW)),
+                  value: n.works,
+                  itemStyle: { color: n.color, borderColor: "#ffffff", borderWidth: 1.5 },
+                  label: { show: true, position: "right", fontSize: 11, color: "#111827", backgroundColor: "rgba(255,255,255,0.78)", padding: [1, 3], formatter: () => kgTrunc(n.label, 12) },
+                  _raw: n,
+                })),
+                links: links.map((l) => ({
+                  source: l.source,
+                  target: l.target,
+                  value: l.weight,
+                  lineStyle: { width: Math.max(1, 1 + 4 * Math.sqrt(Number(l.weight || 1) / maxE)), color: "#64748b", opacity: 0.62, curveness: 0.16 },
+                })),
+              },
+            ],
+          },
+          (p) => { if (p.dataType === "node" && p.data?._raw) selectInst(p.data._raw); }
+        );
+        if (inst) {
+          inst.on("dblclick", (p) => {
+            const raw = p?.data?._raw;
+            if (p.dataType === "node" && raw?.pivot) {
+              setKgMode("ego", false);
+              pivotKg(raw.pivot.entity_type, raw.pivot.entity_value, raw.pivot.label);
+            }
+          });
+        }
+      }
+
+      const provs = data.province_top || [];
+      if (!provs.length) emptyChart("cn-kg-inst-prov-chart");
+      else {
+        mountChart("cn-kg-inst-prov-chart", {
+          tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+          grid: { left: 56, right: 20, top: 14, bottom: 24 },
+          xAxis: { type: "value", name: "篇数" },
+          yAxis: { type: "category", inverse: true, data: provs.map((x) => x.province), axisLabel: { fontSize: 11 } },
+          series: [{ type: "bar", itemStyle: { color: "#1d4ed8" }, data: provs.map((x) => x.works) }],
+        });
+      }
+      const types = data.type_breakdown || [];
+      if (!types.length) emptyChart("cn-kg-inst-type-chart");
+      else {
+        mountChart("cn-kg-inst-type-chart", {
+          tooltip: { trigger: "item", formatter: (p) => `<b>${esc(p.name)}</b><br/>${fmt(p.value)} 篇（${p.percent}%）` },
+          series: [
+            {
+              type: "pie",
+              radius: ["42%", "70%"],
+              label: { fontSize: 11, formatter: "{b}: {d}%" },
+              data: types.map((t) => ({ name: t.label, value: t.works, itemStyle: { color: t.color } })),
+            },
+          ],
+        });
+      }
+    });
+  }
+
+  async function loadKgPublishing() {
+    return runViewLoad("kg", async ({ signal, isStale }) => {
+      const p = params({ sub_mode: state.kgPubMode, max_journals: state.kgPubCap });
+      const data = await api(`/api/cn-frontier/kg/publishing?${p}`, { signal });
+      if (isStale()) return;
+      state.kgPubData = data;
+
+      if ($("cn-kg-pub-legend")) {
+        $("cn-kg-pub-legend").innerHTML =
+          Object.values(LAYER_STYLES)
+            .map((st) => `<span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block mr-1.5" style="width:8px;height:8px;background:${st.color}"></span>${esc(st.label)}</span>`)
+            .join("") +
+          (state.kgPubMode === "flow" ? `<span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block rounded-full mr-1.5" style="width:8px;height:8px;background:#334155"></span>本土领域 / 细分议题</span>` : "");
+      }
+      const selectPub = (node) => {
+        if (node.node_type === "journal") {
+          kgRenderSubInspector("cn-kg-pub-inspector", node, {
+            badge: `${node.layer_code || "期刊"} · ${node.core_tier || "刊物"}`,
+            subtitle: `主力领域：${node.top_domain || "—"}`,
+            rows: [
+              ["切片发文", `${fmt(node.works)} 篇`],
+              ["近两年发文", `${fmt(node.recent_works)} 篇`],
+              ["年均增速", signedPct(node.growth_rate)],
+              ["第一议题", `<span class="text-[11px] font-normal">${esc(node.top_topic || "—")}</span>`],
+            ],
+          });
+        } else {
+          kgRenderSubInspector("cn-kg-pub-inspector", node, {
+            badge: node.node_type === "domain" ? "本土领域" : "细分议题",
+            rows: [["关联篇次", `${fmt(node.works)} 篇`]],
+          });
+        }
+      };
+      const ranking = data.ranking || [];
+      if ($("cn-kg-pub-ranking")) {
+        $("cn-kg-pub-ranking").innerHTML = ranking.length
+          ? ranking
+              .map(
+                (r, i) => `<button type="button" data-kg-pub-pick="${esc(r.journal_name)}" class="w-full py-2 text-left hover:bg-stone-50 flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="truncate font-medium text-[#111827]"><span class="font-mono text-stone-400 mr-1">${i + 1}.</span>${layerBadge(r.layer)} 《${esc(r.journal_name)}》</div>
+                    <div class="text-[10px] text-stone-500 truncate mt-0.5">${esc(r.top_domain_name || "—")}${r.recent_works ? ` · 近2年 ${fmt(r.recent_works)}篇` : ""}</div>
+                  </div>
+                  <span class="font-mono text-[11px] font-semibold text-[#002147] shrink-0">${fmt(r.works)}</span>
+                </button>`
+              )
+              .join("")
+          : `<div class="py-4 text-center text-stone-400">暂无发文统计</div>`;
+      }
+      $("cn-kg-pub-ranking")?.querySelectorAll("[data-kg-pub-pick]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const hit = (data.nodes || []).find((x) => x.raw_name === btn.dataset.kgPubPick);
+          if (hit) selectPub(hit);
+        });
+      });
+      if ((data.nodes || []).length) selectPub(data.nodes[0]);
+
+      await ensureEcharts();
+      if (isStale()) return;
+
+      const nodes = data.nodes || [];
+      const links = data.links || [];
+      if ($("cn-kg-pub-stat")) $("cn-kg-pub-stat").textContent = `节点 ${nodes.length} · 连边 ${links.length}`;
+      if (!nodes.length) {
+        emptyChart("cn-kg-pub-chart");
+      } else if (state.kgPubMode === "flow") {
+        kgMountLayeredColumns(
+          "cn-kg-pub-chart",
+          [
+            { items: nodes.filter((n) => n.node_type === "journal"), symbol: "diamond", maxChars: 11 },
+            { items: nodes.filter((n) => n.node_type === "domain"), symbol: "roundRect", maxChars: 11 },
+            { items: nodes.filter((n) => n.node_type === "topic"), symbol: "circle", maxChars: 13 },
+          ],
+          links,
+          {
+            left: "16%",
+            right: "18%",
+            onSelect: selectPub,
+            onPivot: (pv) => { setKgMode("ego", false); pivotKg(pv.entity_type, pv.entity_value, pv.label); },
+            tooltipFn: (r) => r.node_type === "journal"
+              ? `<b>${esc(r.label)}</b>（${esc(r.layer_code)}）<br/>发文：<b>${fmt(r.works)}</b> 篇 · 近2年：${fmt(r.recent_works)} 篇<br/>主力议题：${esc(r.top_topic || "—")}`
+              : `<b>${esc(r.label)}</b><br/>关联篇次：<b>${fmt(r.works)}</b>`,
+          }
+        );
+      } else {
+        const maxW = Math.max(1, ...nodes.map((n) => Number(n.works || 1)));
+        const inst = mountChart(
+          "cn-kg-pub-chart",
+          {
+            tooltip: {
+              trigger: "item",
+              formatter: (p) => p.dataType === "edge"
+                ? `<b>${esc(p.data.relation)}</b>`
+                : `<b>${esc(p.data._raw.label)}</b>（${esc(p.data._raw.layer_code)}）<br/>发文：<b>${fmt(p.data._raw.works)}</b> 篇<br/>主力领域：${esc(p.data._raw.top_domain || "—")}`,
+            },
+            series: [
+              {
+                type: "graph",
+                layout: "force",
+                roam: true,
+                draggable: true,
+                labelLayout: { moveOverlap: "shiftY" },
+                force: { repulsion: 460, edgeLength: [80, 185], gravity: 0.1 },
+                emphasis: { focus: "adjacency", lineStyle: { width: 3.2, opacity: 0.95 } },
+                data: nodes.map((n) => ({
+                  id: n.id,
+                  name: n.label,
+                  symbol: "diamond",
+                  symbolSize: 18 + Math.round(28 * Math.sqrt(Number(n.works || 1) / maxW)),
+                  value: n.works,
+                  itemStyle: { color: n.color, borderColor: "#ffffff", borderWidth: 1.5 },
+                  label: { show: true, position: "right", fontSize: 11, color: "#111827", backgroundColor: "rgba(255,255,255,0.78)", padding: [1, 3] },
+                  _raw: n,
+                })),
+                links: links.map((l) => ({
+                  source: l.source,
+                  target: l.target,
+                  value: l.weight,
+                  relation: l.relation,
+                  lineStyle: { width: Math.max(1, 0.8 + (Number(l.similarity || 0.4) - 0.3) * 6), color: "#94a3b8", opacity: 0.62, curveness: 0.15 },
+                })),
+              },
+            ],
+          },
+          (p) => { if (p.dataType === "node" && p.data?._raw) selectPub(p.data._raw); }
+        );
+        if (inst) {
+          inst.on("dblclick", (p) => {
+            const raw = p?.data?._raw;
+            if (p.dataType === "node" && raw?.pivot) {
+              setKgMode("ego", false);
+              pivotKg(raw.pivot.entity_type, raw.pivot.entity_value, raw.pivot.label);
+            }
+          });
+        }
+      }
+
+      const mat = data.layer_domain_matrix || { domains: [], layers: [] };
+      if (!mat.layers.length) emptyChart("cn-kg-pub-layer-chart");
+      else {
+        mountChart("cn-kg-pub-layer-chart", {
+          tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+          legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+          grid: { left: 105, right: 20, top: 32, bottom: 24 },
+          xAxis: { type: "value", name: "占比 (%)" },
+          yAxis: { type: "category", inverse: true, data: mat.layers.map((l) => `${l.code} ${l.label}`), axisLabel: { fontSize: 11 } },
+          series: mat.domains.map((d, dIdx) => ({
+            name: d.name,
+            type: "bar",
+            stack: "dom",
+            itemStyle: { color: d.color },
+            data: mat.layers.map((l) => Number(((l.shares[dIdx] || 0) * 100).toFixed(1))),
+          })),
+        });
+      }
+    });
+  }
+
+  async function loadKgMethods() {
+    return runViewLoad("kg", async ({ signal, isStale }) => {
+      const p = params({ sub_mode: state.kgMethMode });
+      const data = await api(`/api/cn-frontier/kg/methods?${p}`, { signal });
+      if (isStale()) return;
+      state.kgMethData = data;
+      const cov = data.coverage || {};
+      if ($("cn-kg-meth-banner")) {
+        $("cn-kg-meth-banner").innerHTML =
+          `<b>方法识别口径：</b>当前切片共识别研究方法论文 <b>${fmt(cov.method_covered)} / ${fmt(cov.total_works)}</b> 篇（<b>${pct(cov.method_rate)}</b>），理论框架论文 <b>${fmt(cov.theory_covered)}</b> 篇（${pct(cov.theory_rate)}）；基于题名、摘要与关键词联合识别。`;
+      }
+      if ($("cn-kg-meth-legend")) {
+        $("cn-kg-meth-legend").innerHTML =
+          state.kgMethMode === "journal"
+            ? `<span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block mr-1.5" style="width:8px;height:8px;background:#0f766e"></span>研究方法 (CM01–CM08)</span>` +
+              Object.values(LAYER_STYLES).map((st) => `<span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block mr-1.5" style="width:8px;height:8px;background:${st.color}"></span>${esc(st.code)}</span>`).join("")
+            : `<span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block mr-1.5" style="width:8px;height:8px;background:#0f766e"></span>研究方法 (CM01–CM08)</span>
+               <span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block rounded-full mr-1.5" style="width:8px;height:8px;background:#002147"></span>核心议题 (Top 12)</span>
+               <span class="inline-flex items-center px-2 py-0.5 border border-[#cbd5e1] bg-white"><span class="inline-block mr-1.5" style="width:8px;height:8px;background:#5b3e7a"></span>理论框架 (TH01–TH10)</span>`;
+      }
+      const mStats = data.methods_stats || [];
+      const selectMeth = (node) => {
+        if (node.node_type === "method") {
+          const st = mStats.find((x) => x.code === node.code) || {};
+          kgRenderSubInspector("cn-kg-meth-inspector", node, {
+            badge: `研究方法 · ${node.code}`,
+            rows: [
+              ["识别篇数", `${fmt(node.works)} 篇`],
+              ["切片占比", pct(node.share)],
+              ["近两年篇数", `${fmt(node.recent_works)} 篇`],
+              ["年均增速", signedPct(node.growth_rate)],
+            ],
+            extraHtml: `<div class="bg-[#f8fafc] border border-stone-200 p-2 text-[11px] space-y-0.5 text-stone-600">
+              <div>高频议题：<b>${esc(st.top_topic_name || "—")}</b></div>
+              <div>常见理论：<b>${esc(st.top_theory_name || "—")}</b></div>
+              <div>主力期刊：<b>${st.top_journal_name ? `《${esc(st.top_journal_name)}》` : "—"}</b></div>
+            </div>`,
+          });
+        } else {
+          kgRenderSubInspector("cn-kg-meth-inspector", node, {
+            badge: node.node_type === "theory" ? "理论框架" : (node.node_type === "journal" ? `${node.layer_code || ""} 期刊` : "细分议题"),
+            rows: [["关联篇次", `${fmt(node.works)} 篇`]],
+          });
+        }
+      };
+      if ($("cn-kg-meth-ranking")) {
+        $("cn-kg-meth-ranking").innerHTML = mStats
+          .map(
+            (m) => `<button type="button" data-kg-meth-pick="${esc(m.code)}" class="w-full py-2 text-left hover:bg-stone-50 flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="truncate font-medium text-[#111827]"><span class="inline-block mr-1.5 align-middle" style="width:7px;height:7px;background:${m.color}"></span>${esc(m.name)}</div>
+                <div class="text-[10px] text-stone-500 truncate mt-0.5">${esc(m.top_topic_name || "—")} · 近2年 ${fmt(m.recent_works)}篇</div>
+              </div>
+              <span class="font-mono text-[10px] shrink-0 text-right"><b class="text-[#002147]">${fmt(m.works)}</b><br/><span class="${m.growth_rate >= 0 ? "text-emerald-700" : "text-stone-400"}">${signedPct(m.growth_rate)}</span></span>
+            </button>`
+          )
+          .join("");
+      }
+      $("cn-kg-meth-ranking")?.querySelectorAll("[data-kg-meth-pick]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const hit = (data.nodes || []).find((x) => x.code === btn.dataset.kgMethPick && x.node_type === "method");
+          if (hit) selectMeth(hit);
+        });
+      });
+      if ((data.nodes || []).length) selectMeth(data.nodes[0]);
+
+      await ensureEcharts();
+      if (isStale()) return;
+
+      const nodes = data.nodes || [];
+      const links = data.links || [];
+      if ($("cn-kg-meth-stat")) $("cn-kg-meth-stat").textContent = `节点 ${nodes.length} · 连边 ${links.length}`;
+      if (!nodes.length) {
+        emptyChart("cn-kg-meth-chart", "当前筛选条件下暂无已识别方法样本。");
+      } else if (state.kgMethMode === "journal") {
+        kgMountLayeredColumns(
+          "cn-kg-meth-chart",
+          [
+            { items: nodes.filter((n) => n.node_type === "method"), symbol: "triangle", maxChars: 13 },
+            { items: nodes.filter((n) => n.node_type === "journal"), symbol: "diamond", maxChars: 12 },
+          ],
+          links,
+          {
+            left: "20%",
+            right: "18%",
+            onSelect: selectMeth,
+            onPivot: (pv) => { setKgMode("ego", false); pivotKg(pv.entity_type, pv.entity_value, pv.label); },
+          }
+        );
+      } else {
+        kgMountLayeredColumns(
+          "cn-kg-meth-chart",
+          [
+            { items: nodes.filter((n) => n.node_type === "method"), symbol: "triangle", maxChars: 12 },
+            { items: nodes.filter((n) => n.node_type === "topic"), symbol: "circle", maxChars: 12 },
+            { items: nodes.filter((n) => n.node_type === "theory"), symbol: "roundRect", maxChars: 12 },
+          ],
+          links,
+          {
+            left: "18%",
+            right: "18%",
+            onSelect: selectMeth,
+            onPivot: (pv) => { setKgMode("ego", false); pivotKg(pv.entity_type, pv.entity_value, pv.label); },
+          }
+        );
+      }
+
+      const ann = data.annual_method_shares || { years: [], series: [] };
+      if (!ann.years.length || !ann.series.length) emptyChart("cn-kg-meth-trend-chart");
+      else {
+        mountChart("cn-kg-meth-trend-chart", {
+          tooltip: {
+            trigger: "axis",
+            formatter: (arr) =>
+              `<b>${arr[0].axisValue} 年</b><br/>` +
+              arr.map((it) => `${it.marker}${esc(it.seriesName)}：<b>${it.value}%</b>`).join("<br/>"),
+          },
+          legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+          grid: { left: 48, right: 20, top: 34, bottom: 26 },
+          xAxis: { type: "category", data: ann.years },
+          yAxis: { type: "value", name: "占比 (%)" },
+          series: ann.series.map((s) => ({
+            name: s.name,
+            type: "line",
+            smooth: true,
+            symbolSize: 4,
+            itemStyle: { color: s.color },
+            data: s.data.map((v) => Number((v * 100).toFixed(2))),
+          })),
+        });
+      }
+    });
+  }
+
   async function loadKg() {
+    if (state.kgMode === "hotspots") return loadKgHotspots();
+    if (state.kgMode === "institution") return loadKgInstitutions();
+    if (state.kgMode === "publishing") return loadKgPublishing();
+    if (state.kgMode === "method") return loadKgMethods();
     return runViewLoad("kg", async ({ signal, isStale }) => {
       const p = params({
         entity_type: state.kgType,
@@ -1483,18 +2322,8 @@
 
       renderKgInspector(c.id);
 
-      // Representative works list
-      const sw = data.sample_works || [];
-      $("cn-kg-works-list").innerHTML = sw.length
-        ? sw
-            .map(
-              (w) => `<div class="py-2 space-y-0.5">
-                <button type="button" data-cn-example="${esc(w.title)}" class="text-left font-medium text-[#002147] hover:underline leading-snug">${esc(w.title)}</button>
-                <div class="text-[10px] text-stone-500">${layerBadge(w.layer)} 《${esc(w.journal_name)}》（${w.pub_year || "-"}）· ${esc((w.authors || []).join("；") || "作者未详")}${w.citations ? ` · 被引 ${fmt(w.citations)}` : ""}</div>
-              </div>`
-            )
-            .join("")
-        : `<div class="py-4 text-center text-stone-400">当前筛选条件下暂无代表文献</div>`;
+      // Representative works list (recent hotspots + classic high-cited toggle)
+      renderKgEgoWorks();
 
       await ensureEcharts();
       if (isStale()) return;
@@ -2596,6 +3425,98 @@
         state.kgDensity = Number($("cn-kg-density")?.value || 6);
         loadKg();
       });
+      // Multi-graph mode switchers (Ego / Hotspots / Institution / Publishing / Method)
+      document.querySelectorAll(".cn-kg-mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => setKgMode(btn.dataset.cnKgMode || "ego"));
+      });
+      document.querySelectorAll(".cn-kg-worktab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kgWorkTab = btn.dataset.cnKgWorktab || "recent";
+          document.querySelectorAll(".cn-kg-worktab-btn").forEach((b) => {
+            const on = b.dataset.cnKgWorktab === state.kgWorkTab;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          renderKgEgoWorks();
+        });
+      });
+      document.querySelectorAll(".cn-kg-hotwin-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kgHotWin = Number(btn.dataset.cnKgHotwin || 2);
+          document.querySelectorAll(".cn-kg-hotwin-btn").forEach((b) => {
+            const on = Number(b.dataset.cnKgHotwin) === state.kgHotWin;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          loadKgHotspots();
+        });
+      });
+      $("cn-kg-hot-cap")?.addEventListener("change", () => {
+        state.kgHotCap = Number($("cn-kg-hot-cap")?.value || 24);
+        loadKgHotspots();
+      });
+      document.querySelectorAll(".cn-kg-hotlist-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kgHotList = btn.dataset.cnKgHotlist || "latest";
+          document.querySelectorAll(".cn-kg-hotlist-btn").forEach((b) => {
+            const on = b.dataset.cnKgHotlist === state.kgHotList;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          renderKgHotWorks();
+        });
+      });
+      document.querySelectorAll(".cn-kg-instmode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kgInstMode = btn.dataset.cnKgInstmode || "topic";
+          document.querySelectorAll(".cn-kg-instmode-btn").forEach((b) => {
+            const on = b.dataset.cnKgInstmode === state.kgInstMode;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          loadKgInstitutions();
+        });
+      });
+      $("cn-kg-inst-type")?.addEventListener("change", () => {
+        state.kgInstType = $("cn-kg-inst-type")?.value || "";
+        loadKgInstitutions();
+      });
+      $("cn-kg-inst-cap")?.addEventListener("change", () => {
+        state.kgInstCap = Number($("cn-kg-inst-cap")?.value || 20);
+        loadKgInstitutions();
+      });
+      document.querySelectorAll(".cn-kg-pubmode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kgPubMode = btn.dataset.cnKgPubmode || "flow";
+          document.querySelectorAll(".cn-kg-pubmode-btn").forEach((b) => {
+            const on = b.dataset.cnKgPubmode === state.kgPubMode;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          loadKgPublishing();
+        });
+      });
+      $("cn-kg-pub-cap")?.addEventListener("change", () => {
+        state.kgPubCap = Number($("cn-kg-pub-cap")?.value || 20);
+        loadKgPublishing();
+      });
+      document.querySelectorAll(".cn-kg-methmode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kgMethMode = btn.dataset.cnKgMethmode || "theory_topic";
+          document.querySelectorAll(".cn-kg-methmode-btn").forEach((b) => {
+            const on = b.dataset.cnKgMethmode === state.kgMethMode;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          loadKgMethods();
+        });
+      });
       $("cn-kg-export-gexf")?.addEventListener("click", exportKgGexf);
       $("cn-kg-export-json")?.addEventListener("click", exportKgJson);
       $("cn-export-csv")?.addEventListener("click", () => {
@@ -2612,6 +3533,7 @@
 
         const kgPivot = e.target.closest("[data-cn-kg-pivot]");
         if (kgPivot) {
+          setKgMode("ego", false);
           if (state.view !== "kg") switchView("kg");
           return pivotKg(kgPivot.dataset.cnKgType, kgPivot.dataset.cnKgVal, kgPivot.dataset.cnKgLabel);
         }

@@ -30,6 +30,7 @@ from .config import CN_LAYERS, CN_SCOPE_MODES
 from .db import get_cn_frontier_db
 from .importer import build_excel_template_bytes, import_cn_records, normalize_journal_name, reclassify_all_cn_works, resolve_cn_citation_links
 from .kg import get_cn_kg_ego, suggest_cn_kg_entities
+from .kg_views import get_cn_kg_hotspots, get_cn_kg_institutions, get_cn_kg_methods, get_cn_kg_publishing
 from .sync import get_cn_sync_status, sync_cn_frontier
 
 cn_router = APIRouter(prefix="/api/cn-frontier", tags=["cn-frontier"])
@@ -319,6 +320,118 @@ def cn_frontier_kg_suggest(
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     return suggest_cn_kg_entities(q=q, entity_type=entity_type, limit=limit)
+
+
+@cn_router.get("/kg/hotspots")
+def cn_frontier_kg_hotspots(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
+    domain_code: str = Query(""),
+    article_type: str = Query(""),
+    fund_level: str = Query(""),
+    recent_years: int = Query(2, ge=1, le=5),
+    max_nodes: int = Query(24, ge=12, le=34),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_kg_hotspots(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
+        article_type=article_type, fund_level=fund_level,
+        recent_years=recent_years, max_nodes=max_nodes,
+    )
+
+
+@cn_router.get("/kg/institutions")
+def cn_frontier_kg_institutions(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
+    domain_code: str = Query(""),
+    article_type: str = Query(""),
+    fund_level: str = Query(""),
+    inst_type: str = Query(""),
+    sub_mode: str = Query("topic", pattern="^(topic|collab)$"),
+    max_insts: int = Query(20, ge=10, le=32),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_kg_institutions(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
+        article_type=article_type, fund_level=fund_level,
+        inst_type=inst_type, sub_mode=sub_mode, max_insts=max_insts,
+    )
+
+
+@cn_router.get("/kg/publishing")
+def cn_frontier_kg_publishing(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
+    domain_code: str = Query(""),
+    article_type: str = Query(""),
+    fund_level: str = Query(""),
+    sub_mode: str = Query("flow", pattern="^(flow|similarity)$"),
+    max_journals: int = Query(20, ge=10, le=30),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_kg_publishing(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
+        article_type=article_type, fund_level=fund_level,
+        sub_mode=sub_mode, max_journals=max_journals,
+    )
+
+
+@cn_router.get("/kg/methods")
+def cn_frontier_kg_methods(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
+    domain_code: str = Query(""),
+    article_type: str = Query(""),
+    fund_level: str = Query(""),
+    sub_mode: str = Query("theory_topic", pattern="^(theory_topic|journal)$"),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_kg_methods(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
+        article_type=article_type, fund_level=fund_level,
+        sub_mode=sub_mode,
+    )
 
 
 @cn_router.get("/works")
