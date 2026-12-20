@@ -554,10 +554,10 @@
         if (isStale()) return;
         mountChart("cn-annual-chart", {
           tooltip: { trigger: "axis" },
-          legend: { top: 0, textStyle: { fontSize: 11 } },
-          grid: { left: 48, right: 20, top: 34, bottom: 26 },
+          legend: { top: 0, type: "scroll", textStyle: { fontSize: 11 } },
+          grid: { left: 48, right: 20, top: 50, bottom: 26 },
           xAxis: { type: "category", data: annual.map((r) => r.year) },
-          yAxis: { type: "value", name: "论文数" },
+          yAxis: { type: "value", name: "论文数", nameGap: 10 },
           series: [
             { name: "CN-L1 出版核心", type: "bar", stack: "layers", itemStyle: { color: "#002147" }, data: annual.map((r) => r.cn_l1_core) },
             { name: "CN-L2 出版/传媒普刊", type: "bar", stack: "layers", itemStyle: { color: "#1f5a8a" }, data: annual.map((r) => r.cn_l2_general) },
@@ -903,10 +903,10 @@
               return `<b>${row.year} 年</b>（新传样本 ${row.comm_total} 篇 / ${row.comm_journals} 刊）<br/>新传刊出版议题占比：<b>${pct(row.pub_share_in_comm)}</b><br/>出版研究跨刊发新传比：<b>${pct(row.cross_pub_rate)}</b>`;
             },
           },
-          legend: { top: 0, textStyle: { fontSize: 11 } },
-          grid: { left: 48, right: 20, top: 34, bottom: 26 },
+          legend: { top: 0, type: "scroll", textStyle: { fontSize: 11 } },
+          grid: { left: 48, right: 20, top: 50, bottom: 26 },
           xAxis: { type: "category", data: ann.map((r) => r.year) },
-          yAxis: { type: "value", name: "比例 (%)" },
+          yAxis: { type: "value", name: "比例 (%)", nameGap: 10 },
           series: [
             { name: "新传刊出版议题占比(%)", type: "line", connectNulls: false, itemStyle: { color: "#b87a24" }, data: ann.map((r) => (r.pub_share_in_comm != null ? Number((r.pub_share_in_comm * 100).toFixed(2)) : null)) },
             { name: "出版研究跨刊发新传比例(%)", type: "line", connectNulls: false, itemStyle: { color: "#002147" }, data: ann.map((r) => (r.cross_pub_rate != null ? Number((r.cross_pub_rate * 100).toFixed(2)) : null)) },
@@ -2138,9 +2138,9 @@
               arr.map((it) => `${it.marker}${esc(it.seriesName)}：<b>${it.value}%</b>`).join("<br/>"),
           },
           legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
-          grid: { left: 48, right: 20, top: 34, bottom: 26 },
+          grid: { left: 48, right: 20, top: 50, bottom: 26 },
           xAxis: { type: "category", data: evo.years },
-          yAxis: { type: "value", name: "占比 (%)" },
+          yAxis: { type: "value", name: "占比 (%)", nameGap: 10 },
           series: evo.series.map((s) => ({
             name: s.name,
             type: "line",
@@ -2682,9 +2682,9 @@
               arr.map((it) => `${it.marker}${esc(it.seriesName)}：<b>${it.value}%</b>`).join("<br/>"),
           },
           legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
-          grid: { left: 48, right: 20, top: 34, bottom: 26 },
+          grid: { left: 48, right: 20, top: 50, bottom: 26 },
           xAxis: { type: "category", data: ann.years },
-          yAxis: { type: "value", name: "占比 (%)" },
+          yAxis: { type: "value", name: "占比 (%)", nameGap: 10 },
           series: ann.series.map((s) => ({
             name: s.name,
             type: "line",
@@ -2864,9 +2864,9 @@
           mountChart("cn-topic-evo-chart", {
             tooltip: { trigger: "axis" },
             legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
-            grid: { left: 46, right: 18, top: 34, bottom: 26 },
+            grid: { left: 46, right: 18, top: 50, bottom: 26 },
             xAxis: { type: "category", data: evo.rows.map((r) => r.year) },
-            yAxis: { type: "value", name: "篇数" },
+            yAxis: { type: "value", name: "篇数", nameGap: 10 },
             series: evo.topics.map((t) => ({ name: t.name, type: "line", smooth: true, data: evo.rows.map((r) => r[t.code] || 0) })),
           });
         }
