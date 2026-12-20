@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -29,6 +30,7 @@ from .config import (
     CN_THEORY_LABELS,
     CN_TOPICS,
     INST_TYPE_RULES,
+    infer_province,
 )
 from .db import get_cn_frontier_db
 from .kg import _is_clean_kw, _norm_kw_key
@@ -886,6 +888,325 @@ def get_cn_kg_institutions(
         "nodes": nodes,
         "links": links,
         "ranking": ranking,
+    }
+    _cache_set(key, payload)
+    return payload
+
+
+_INST_PREFIX_RE = re.compile(
+    r"^(?:[\s\ue000-\uf8ff\(\)（）\[\]【】①-⑩\.．、,，;；:：]+|\d+[\)）\]】\.．、\s\ue000-\uf8ff]+)+"
+)
+_INST_PUA_RE = re.compile(r"[\ue000-\uf8ff]+")
+
+
+def _clean_inst_display(raw: str) -> str:
+    """Non-destructively strip OCR/PDF PUA chars and leading numbering prefixes (e.g. '1）武汉大学', '2\\ue010武汉大学')."""
+    s = _INST_PREFIX_RE.sub("", (raw or "").strip())
+    s = _INST_PUA_RE.sub("", s).strip()
+    return _INST_PREFIX_RE.sub("", s).strip()
+
+
+_PROV_PALETTE: List[str] = [
+    "#002147", "#1d4ed8", "#0f766e", "#2a6f68", "#1f5a8a", "#5b3e7a",
+    "#b45309", "#9a5b13", "#be123c", "#7c3f1d", "#0e7490", "#334155",
+]
+
+
+def get_cn_kg_inst_universe(
+    scope_mode: str = "filtered",
+    from_year: int = 2016,
+    to_year: int = 2026,
+    exclude_general: bool = False,
+    exclude_lis: bool = False,
+    exclude_comm: bool = False,
+    data_mode: str = "all",
+    index_tier: str = "",
+    domain_code: str = "",
+    article_type: str = "",
+    fund_level: str = "",
+    inst_type: str = "university",
+) -> Dict[str, Any]:
+    """Full-universe canonical institution/university landscape: every matching school, province treemap, tier histogram & CSV-ready directory."""
+    it_norm = inst_type if inst_type in _INST_TYPE_LABELS else ""
+    key = _slice_key(
+        "kg_inst_univ_v1", scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
+        data_mode, index_tier, domain_code, article_type, fund_level, it_norm,
+    )
+    cached = _cache_get(key)
+    if cached:
+        return cached
+
+    r_start, r_end, _, _, _, _ = _slice_windows(from_year, to_year, 2)
+    where, base_params = _filters(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
+        article_type=article_type, fund_level=fund_level,
+    )
+    type_sql = " AND i.inst_type = ?" if it_norm else ""
+    type_params = [it_norm] if it_norm else []
+
+    with get_cn_frontier_db() as conn:
+        _populate_slice_table(conn, "_kgu_works", where, base_params)
+        try:
+            total_works = int(conn.execute("SELECT COUNT(*) FROM temp._kgu_works").fetchone()[0] or 0)
+            inst_covered = int(
+                conn.execute(
+                    "SELECT COUNT(DISTINCT i.work_id) FROM cn_work_institutions i JOIN temp._kgu_works tw ON tw.id = i.work_id"
+                ).fetchone()[0] or 0
+            )
+            type_rows = conn.execute(
+                """
+                SELECT i.inst_type, COUNT(DISTINCT i.work_id) AS works, COUNT(DISTINCT i.institution_name) AS insts
+                FROM cn_work_institutions i
+                JOIN temp._kgu_works tw ON tw.id = i.work_id
+                GROUP BY i.inst_type
+                ORDER BY works DESC
+                """
+            ).fetchall()
+
+            # Load all (work_id, raw_name, province, inst_type, pub_year) for matching slice (~4k-6k rows!)
+            rows = conn.execute(
+                f"""
+                SELECT i.work_id, i.institution_name, i.province, i.inst_type, w.pub_year
+                FROM cn_work_institutions i
+                JOIN temp._kgu_works tw ON tw.id = i.work_id
+                JOIN cn_works w ON w.id = i.work_id
+                WHERE i.institution_name != '' AND LENGTH(i.institution_name) >= 2 {type_sql}
+                """,
+                type_params,
+            ).fetchall()
+
+            # Topic mappings per work_id inside matching institutions
+            work_topics: Dict[int, List[str]] = defaultdict(list)
+            for tr in conn.execute(
+                f"""
+                SELECT DISTINCT wt.work_id, wt.topic_code
+                FROM cn_work_topics wt
+                JOIN temp._kgu_works tw ON tw.id = wt.work_id
+                WHERE EXISTS (
+                    SELECT 1 FROM cn_work_institutions i
+                    WHERE i.work_id = wt.work_id {type_sql}
+                )
+                """,
+                type_params,
+            ).fetchall():
+                work_topics[int(tr["work_id"])].append(tr["topic_code"])
+        finally:
+            conn.execute("DROP TABLE IF EXISTS temp._kgu_works")
+
+    # Canonicalize & deduplicate work_ids cleanly per merged institution
+    inst_work_ids: Dict[str, set[int]] = defaultdict(set)
+    inst_recent_ids: Dict[str, set[int]] = defaultdict(set)
+    inst_raw_counts: Dict[str, Counter] = defaultdict(Counter)
+    inst_prov_counts: Dict[str, Counter] = defaultdict(Counter)
+    inst_type_counts: Dict[str, Counter] = defaultdict(Counter)
+    work_to_canons: Dict[int, set[str]] = defaultdict(set)
+    unique_works_set: set[int] = set()
+    raw_names_seen: set[str] = set()
+
+    for r in rows:
+        raw_nm = (r["institution_name"] or "").strip()
+        canon = _clean_inst_display(raw_nm)
+        if not canon or len(canon) < 2 or re.fullmatch(r"[\d\W_]+", canon):
+            continue
+        raw_names_seen.add(raw_nm)
+        wid = int(r["work_id"])
+        yr = int(r["pub_year"] or 0)
+        prov = (r["province"] or "").strip() or infer_province(canon)
+        it_val = (r["inst_type"] or "other").strip()
+
+        inst_work_ids[canon].add(wid)
+        unique_works_set.add(wid)
+        if r_start <= yr <= r_end:
+            inst_recent_ids[canon].add(wid)
+        inst_raw_counts[canon][raw_nm] += 1
+        if prov:
+            inst_prov_counts[canon][prov] += 1
+        inst_type_counts[canon][it_val] += 1
+        work_to_canons[wid].add(canon)
+
+    # Collaboration peer counts (canonical-level)
+    collab_peers: Dict[str, set[str]] = defaultdict(set)
+    for w_canons in work_to_canons.values():
+        if len(w_canons) < 2:
+            continue
+        clist = list(w_canons)
+        for a in clist:
+            for b in clist:
+                if a != b:
+                    collab_peers[a].add(b)
+
+    # Build full items list
+    items: List[Dict[str, Any]] = []
+    prov_totals: Counter = Counter()
+    prov_inst_cnt: Counter = Counter()
+    topic_avail: Counter = Counter()
+
+    for canon, wset in inst_work_ids.items():
+        wcnt = len(wset)
+        rcnt = len(inst_recent_ids.get(canon, ()))
+        prov = inst_prov_counts[canon].most_common(1)[0][0] if inst_prov_counts[canon] else "其他/待核"
+        it_val = inst_type_counts[canon].most_common(1)[0][0] if inst_type_counts[canon] else "other"
+        drill_raw = inst_raw_counts[canon].most_common(1)[0][0]
+        raw_variants = len(inst_raw_counts[canon])
+
+        tc_counter: Counter = Counter()
+        for wid in wset:
+            for tc in work_topics.get(wid, ()):
+                tc_counter[tc] += 1
+        top_tc, _ = tc_counter.most_common(1)[0] if tc_counter else ("", 0)
+        if top_tc:
+            topic_avail[top_tc] += 1
+
+        prov_totals[prov] += wcnt
+        prov_inst_cnt[prov] += 1
+
+        if wcnt >= 100:
+            tb = "100+"
+        elif wcnt >= 30:
+            tb = "30-99"
+        elif wcnt >= 10:
+            tb = "10-29"
+        elif wcnt >= 5:
+            tb = "5-9"
+        elif wcnt >= 2:
+            tb = "2-4"
+        else:
+            tb = "1"
+
+        items.append(
+            {
+                "name": canon,
+                "drill_name": drill_raw,
+                "variants": raw_variants,
+                "province": prov,
+                "inst_type": it_val,
+                "inst_type_label": _INST_TYPE_LABELS.get(it_val, "其他/未详"),
+                "works": wcnt,
+                "recent_works": rcnt,
+                "collab_peers": len(collab_peers.get(canon, ())),
+                "top_topic_code": top_tc,
+                "top_topic_name": _TOPIC_NAME.get(top_tc, ""),
+                "tier_bucket": tb,
+            }
+        )
+
+    items.sort(key=lambda x: (-x["works"], -x["recent_works"], -x["collab_peers"], x["name"]))
+    for idx, it in enumerate(items, 1):
+        it["rank"] = idx
+
+    total_insts = len(items)
+    merged_variants = max(0, len(raw_names_seen) - total_insts)
+    total_occ = sum(x["works"] for x in items) or 1
+    top10_share = round(sum(x["works"] for x in items[:10]) / total_occ, 4)
+    top30_share = round(sum(x["works"] for x in items[:30]) / total_occ, 4)
+    top50_share = round(sum(x["works"] for x in items[:50]) / total_occ, 4)
+
+    tier_order = ["100+", "30-99", "10-29", "5-9", "2-4", "1"]
+    tier_labels = {
+        "100+": "100 篇以上",
+        "30-99": "30–99 篇",
+        "10-29": "10–29 篇",
+        "5-9": "5–9 篇",
+        "2-4": "2–4 篇",
+        "1": "仅 1 篇（长尾）",
+    }
+    tier_counts: Counter = Counter()
+    tier_works: Counter = Counter()
+    for it in items:
+        tier_counts[it["tier_bucket"]] += 1
+        tier_works[it["tier_bucket"]] += it["works"]
+    tier_hist = [
+        {
+            "bucket": b,
+            "label": tier_labels[b],
+            "insts": int(tier_counts[b]),
+            "works": int(tier_works[b]),
+            "inst_share": round(tier_counts[b] / max(total_insts, 1), 4),
+        }
+        for b in tier_order
+    ]
+
+    # Hierarchical Province → ALL Universities Treemap payload
+    by_prov: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for it in items:
+        by_prov[it["province"]].append(it)
+
+    sorted_provs = [p for p, _ in prov_totals.most_common()]
+    treemap: List[Dict[str, Any]] = []
+    for p_idx, prov in enumerate(sorted_provs):
+        pcol = "#64748b" if prov == "其他/待核" else _PROV_PALETTE[p_idx % len(_PROV_PALETTE)]
+        children = [
+            {
+                "name": it["name"],
+                "value": it["works"],
+                "rank": it["rank"],
+                "province": it["province"],
+                "inst_type": it["inst_type"],
+                "inst_type_label": it["inst_type_label"],
+                "recent_works": it["recent_works"],
+                "collab_peers": it["collab_peers"],
+                "top_topic_name": it["top_topic_name"],
+                "drill_name": it["drill_name"],
+            }
+            for it in by_prov[prov]
+        ]
+        treemap.append(
+            {
+                "name": prov,
+                "value": int(prov_totals[prov]),
+                "inst_count": int(prov_inst_cnt[prov]),
+                "itemStyle": {"color": pcol, "borderColor": "#ffffff", "borderWidth": 2},
+                "children": children,
+            }
+        )
+
+    provinces_list = [
+        {"province": p, "works": int(prov_totals[p]), "inst_count": int(prov_inst_cnt[p])}
+        for p in sorted_provs
+    ]
+    topics_list = [
+        {"code": tc, "name": _TOPIC_NAME.get(tc, tc), "inst_count": int(cnt)}
+        for tc, cnt in topic_avail.most_common()
+    ]
+
+    payload = {
+        "inst_type": it_norm,
+        "window": {"from_year": from_year, "to_year": to_year, "recent_start": r_start, "recent_end": r_end},
+        "coverage": {
+            "total_works": total_works,
+            "inst_covered": inst_covered,
+            "inst_rate": round(inst_covered / max(total_works, 1), 4),
+        },
+        "summary": {
+            "total_insts": total_insts,
+            "unique_works": len(unique_works_set),
+            "total_occ": int(sum(x["works"] for x in items)),
+            "provinces_count": len([p for p in sorted_provs if p != "其他/待核"]),
+            "merged_variants": merged_variants,
+            "top10_share": top10_share,
+            "top30_share": top30_share,
+            "top50_share": top50_share,
+            "ge10_count": int(tier_counts["100+"] + tier_counts["30-99"] + tier_counts["10-29"]),
+            "single_count": int(tier_counts["1"]),
+        },
+        "type_breakdown": [
+            {
+                "inst_type": r["inst_type"] or "other",
+                "label": _INST_TYPE_LABELS.get(r["inst_type"] or "other", "其他/未详"),
+                "color": _INST_TYPE_COLORS.get(r["inst_type"] or "other", "#64748b"),
+                "works": int(r["works"] or 0),
+                "insts": int(r["insts"] or 0),
+            }
+            for r in type_rows
+        ],
+        "province_top": [{"province": p["province"], "works": p["works"]} for p in provinces_list[:12]],
+        "tier_hist": tier_hist,
+        "provinces": provinces_list,
+        "topics": topics_list,
+        "treemap": treemap,
+        "items": items,
     }
     _cache_set(key, payload)
     return payload

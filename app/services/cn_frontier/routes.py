@@ -30,7 +30,7 @@ from .config import CN_LAYERS, CN_SCOPE_MODES
 from .db import get_cn_frontier_db
 from .importer import build_excel_template_bytes, import_cn_records, normalize_journal_name, reclassify_all_cn_works, resolve_cn_citation_links
 from .kg import get_cn_kg_ego, suggest_cn_kg_entities
-from .kg_views import get_cn_kg_hotspots, get_cn_kg_institutions, get_cn_kg_methods, get_cn_kg_publishing
+from .kg_views import get_cn_kg_hotspots, get_cn_kg_inst_universe, get_cn_kg_institutions, get_cn_kg_methods, get_cn_kg_publishing
 from .sync import get_cn_sync_status, sync_cn_frontier
 
 cn_router = APIRouter(prefix="/api/cn-frontier", tags=["cn-frontier"])
@@ -376,6 +376,75 @@ def cn_frontier_kg_institutions(
         data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
         article_type=article_type, fund_level=fund_level,
         inst_type=inst_type, sub_mode=sub_mode, max_insts=max_insts,
+    )
+
+
+@cn_router.get("/kg/institutions/universe")
+def cn_frontier_kg_inst_universe(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
+    domain_code: str = Query(""),
+    article_type: str = Query(""),
+    fund_level: str = Query(""),
+    inst_type: str = Query("university"),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_kg_inst_universe(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
+        article_type=article_type, fund_level=fund_level,
+        inst_type=inst_type,
+    )
+
+
+@cn_router.get("/kg/institutions/export.csv")
+def export_cn_kg_inst_universe_csv(
+    request: Request,
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
+    domain_code: str = Query(""),
+    article_type: str = Query(""),
+    fund_level: str = Query(""),
+    inst_type: str = Query("university"),
+) -> Response:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    data = get_cn_kg_inst_universe(
+        scope_mode=scope_mode, from_year=from_year, to_year=to_year,
+        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
+        data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
+        article_type=article_type, fund_level=fund_level,
+        inst_type=inst_type,
+    )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["排名", "机构/高校名称", "省份", "机构类型", "论文数", "近两年发文", "合作机构数", "主攻议题", "梯队分档", "归并变体数"])
+    for it in data["items"]:
+        writer.writerow([
+            it["rank"], it["name"], it["province"], it["inst_type_label"],
+            it["works"], it["recent_works"], it["collab_peers"], it["top_topic_name"],
+            it["tier_bucket"], it["variants"],
+        ])
+    label = "universities" if inst_type == "university" else "institutions"
+    return Response(
+        content=("\ufeff" + buf.getvalue()).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="cn_publishing_{label}_{from_year}_{to_year}.csv"'},
     )
 
 

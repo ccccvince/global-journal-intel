@@ -2489,29 +2489,31 @@
               </div>
             </div>
 
-            <!-- Sub-panel 3: 机构独立图谱 -->
+            <!-- Sub-panel 3: 机构与高校全貌独立图谱 -->
             <div id="cn-kg-panel-institution" class="cn-kg-panel hidden space-y-4">
               <div id="cn-kg-inst-banner" class="bg-[#f8fafc] border px-4 py-2.5 text-xs text-[#374151]" style="border-color:#cbd5e1;border-left:4px solid #1d4ed8;"></div>
+              <div id="cn-kg-uni-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
               <div class="grid lg:grid-cols-12 gap-4">
                 <div class="lg:col-span-8 bg-white border border-[#cbd5e1] p-4 space-y-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200">
                     <div>
-                      <h3 class="font-editorial text-sm font-bold text-[#111827]">机构关联独立图谱（议题分工 · 跨机构合作）</h3>
-                      <p class="text-[11px] text-stone-500 mt-0.5">独立观测高校、科研院所/图书馆、出版社与期刊社的研究聚焦与合作网络。</p>
+                      <h3 id="cn-kg-inst-title" class="font-editorial text-sm font-bold text-[#111827]">全国高校全貌矩形树图（省市 × 全部高校）</h3>
+                      <p id="cn-kg-inst-sub" class="text-[11px] text-stone-500 mt-0.5">一图纳入全部匹配高校/机构，点击省份色块可放大钻取，点击校名查看详情与论文。</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
                       <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc]">
-                        <button type="button" data-cn-kg-instmode="topic" class="cn-kg-instmode-btn px-2.5 py-1 bg-[#002147] text-white transition">机构—议题二分</button>
+                        <button type="button" data-cn-kg-instmode="universe" class="cn-kg-instmode-btn px-2.5 py-1 bg-[#002147] text-white transition">高校全貌</button>
+                        <button type="button" data-cn-kg-instmode="topic" class="cn-kg-instmode-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">机构—议题二分</button>
                         <button type="button" data-cn-kg-instmode="collab" class="cn-kg-instmode-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">合作共著网络</button>
                       </div>
                       <select id="cn-kg-inst-type" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
                         <option value="">全部机构类型</option>
-                        <option value="university">高校与院系</option>
+                        <option value="university" selected>高校与院系</option>
                         <option value="research_inst">科研院所/图书馆</option>
                         <option value="publisher">出版社/集团</option>
                         <option value="journal_office">期刊社/编辑部</option>
                       </select>
-                      <select id="cn-kg-inst-cap" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
+                      <select id="cn-kg-inst-cap" class="hidden px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
                         <option value="20">Top 20</option>
                         <option value="30" selected>Top 30</option>
                         <option value="50">Top 50</option>
@@ -2521,15 +2523,22 @@
                     </div>
                   </div>
                   <div id="cn-kg-inst-legend" class="flex flex-wrap gap-2 text-[11px]"></div>
-                  <div id="cn-kg-inst-chart" class="w-full" style="height:740px;"></div>
+                  <div id="cn-kg-inst-chart" class="w-full" style="height:600px;"></div>
                   <div class="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200">
-                    <span>提示：单击节点看详情 · 双击机构或议题跳入「综合漫游」 · 其余高校可在「综合漫游」按名检索</span>
+                    <span id="cn-kg-inst-hint">提示：点击省份缩放钻取（顶部面包屑返回全国）· 点击高校查看右侧详情并下钻论文</span>
                     <span id="cn-kg-inst-stat" class="font-mono text-stone-400"></span>
                   </div>
                 </div>
                 <div class="lg:col-span-4 space-y-4">
                   <div id="cn-kg-inst-inspector" class="bg-white border border-[#cbd5e1] p-4 space-y-2.5 text-xs"></div>
-                  <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                  <div id="cn-kg-uni-tier-box" class="bg-white border border-[#cbd5e1] p-4 space-y-2">
+                    <div class="flex items-baseline justify-between gap-2">
+                      <h4 class="font-editorial text-xs font-bold text-[#111827]">高校发文梯队分布（全量长尾）</h4>
+                      <span class="text-[10px] text-stone-500">按篇数分档</span>
+                    </div>
+                    <div id="cn-kg-inst-tier-chart" class="w-full" style="height:220px;"></div>
+                  </div>
+                  <div id="cn-kg-inst-rank-box" class="hidden bg-white border border-[#cbd5e1] p-4 space-y-2">
                     <div class="flex items-baseline justify-between gap-2">
                       <h4 id="cn-kg-inst-rank-title" class="font-editorial text-xs font-bold text-[#111827]">核心机构榜</h4>
                       <span id="cn-kg-inst-rank-sub" class="text-[10px] text-stone-500 font-mono"></span>
@@ -2539,6 +2548,41 @@
                   </div>
                 </div>
               </div>
+
+              <!-- Full Searchable & Paginated University Directory (visible in universe mode) -->
+              <div id="cn-kg-uni-dir-box" class="bg-white border border-[#cbd5e1] p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 id="cn-kg-uni-dir-title" class="font-editorial text-sm font-bold text-[#111827]">全国高校全量名录（可检索 / 分页 / 导出）</h4>
+                    <p class="text-[11px] text-stone-500 mt-0.5">完整列出当前切片内所有匹配高校/机构，已自动归并编号与异常前缀变体。</p>
+                  </div>
+                  <button type="button" id="cn-kg-uni-export-csv" class="px-3 py-1.5 border border-[#002147] bg-white hover:bg-stone-50 text-[#002147] text-xs font-semibold transition shrink-0">导出全量 CSV ↓</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <input id="cn-kg-uni-q" type="text" placeholder="搜索高校名称、省份或主攻议题…" class="px-3 py-1.5 border border-[#cbd5e1] text-xs focus:border-[#002147] focus:outline-none text-[#111827] flex-1" style="min-width:200px;" />
+                  <select id="cn-kg-uni-prov" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#374151]">
+                    <option value="">全部省市</option>
+                  </select>
+                  <select id="cn-kg-uni-topic" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#374151]">
+                    <option value="">全部主攻议题</option>
+                  </select>
+                  <select id="cn-kg-uni-minw" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#374151]">
+                    <option value="1">全部（含 1 篇）</option>
+                    <option value="2">≥ 2 篇</option>
+                    <option value="5">≥ 5 篇</option>
+                    <option value="10">≥ 10 篇</option>
+                    <option value="30">≥ 30 篇</option>
+                  </select>
+                  <select id="cn-kg-uni-sort" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#374151]">
+                    <option value="works">按总发文</option>
+                    <option value="recent_works">按近两年发文</option>
+                    <option value="collab_peers">按合作机构数</option>
+                  </select>
+                </div>
+                <div class="overflow-x-auto"><table class="w-full text-xs" id="cn-kg-uni-table" style="min-width:720px;"></table></div>
+                <div id="cn-kg-uni-pager" class="flex flex-wrap items-center justify-between gap-2 text-xs pt-1"></div>
+              </div>
+
               <div class="grid lg:grid-cols-2 gap-4">
                 <div class="bg-white border border-[#cbd5e1] p-4">
                   <h4 class="font-editorial text-sm font-bold text-[#111827]">省份发文分布 Top 12（有效机构口径）</h4>
@@ -3207,6 +3251,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261220_13"></script>
+  <script src="/static/app.js?v=20261220_14"></script>
 </body>
 </html>

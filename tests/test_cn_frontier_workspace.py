@@ -859,6 +859,7 @@ def run_all_tests() -> None:
         assert len(kg_c.get("recent_hot_works", [])) >= 1 and kg_c["center"]["recent_works"] >= 1, kg_c
         from app.services.cn_frontier.kg_views import (
             get_cn_kg_hotspots,
+            get_cn_kg_inst_universe,
             get_cn_kg_institutions,
             get_cn_kg_methods,
             get_cn_kg_publishing,
@@ -870,6 +871,11 @@ def run_all_tests() -> None:
         assert kg_inst_t["coverage"]["inst_covered"] >= 1 and kg_inst_t["coverage"]["total_matching_insts"] >= 1 and len(kg_inst_t["nodes"]) >= 2, kg_inst_t["coverage"]
         kg_inst_c = get_cn_kg_institutions(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="collab")
         assert len(kg_inst_c["nodes"]) >= 2 and len(kg_inst_c["type_breakdown"]) >= 1, kg_inst_c
+        kg_univ = get_cn_kg_inst_universe(scope_mode="filtered", from_year=2016, to_year=2026, inst_type="university")
+        assert kg_univ["summary"]["total_insts"] >= 1 and len(kg_univ["treemap"]) >= 1 and len(kg_univ["items"]) == kg_univ["summary"]["total_insts"], kg_univ["summary"]
+        assert client.get("/api/cn-frontier/kg/institutions/universe?from_year=2016&to_year=2026&inst_type=university").status_code == 200
+        csv_u = client.get("/api/cn-frontier/kg/institutions/export.csv?from_year=2016&to_year=2026&inst_type=university")
+        assert csv_u.status_code == 200 and "高校名称" in csv_u.content.decode("utf-8-sig"), csv_u.status_code
         kg_pub_f = get_cn_kg_publishing(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="flow")
         assert len(kg_pub_f["nodes"]) >= 3 and len(kg_pub_f["links"]) >= 2 and len(kg_pub_f["layer_domain_matrix"]["layers"]) >= 1, kg_pub_f
         kg_pub_s = get_cn_kg_publishing(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="similarity")
