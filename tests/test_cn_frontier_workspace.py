@@ -866,8 +866,8 @@ def run_all_tests() -> None:
         kg_hot = get_cn_kg_hotspots(scope_mode="filtered", from_year=2016, to_year=2026, recent_years=2)
         assert kg_hot["window"]["recent_total"] >= 1 and len(kg_hot["nodes"]) >= 2, kg_hot["window"]
         assert len(kg_hot["recent_works_latest"]) >= 1 and len(kg_hot["annual_evolution"]["years"]) >= 1, kg_hot
-        kg_inst_t = get_cn_kg_institutions(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="topic")
-        assert kg_inst_t["coverage"]["inst_covered"] >= 1 and len(kg_inst_t["nodes"]) >= 2, kg_inst_t["coverage"]
+        kg_inst_t = get_cn_kg_institutions(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="topic", max_insts=60)
+        assert kg_inst_t["coverage"]["inst_covered"] >= 1 and kg_inst_t["coverage"]["total_matching_insts"] >= 1 and len(kg_inst_t["nodes"]) >= 2, kg_inst_t["coverage"]
         kg_inst_c = get_cn_kg_institutions(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="collab")
         assert len(kg_inst_c["nodes"]) >= 2 and len(kg_inst_c["type_breakdown"]) >= 1, kg_inst_c
         kg_pub_f = get_cn_kg_publishing(scope_mode="filtered", from_year=2016, to_year=2026, sub_mode="flow")

@@ -2512,24 +2512,30 @@
                         <option value="journal_office">期刊社/编辑部</option>
                       </select>
                       <select id="cn-kg-inst-cap" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
-                        <option value="16">Top 16</option>
-                        <option value="20" selected>Top 20</option>
-                        <option value="28">Top 28</option>
+                        <option value="20">Top 20</option>
+                        <option value="30" selected>Top 30</option>
+                        <option value="50">Top 50</option>
+                        <option value="80">Top 80</option>
+                        <option value="100">Top 100</option>
                       </select>
                     </div>
                   </div>
                   <div id="cn-kg-inst-legend" class="flex flex-wrap gap-2 text-[11px]"></div>
-                  <div id="cn-kg-inst-chart" class="w-full" style="height:520px;"></div>
+                  <div id="cn-kg-inst-chart" class="w-full" style="height:740px;"></div>
                   <div class="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200">
-                    <span>提示：单击节点看详情 · 双击机构或议题跳入「综合漫游」展开五维图谱</span>
+                    <span>提示：单击节点看详情 · 双击机构或议题跳入「综合漫游」 · 其余高校可在「综合漫游」按名检索</span>
                     <span id="cn-kg-inst-stat" class="font-mono text-stone-400"></span>
                   </div>
                 </div>
                 <div class="lg:col-span-4 space-y-4">
                   <div id="cn-kg-inst-inspector" class="bg-white border border-[#cbd5e1] p-4 space-y-2.5 text-xs"></div>
                   <div class="bg-white border border-[#cbd5e1] p-4 space-y-2">
-                    <h4 class="font-editorial text-xs font-bold text-[#111827]">核心机构榜 Top 15</h4>
-                    <div id="cn-kg-inst-ranking" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:360px;"></div>
+                    <div class="flex items-baseline justify-between gap-2">
+                      <h4 id="cn-kg-inst-rank-title" class="font-editorial text-xs font-bold text-[#111827]">核心机构榜</h4>
+                      <span id="cn-kg-inst-rank-sub" class="text-[10px] text-stone-500 font-mono"></span>
+                    </div>
+                    <input id="cn-kg-inst-rank-filter" type="text" placeholder="在当前榜单中筛选学校/机构…" class="w-full px-2.5 py-1 border border-[#cbd5e1] text-[11px] focus:border-[#002147] focus:outline-none text-[#111827]" />
+                    <div id="cn-kg-inst-ranking" class="divide-y divide-stone-200 overflow-y-auto text-xs" style="max-height:520px;"></div>
                   </div>
                 </div>
               </div>
@@ -3201,6 +3207,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261220_12"></script>
+  <script src="/static/app.js?v=20261220_13"></script>
 </body>
 </html>

@@ -28,7 +28,8 @@
     kgHotData: null,
     kgInstMode: "topic",
     kgInstType: "",
-    kgInstCap: 20,
+    kgInstCap: 30,
+    kgInstRankFilter: "",
     kgInstData: null,
     kgPubMode: "flow",
     kgPubCap: 20,
@@ -1509,16 +1510,24 @@
   }
 
   function kgMountLayeredColumns(domId, cols, links, opts = {}) {
+    const el = $(domId);
+    if (el && opts.heightPx) {
+      el.style.height = `${opts.heightPx}px`;
+    }
     const nodes = [];
     const colXs = cols.length === 3 ? [0, 380, 760] : [0, 560];
+    const maxColLen = Math.max(1, ...cols.map((c) => (c.items || []).length));
+    const h = opts.heightPx ? Math.max(460, opts.heightPx - 90) : 520;
+    const compact = maxColLen > 24;
     cols.forEach((col, cIdx) => {
       const arr = col.items || [];
-      const h = 520;
       const step = arr.length > 1 ? h / (arr.length - 1) : 0;
       const maxW = Math.max(1, ...arr.map((it) => Number(it.works || it.recent_works || 1)));
+      const minSym = col.minSym ?? (compact && cIdx === 0 ? 7 : 12);
+      const maxSym = col.maxSym ?? (compact && cIdx === 0 ? 15 : 26);
       arr.forEach((it, idx) => {
         const y = arr.length === 1 ? h / 2 : Math.round(idx * step);
-        const sz = 14 + Math.round(18 * Math.sqrt(Number(it.works || it.recent_works || 1) / maxW));
+        const sz = minSym + Math.round((maxSym - minSym) * Math.sqrt(Number(it.works || it.recent_works || 1) / maxW));
         const pos = cIdx === 0 ? "left" : (cIdx === cols.length - 1 ? "right" : "top");
         nodes.push({
           id: it.id,
@@ -1528,15 +1537,15 @@
           symbol: col.symbol || "circle",
           symbolSize: sz,
           value: it.works || it.recent_works || 1,
-          itemStyle: { color: it.color || col.color || "#002147", borderColor: "#ffffff", borderWidth: 1.5 },
+          itemStyle: { color: it.color || col.color || "#002147", borderColor: "#ffffff", borderWidth: compact && cIdx === 0 ? 1 : 1.5 },
           label: {
             show: true,
             position: pos,
-            distance: 6,
-            fontSize: 11,
+            distance: compact && cIdx === 0 ? 5 : 6,
+            fontSize: col.fontSize || (compact && cIdx === 0 ? 10 : 11),
             color: "#1f2937",
-            backgroundColor: "rgba(255,255,255,0.78)",
-            padding: [1, 3],
+            backgroundColor: "rgba(255,255,255,0.82)",
+            padding: [0, 2],
             formatter: () => kgTrunc(it.label, col.maxChars || 13),
           },
           _raw: it,
@@ -1550,10 +1559,10 @@
       value: l.weight,
       relation: l.relation,
       lineStyle: {
-        width: l.edge_kind === "cross" ? 1 : Math.max(1, 0.9 + 3.8 * Math.sqrt(Number(l.weight || 1) / maxEdge)),
+        width: l.edge_kind === "cross" ? 1 : Math.max(0.8, 0.7 + (compact ? 2.6 : 3.8) * Math.sqrt(Number(l.weight || 1) / maxEdge)),
         type: l.edge_kind === "cross" ? "dashed" : "solid",
-        curveness: l.edge_kind === "cross" ? 0.25 : 0.14,
-        opacity: l.edge_kind === "cross" ? 0.36 : 0.54,
+        curveness: l.edge_kind === "cross" ? 0.25 : 0.12,
+        opacity: l.edge_kind === "cross" ? 0.34 : (compact ? 0.32 : 0.54),
         color: l.edge_kind === "cross" ? "#94a3b8" : "#64748b",
       },
     }));
@@ -1574,11 +1583,11 @@
             layout: "none",
             left: opts.left || "18%",
             right: opts.right || "18%",
-            top: "8%",
-            bottom: "8%",
-            roam: true,
+            top: opts.top || (opts.heightPx > 700 ? "3%" : "8%"),
+            bottom: opts.bottom || (opts.heightPx > 700 ? "3%" : "8%"),
+            roam: opts.roam !== undefined ? opts.roam : true,
             draggable: true,
-            emphasis: { focus: "adjacency", lineStyle: { width: 3.2, opacity: 0.95 } },
+            emphasis: { focus: "adjacency", lineStyle: { width: 3, opacity: 0.95 } },
             data: nodes,
             links: eLinks,
           },
@@ -1588,6 +1597,9 @@
         if (p.dataType === "node" && p.data?._raw && opts.onSelect) opts.onSelect(p.data._raw);
       }
     );
+    if (inst && opts.heightPx) {
+      requestAnimationFrame(() => { try { inst.resize(); } catch (_) {} });
+    }
     if (inst && opts.onPivot) {
       inst.on("dblclick", (p) => {
         const raw = p?.data?._raw;
@@ -1804,6 +1816,46 @@
     });
   }
 
+  function renderKgInstRanking(selectInst) {
+    const data = state.kgInstData;
+    const box = $("cn-kg-inst-ranking");
+    if (!box || !data) return;
+    const tc = data.type_colors || {};
+    const ranking = data.ranking || [];
+    const kw = (state.kgInstRankFilter || "").trim().toLowerCase();
+    const filtered = kw
+      ? ranking.filter((r) => (r.institution || "").toLowerCase().includes(kw) || (r.province || "").toLowerCase().includes(kw) || (r.top_topic_name || "").toLowerCase().includes(kw))
+      : ranking;
+    box.innerHTML = filtered.length
+      ? filtered
+          .map(
+            (r) => {
+              const rankIdx = ranking.indexOf(r) + 1;
+              return `<button type="button" data-kg-inst-pick="${esc(r.institution)}" class="w-full py-1.5 text-left hover:bg-stone-50 flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="truncate font-medium text-[#111827]"><span class="font-mono text-stone-400 mr-1">${rankIdx}.</span>${esc(r.institution)}</div>
+                  <div class="text-[10px] text-stone-500 truncate">${esc(r.province || "未知")} · ${esc(r.inst_type_label)}${r.top_topic_name ? ` · ${esc(r.top_topic_name)}` : ""}</div>
+                </div>
+                <span class="font-mono text-[11px] font-semibold text-[#002147] shrink-0">${fmt(r.works)}</span>
+              </button>`;
+            }
+          )
+          .join("")
+      : `<div class="py-4 text-center text-stone-400">${kw ? "榜单中未匹配到该关键词，可到「综合漫游」按名检索" : "暂无有效机构数据"}</div>`;
+    box.querySelectorAll("[data-kg-inst-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const hit = (data.nodes || []).find((x) => x.label === btn.dataset.kgInstPick);
+        if (hit && selectInst) selectInst(hit);
+        else if (selectInst) {
+          const rk = ranking.find((x) => x.institution === btn.dataset.kgInstPick);
+          if (rk) selectInst({ label: rk.institution, node_type: "institution", inst_type_label: rk.inst_type_label, province: rk.province, works: rk.works, recent_works: rk.recent_works, collab_peers: rk.collab_peers, top_topic: rk.top_topic_name, color: tc[rk.inst_type] || "#1d4ed8", drill_params: { institution: rk.institution }, pivot: { entity_type: "institution", entity_value: rk.institution, label: rk.institution } });
+        }
+      });
+    });
+  }
+
+  let _instSelectFn = null;
+
   async function loadKgInstitutions() {
     return runViewLoad("kg", async ({ signal, isStale }) => {
       const p = params({ sub_mode: state.kgInstMode, inst_type: state.kgInstType, max_insts: state.kgInstCap });
@@ -1811,9 +1863,19 @@
       if (isStale()) return;
       state.kgInstData = data;
       const cov = data.coverage || {};
+      const matchTot = Number(cov.total_matching_insts || 0);
+      const shownCnt = Number(cov.shown_insts || 0);
+      const unitLbl = state.kgInstType === "university" ? "所高校" : "家机构";
       if ($("cn-kg-inst-banner")) {
         $("cn-kg-inst-banner").innerHTML =
-          `<b>机构元数据口径：</b>当前切片共有 <b>${fmt(cov.inst_covered)} / ${fmt(cov.total_works)}</b> 篇（<b>${pct(cov.inst_rate)}</b>）含规范署名机构；仅含题名的目录补采记录暂未入机构网络（可切换顶部「仅完整题录」核验）。`;
+          `<b>机构元数据口径：</b>当前切片共有 <b>${fmt(cov.inst_covered)} / ${fmt(cov.total_works)}</b> 篇（<b>${pct(cov.inst_rate)}</b>）含规范署名机构；` +
+          `符合条件的共 <b>${fmt(matchTot)}</b> ${unitLbl}，当前图谱展示 <b>Top ${fmt(shownCnt)}</b>（目录补采无机构字段，如需全量检索某校请使用「综合漫游」）。`;
+      }
+      if ($("cn-kg-inst-rank-title")) {
+        $("cn-kg-inst-rank-title").textContent = state.kgInstType === "university" ? `核心高校榜 Top ${(data.ranking || []).length}` : `核心机构榜 Top ${(data.ranking || []).length}`;
+      }
+      if ($("cn-kg-inst-rank-sub")) {
+        $("cn-kg-inst-rank-sub").textContent = matchTot ? `共 ${fmt(matchTot)} ${unitLbl}` : "";
       }
       const tc = data.type_colors || {};
       const tl = data.type_labels || {};
@@ -1842,32 +1904,8 @@
           });
         }
       };
-      const ranking = data.ranking || [];
-      if ($("cn-kg-inst-ranking")) {
-        $("cn-kg-inst-ranking").innerHTML = ranking.length
-          ? ranking
-              .map(
-                (r, i) => `<button type="button" data-kg-inst-pick="${esc(r.institution)}" class="w-full py-2 text-left hover:bg-stone-50 flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="truncate font-medium text-[#111827]"><span class="font-mono text-stone-400 mr-1">${i + 1}.</span>${esc(r.institution)}</div>
-                    <div class="text-[10px] text-stone-500 truncate">${esc(r.province || "未知")} · ${esc(r.inst_type_label)}${r.top_topic_name ? ` · ${esc(r.top_topic_name)}` : ""}</div>
-                  </div>
-                  <span class="font-mono text-[11px] font-semibold text-[#002147] shrink-0">${fmt(r.works)}</span>
-                </button>`
-              )
-              .join("")
-          : `<div class="py-4 text-center text-stone-400">暂无有效机构数据</div>`;
-      }
-      $("cn-kg-inst-ranking")?.querySelectorAll("[data-kg-inst-pick]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const hit = (data.nodes || []).find((x) => x.label === btn.dataset.kgInstPick);
-          if (hit) selectInst(hit);
-          else {
-            const rk = ranking.find((x) => x.institution === btn.dataset.kgInstPick);
-            if (rk) selectInst({ label: rk.institution, node_type: "institution", inst_type_label: rk.inst_type_label, province: rk.province, works: rk.works, recent_works: rk.recent_works, collab_peers: rk.collab_peers, top_topic: rk.top_topic_name, color: tc[rk.inst_type] || "#1d4ed8", drill_params: { institution: rk.institution }, pivot: { entity_type: "institution", entity_value: rk.institution, label: rk.institution } });
-          }
-        });
-      });
+      _instSelectFn = selectInst;
+      renderKgInstRanking(selectInst);
       if ((data.nodes || []).length) selectInst(data.nodes[0]);
 
       await ensureEcharts();
@@ -1881,14 +1919,17 @@
       } else if (state.kgInstMode === "topic") {
         const instNodes = nodes.filter((n) => n.node_type === "institution");
         const topicNodes = nodes.filter((n) => n.node_type === "topic");
+        const dynH = Math.max(580, Math.min(2200, instNodes.length * 22 + 90));
         kgMountLayeredColumns(
           "cn-kg-inst-chart",
           [
             { items: instNodes, symbol: "rect", maxChars: 14 },
-            { items: topicNodes, symbol: "circle", maxChars: 14 },
+            { items: topicNodes, symbol: "circle", maxChars: 14, minSym: 14, maxSym: 28, fontSize: 11 },
           ],
           links,
           {
+            heightPx: dynH,
+            roam: false,
             left: "24%",
             right: "22%",
             onSelect: selectInst,
@@ -1899,8 +1940,12 @@
           }
         );
       } else {
+        const collabH = Math.max(560, Math.min(840, 480 + nodes.length * 4));
+        const chartEl = $("cn-kg-inst-chart");
+        if (chartEl) chartEl.style.height = `${collabH}px`;
         const maxW = Math.max(1, ...nodes.map((n) => Number(n.works || 1)));
         const maxE = Math.max(1, ...links.map((l) => Number(l.weight || 1)));
+        const compactC = nodes.length > 36;
         const inst = mountChart(
           "cn-kg-inst-chart",
           {
@@ -1917,23 +1962,23 @@
                 roam: true,
                 draggable: true,
                 labelLayout: { moveOverlap: "shiftY" },
-                force: { repulsion: 420, edgeLength: [80, 190], gravity: 0.1 },
+                force: { repulsion: 320 + nodes.length * 7, edgeLength: [75, 195], gravity: compactC ? 0.08 : 0.1 },
                 emphasis: { focus: "adjacency", lineStyle: { width: 3.2, opacity: 0.95 } },
                 data: nodes.map((n) => ({
                   id: n.id,
                   name: n.label,
                   symbol: "rect",
-                  symbolSize: 16 + Math.round(24 * Math.sqrt(Number(n.works || 1) / maxW)),
+                  symbolSize: (compactC ? 10 : 14) + Math.round((compactC ? 16 : 22) * Math.sqrt(Number(n.works || 1) / maxW)),
                   value: n.works,
                   itemStyle: { color: n.color, borderColor: "#ffffff", borderWidth: 1.5 },
-                  label: { show: true, position: "right", fontSize: 11, color: "#111827", backgroundColor: "rgba(255,255,255,0.78)", padding: [1, 3], formatter: () => kgTrunc(n.label, 12) },
+                  label: { show: true, position: "right", fontSize: compactC ? 10 : 11, color: "#111827", backgroundColor: "rgba(255,255,255,0.78)", padding: [0, 2], formatter: () => kgTrunc(n.label, 12) },
                   _raw: n,
                 })),
                 links: links.map((l) => ({
                   source: l.source,
                   target: l.target,
                   value: l.weight,
-                  lineStyle: { width: Math.max(1, 1 + 4 * Math.sqrt(Number(l.weight || 1) / maxE)), color: "#64748b", opacity: 0.62, curveness: 0.16 },
+                  lineStyle: { width: Math.max(0.8, 0.8 + 3.6 * Math.sqrt(Number(l.weight || 1) / maxE)), color: "#64748b", opacity: compactC ? 0.42 : 0.62, curveness: 0.16 },
                 })),
               },
             ],
@@ -1941,6 +1986,7 @@
           (p) => { if (p.dataType === "node" && p.data?._raw) selectInst(p.data._raw); }
         );
         if (inst) {
+          requestAnimationFrame(() => { try { inst.resize(); } catch (_) {} });
           inst.on("dblclick", (p) => {
             const raw = p?.data?._raw;
             if (p.dataType === "node" && raw?.pivot) {
@@ -3486,8 +3532,12 @@
         loadKgInstitutions();
       });
       $("cn-kg-inst-cap")?.addEventListener("change", () => {
-        state.kgInstCap = Number($("cn-kg-inst-cap")?.value || 20);
+        state.kgInstCap = Number($("cn-kg-inst-cap")?.value || 30);
         loadKgInstitutions();
+      });
+      $("cn-kg-inst-rank-filter")?.addEventListener("input", (e) => {
+        state.kgInstRankFilter = e.target.value || "";
+        renderKgInstRanking(_instSelectFn);
       });
       document.querySelectorAll(".cn-kg-pubmode-btn").forEach((btn) => {
         btn.addEventListener("click", () => {

@@ -611,13 +611,13 @@ def get_cn_kg_institutions(
     fund_level: str = "",
     inst_type: str = "",
     sub_mode: str = "topic",
-    max_insts: int = 20,
+    max_insts: int = 30,
 ) -> Dict[str, Any]:
     """Dedicated institution graph: either institution-topic bipartite map or institution co-authorship network."""
     sm = "collab" if sub_mode == "collab" else "topic"
-    cap = max(10, min(32, int(max_insts or 20)))
+    cap = max(10, min(120, int(max_insts or 30)))
     key = _slice_key(
-        "kg_inst_v1", scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
+        "kg_inst_v2", scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
         data_mode, index_tier, domain_code, article_type, fund_level, f"{inst_type}|{sm}|{cap}",
     )
     cached = _cache_get(key)
@@ -666,6 +666,19 @@ def get_cn_kg_institutions(
                 type_params,
             ).fetchall()
 
+            # Total distinct institutions matching current slice & type filter
+            total_matching_insts = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(DISTINCT i.institution_name)
+                    FROM cn_work_institutions i
+                    JOIN temp._kgi_works tw ON tw.id = i.work_id
+                    WHERE i.institution_name != '' AND LENGTH(i.institution_name) >= 2 {type_sql}
+                    """,
+                    type_params,
+                ).fetchone()[0] or 0
+            )
+
             # Top institutions
             inst_rows = conn.execute(
                 f"""
@@ -682,7 +695,7 @@ def get_cn_kg_institutions(
                 ORDER BY works DESC
                 LIMIT ?
                 """,
-                [r_start, r_end] + type_params + [cap + (8 if sm == "collab" else 0)],
+                [r_start, r_end] + type_params + [cap + (12 if sm == "collab" else 0)],
             ).fetchall()
 
             sel_insts = [r["institution_name"] for r in inst_rows]
@@ -727,6 +740,7 @@ def get_cn_kg_institutions(
                     inst_topic_edges.append((nm, tc, cnt))
 
                 # Collaboration pairs among selected institutions
+                col_limit = min(360, max(120, cap * 4))
                 col_rows = conn.execute(
                     f"""
                     SELECT i1.institution_name AS a, i2.institution_name AS b, COUNT(DISTINCT i1.work_id) AS cnt
@@ -735,9 +749,9 @@ def get_cn_kg_institutions(
                     JOIN cn_work_institutions i2 ON i2.work_id = i1.work_id AND i1.institution_name < i2.institution_name
                     WHERE i1.institution_name IN ({ph_i}) AND i2.institution_name IN ({ph_i})
                     GROUP BY i1.institution_name, i2.institution_name
-                    ORDER BY cnt DESC LIMIT 100
+                    ORDER BY cnt DESC LIMIT ?
                     """,
-                    sel_insts + sel_insts,
+                    sel_insts + sel_insts + [col_limit],
                 ).fetchall()
                 for r in col_rows:
                     collab_peers_by_inst[r["a"]] += 1
@@ -746,8 +760,8 @@ def get_cn_kg_institutions(
                 if sm == "collab":
                     active_insts = {r["a"] for r in col_rows} | {r["b"] for r in col_rows}
                     chosen = [nm for nm in sel_insts if nm in active_insts] if active_insts else sel_insts[:cap]
-                    chosen_set = set(chosen[:cap + 6])
-                    for nm in chosen[:cap + 6]:
+                    chosen_set = set(chosen[:cap])
+                    for nm in chosen[:cap]:
                         m = inst_meta[nm]
                         tc_top = top_topic_by_inst.get(nm, ("", 0))[0]
                         nodes.append(
@@ -778,10 +792,10 @@ def get_cn_kg_institutions(
                                 }
                             )
                 else:
-                    # Bipartite: top `cap` institutions ↔ top 12 shared topics
+                    # Bipartite: top `cap` institutions ↔ top 14 shared topics
                     chosen = sel_insts[:cap]
                     chosen_set = set(chosen)
-                    top_tcs = [tc for tc, _ in topic_totals.most_common(12)]
+                    top_tcs = [tc for tc, _ in topic_totals.most_common(14)]
                     top_tc_set = set(top_tcs)
                     for nm in chosen:
                         m = inst_meta[nm]
@@ -816,8 +830,9 @@ def get_cn_kg_institutions(
                             }
                         )
                     per_inst: Counter = Counter()
+                    edge_cap = 3 if cap > 36 else 4
                     for nm, tc, cnt in inst_topic_edges:
-                        if nm in chosen_set and tc in top_tc_set and per_inst[nm] < 4:
+                        if nm in chosen_set and tc in top_tc_set and per_inst[nm] < edge_cap:
                             links.append(
                                 {
                                     "source": f"inst:{nm}",
@@ -840,7 +855,7 @@ def get_cn_kg_institutions(
                     "top_topic_name": _TOPIC_NAME.get(top_topic_by_inst.get(nm, ("", 0))[0], ""),
                     "collab_peers": collab_peers_by_inst[nm],
                 }
-                for nm in sel_insts[:15]
+                for nm in sel_insts[:cap]
             ]
         finally:
             conn.execute("DROP TABLE IF EXISTS temp._kgi_works")
@@ -852,6 +867,8 @@ def get_cn_kg_institutions(
             "total_works": total_works,
             "inst_covered": inst_covered,
             "inst_rate": round(inst_covered / max(total_works, 1), 4),
+            "total_matching_insts": total_matching_insts,
+            "shown_insts": len([n for n in nodes if n.get("node_type") == "institution"]),
         },
         "type_colors": _INST_TYPE_COLORS,
         "type_labels": _INST_TYPE_LABELS,
