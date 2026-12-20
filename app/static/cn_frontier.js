@@ -1517,28 +1517,25 @@
       el.style.height = `${opts.heightPx}px`;
     }
     const nodes = [];
-    const colXs = cols.length === 3 ? [0, 380, 760] : [0, 560];
+    const colXs = cols.length === 3 ? [0, 50, 100] : [0, 100];
     const maxColLen = Math.max(1, ...cols.map((c) => (c.items || []).length));
-    const h = opts.heightPx ? Math.max(460, opts.heightPx - 90) : 520;
     const compact = maxColLen > 24;
     cols.forEach((col, cIdx) => {
       const arr = col.items || [];
-      const step = arr.length > 1 ? h / (arr.length - 1) : 0;
+      const step = arr.length > 1 ? 100 / (arr.length - 1) : 0;
       const maxW = Math.max(1, ...arr.map((it) => Number(it.works || it.recent_works || 1)));
-      const minSym = col.minSym ?? (compact && cIdx === 0 ? 7 : 12);
-      const maxSym = col.maxSym ?? (compact && cIdx === 0 ? 15 : 26);
+      const minSym = col.minSym ?? (compact && cIdx === 0 ? 7 : 11);
+      const maxSym = col.maxSym ?? (compact && cIdx === 0 ? 15 : 22);
       arr.forEach((it, idx) => {
-        const y = arr.length === 1 ? h / 2 : Math.round(idx * step);
+        const y = arr.length === 1 ? 50 : Number((idx * step).toFixed(3));
         const sz = minSym + Math.round((maxSym - minSym) * Math.sqrt(Number(it.works || it.recent_works || 1) / maxW));
         const pos = cIdx === 0 ? "left" : (cIdx === cols.length - 1 ? "right" : "top");
         nodes.push({
           id: it.id,
           name: it.label,
-          x: colXs[cIdx],
-          y,
+          value: [colXs[cIdx], y, it.works || it.recent_works || 1],
           symbol: col.symbol || "circle",
           symbolSize: sz,
-          value: it.works || it.recent_works || 1,
           itemStyle: { color: it.color || col.color || "#002147", borderColor: "#ffffff", borderWidth: compact && cIdx === 0 ? 1 : 1.5 },
           label: {
             show: true,
@@ -1546,7 +1543,7 @@
             distance: compact && cIdx === 0 ? 5 : 6,
             fontSize: col.fontSize || (compact && cIdx === 0 ? 10 : 11),
             color: "#1f2937",
-            backgroundColor: "rgba(255,255,255,0.82)",
+            backgroundColor: "rgba(255,255,255,0.84)",
             padding: [0, 2],
             formatter: () => kgTrunc(it.label, col.maxChars || 13),
           },
@@ -1568,6 +1565,8 @@
         color: l.edge_kind === "cross" ? "#94a3b8" : "#64748b",
       },
     }));
+    const topPad = opts.top || (opts.heightPx > 700 ? 22 : 34);
+    const botPad = opts.bottom || (opts.heightPx > 700 ? 22 : 34);
     const inst = mountChart(
       domId,
       {
@@ -1579,16 +1578,21 @@
             return opts.tooltipFn ? opts.tooltipFn(raw) : `<b>${esc(raw.label)}</b><br/>篇数：<b>${fmt(raw.works || raw.recent_works || 0)}</b>`;
           },
         },
+        grid: {
+          left: opts.left || "18%",
+          right: opts.right || "18%",
+          top: topPad,
+          bottom: botPad,
+          containLabel: false,
+        },
+        xAxis: { type: "value", min: 0, max: 100, show: false },
+        yAxis: { type: "value", min: 0, max: 100, inverse: true, show: false },
         series: [
           {
             type: "graph",
+            coordinateSystem: "cartesian2d",
             layout: "none",
-            left: opts.left || "18%",
-            right: opts.right || "18%",
-            top: opts.top || (opts.heightPx > 700 ? "3%" : "8%"),
-            bottom: opts.bottom || (opts.heightPx > 700 ? "3%" : "8%"),
-            roam: opts.roam !== undefined ? opts.roam : true,
-            draggable: true,
+            roam: false,
             emphasis: { focus: "adjacency", lineStyle: { width: 3, opacity: 0.95 } },
             data: nodes,
             links: eLinks,
