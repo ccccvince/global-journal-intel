@@ -1216,7 +1216,11 @@ def persist_cn_records(
                 best_cites = max(int(existing["citations"] or 0), citations)
                 best_dl = max(int(existing["downloads"] or 0), downloads)
                 ext_abs = existing["abstract"] or ""
-                if abstract and (_has_cjk(abstract) and not _has_cjk(ext_abs)):
+                if ext_abs and abstract and conn.execute(
+                        "SELECT 1 FROM cn_abstract_fills WHERE work_id=?", (wid,)).fetchone():
+                    # A different text cannot inherit a previous source's publication licence.
+                    best_abs = ext_abs
+                elif abstract and (_has_cjk(abstract) and not _has_cjk(ext_abs)):
                     best_abs = abstract
                 elif ext_abs and (_has_cjk(ext_abs) and not _has_cjk(abstract)):
                     best_abs = ext_abs

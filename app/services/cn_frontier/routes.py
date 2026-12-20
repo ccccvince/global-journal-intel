@@ -31,6 +31,8 @@ from .analytics import (
 )
 from .config import CN_LAYERS, CN_SCOPE_MODES
 from .db import get_cn_frontier_db
+from . import abstract_job
+from .abstracts import import_missing_abstracts, rollback
 from .importer import build_excel_template_bytes, import_cn_records, normalize_journal_name, reclassify_all_cn_works, resolve_cn_citation_links
 from .kg import get_cn_kg_ego, suggest_cn_kg_entities
 from .kg_views import get_cn_kg_hotspots, get_cn_kg_inst_universe, get_cn_kg_institutions, get_cn_kg_methods, get_cn_kg_publishing
@@ -65,6 +67,12 @@ def cn_frontier_meta(request: Request) -> Dict[str, Any]:
         "journals_total": int(st.get("journals_total") or 0),
     }
     return meta
+
+
+@cn_router.get("/abstract-progress")
+def cn_abstract_progress(request: Request):
+    _enforce_frontier_rate_limit(request)
+    return abstract_job.progress()
 
 
 @cn_router.get("/overview")
@@ -672,6 +680,7 @@ async def admin_cn_import(
     files: List[UploadFile] = File(...),
     default_layer: str = Form(""),
     note: str = Form(""),
+    missing_abstracts_only: bool = Form(False),
 ) -> Dict[str, Any]:
     if not files:
         raise HTTPException(status_code=400, detail="请至少选择一个导出文件")
@@ -683,7 +692,13 @@ async def admin_cn_import(
         raw = await f.read()
         if len(raw) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=400, detail=f"文件 {f.filename} 超过 50MB 限制")
-        res = import_cn_records(f.filename or "upload.txt", raw, default_layer=default_layer, note=note)
+        if missing_abstracts_only:
+            try:
+                res = await asyncio.to_thread(import_missing_abstracts, f.filename or "upload.txt", raw)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        else:
+            res = import_cn_records(f.filename or "upload.txt", raw, default_layer=default_layer, note=note)
         results.append(res)
         tot_parsed += res["total_parsed"]
         tot_ins += res["inserted"]
@@ -836,3 +851,23 @@ async def admin_cn_start_sync(
 @cn_admin_router.get("/sync-status")
 def admin_cn_sync_status() -> Dict[str, Any]:
     return get_cn_sync_status()
+
+
+@cn_admin_router.get("/abstracts")
+def admin_cn_abstract_status():
+    return abstract_job.progress(admin=True)
+
+
+@cn_admin_router.post("/abstracts")
+async def admin_cn_run_abstracts():
+    state = await asyncio.to_thread(abstract_job.claim)
+    if state:
+        asyncio.create_task(abstract_job.run(state))
+    return {"started": bool(state)}
+
+
+@cn_admin_router.post("/abstracts/rollback")
+def admin_cn_revert_abstracts(batch: str = Query(..., pattern="^[a-f0-9]{32}$")):
+    if abstract_job.progress()["running"]:
+        raise HTTPException(status_code=409, detail="请等本轮补采完成再撤回")
+    return rollback(batch)

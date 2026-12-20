@@ -2064,7 +2064,7 @@ def get_cn_compare_intl(
 
 def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode: str = "all") -> Dict[str, Any]:
     """49-journal x year coverage heatmap matrix + per-journal metadata completeness audit."""
-    key = f"qm|{from_year}|{to_year}|{data_mode}"
+    key = f"qm_abs|{from_year}|{to_year}|{data_mode}"
     cached = _cache_get(key)
     if cached:
         return cached
@@ -2171,6 +2171,7 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode:
                 "min_year": au.get("min_year") or 0,
                 "max_year": au.get("max_year") or 0,
                 "years_covered": int(au.get("years_covered") or 0),
+                "abstract_covered": int(au.get("abs_cnt") or 0),
                 "abstract_rate": _pct(int(au.get("abs_cnt") or 0)),
                 "keyword_rate": _pct(int(au.get("kw_cnt") or 0)),
                 "inst_rate": _pct(int(au.get("inst_cnt") or 0)),
@@ -2209,11 +2210,14 @@ def _works_query(layer: str = "", sort_by: str = "year_desc", **filters):
         SELECT w.id, w.title, w.journal_name, w.layer, {_CORE_TIER_EXPR} AS core_tier, w.pub_year, w.pub_date,
                w.issue, w.pages, w.column_name, w.data_tier,
                w.authors_json, w.institutions_json, w.first_institution, w.province, w.inst_type,
-               w.keywords_json, w.abstract, w.fund_raw, w.fund_level, w.citations, w.downloads,
+               w.keywords_json, CASE WHEN af.display_ok=0 THEN '' ELSE w.abstract END AS abstract,
+               af.source AS abstract_source, af.source_url AS abstract_url, af.license_url AS abstract_license,
+               af.display_ok AS abstract_public, w.fund_raw, w.fund_level, w.citations, w.downloads,
                w.doi, w.cnki_url, w.pub_relevance, w.article_type, w.research_object, w.research_orientation,
                w.disciplines_json, w.theories_json,
                ({_EFFECTIVE_SCOPE_SQL}) AS effective_scope, w.scope_reason
         {_base_from()}
+        LEFT JOIN cn_abstract_fills af ON af.work_id=w.id
         WHERE {where}
         ORDER BY {order_sql}
     """

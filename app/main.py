@@ -84,6 +84,7 @@ from .services.cn_frontier.importer import (
 )
 from .services.cn_frontier.routes import cn_admin_router, cn_router
 from .services.cn_frontier.sync import sync_cn_frontier
+from .services.cn_frontier import abstract_job
 from .services.article_reader import (
     fetch_and_cache_intel_article,
     repair_existing_google_news_urls,
@@ -520,6 +521,14 @@ async def lifespan(_: FastAPI):
                 replace_existing=True,
                 max_instances=1,
                 coalesce=True,
+            )
+        abs_hours = int(os.getenv("CN_ABSTRACT_INTERVAL_HOURS", "1"))
+        if abs_hours > 0:
+            scheduler.add_job(
+                abstract_job.scheduled, "interval", hours=abs_hours, args=[_is_active_slot],
+                next_run_time=datetime.now(timezone.utc) + timedelta(seconds=45),
+                id="cn_abstract_backfill", replace_existing=True, max_instances=1, coalesce=True,
+                misfire_grace_time=300,
             )
         scheduler.start()
         if not list_sqlite_backups():

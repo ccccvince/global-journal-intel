@@ -148,6 +148,16 @@
     return safeHttpUrl(full) || "";
   }
 
+  function cnAbstractCredit(w) {
+    if (!w.abstract_source) return "";
+    const url = safeHttpUrl(w.abstract_url || "");
+    const license = safeHttpUrl(w.abstract_license || "");
+    const source = url ? `<a class="underline" href="${esc(url)}" target="_blank" rel="noopener">查看原文</a>` : "";
+    const label = license.includes("/zero/") ? "CC0" : license.includes("/by/3.") ? "CC BY 3.0" : "CC BY 4.0";
+    const terms = license && w.abstract_public ? `<a class="underline" href="${esc(license)}" target="_blank" rel="noopener">${label}</a>` : "";
+    return `<div class="text-[11px] text-stone-500">${w.abstract_public ? "作者摘要" : "摘要仅供检索"} · ${esc(w.abstract_source)} ${source} ${terms}</div>`;
+  }
+
   function cnFormatGb7714(w) {
     const auths = (w.authors || []).filter(Boolean);
     const authStr = auths.length > 3 ? `${auths.slice(0, 3).join(", ")}, 等` : (auths.join(", ") || "佚名");
@@ -718,6 +728,7 @@
                   ${esc((w.authors || []).slice(0, 6).join("、") || "作者未详")}${w.first_institution ? ` · ${esc(w.first_institution)}` : ""}${w.province ? `（${esc(w.province)}）` : ""}
                 </div>
                 ${w.abstract ? `<p class="text-xs text-stone-600 leading-relaxed line-clamp-2">${esc(w.abstract)}</p>` : ""}
+                ${cnAbstractCredit(w)}
                 ${(w.abstract || w.keywords?.length || w.discipline_labels?.length || w.fund_raw || w.scope_reason || w.column_name) ? `<details class="text-xs text-stone-500">
                   <summary class="cursor-pointer text-[#002147] hover:underline select-none">展开详情与关键词 ▾</summary>
                   <div class="mt-1.5 space-y-1.5 pl-2.5 border-l border-[#cbd5e1]">
@@ -3657,6 +3668,7 @@
               </div>
               ${w.keywords?.length ? `<div class="flex flex-wrap gap-1">${w.keywords.map((k) => `<span class="px-1.5 py-0.5 bg-white border border-stone-200 text-[10px] text-stone-600">${esc(k)}</span>`).join("")}</div>` : ""}
               ${w.abstract ? `<p class="text-xs text-stone-600 leading-relaxed line-clamp-2">${esc(w.abstract)}</p>` : ""}
+              ${cnAbstractCredit(w)}
               ${w.fund_raw ? `<div class="text-[10px] text-[#2d6a6a]">基金：${esc(w.fund_raw)}</div>` : ""}
               ${cnRenderWorkActions(w)}
             </article>`;

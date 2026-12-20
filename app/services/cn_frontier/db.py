@@ -118,6 +118,19 @@ def init_cn_frontier_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_cn_works_fund ON cn_works(fund_level);
             CREATE INDEX IF NOT EXISTS idx_cn_works_batch ON cn_works(import_batch_id);
 
+            CREATE TABLE IF NOT EXISTS cn_abstract_fills (
+                work_id INTEGER PRIMARY KEY REFERENCES cn_works(id) ON DELETE CASCADE,
+                batch TEXT NOT NULL, source TEXT NOT NULL, source_url TEXT NOT NULL,
+                license_url TEXT NOT NULL DEFAULT '', display_ok INTEGER NOT NULL DEFAULT 0,
+                filled_at TEXT NOT NULL, before_json TEXT NOT NULL, after_hash TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_cn_abs_batch ON cn_abstract_fills(batch);
+            CREATE TABLE IF NOT EXISTS cn_abstract_attempts (
+                work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
+                source TEXT NOT NULL, reason TEXT NOT NULL, retry_at INTEGER NOT NULL,
+                PRIMARY KEY(work_id, source)
+            );
+
             CREATE TABLE IF NOT EXISTS cn_work_authors (
                 work_id INTEGER NOT NULL REFERENCES cn_works(id) ON DELETE CASCADE,
                 author_name TEXT NOT NULL,

@@ -199,6 +199,23 @@
         <div id="cn-admin-status" class="text-xs text-stone-600 bg-[#f8fafc] border border-[#cbd5e1] px-3 py-2">尚未加载国内库状态。</div>
         <div id="cn-admin-sync-runtime" class="hidden text-xs text-stone-700 bg-[#faf6f2] border border-[#ebd7cc] px-3 py-2"></div>
 
+        <details id="cn-abstract-panel" class="rounded border border-[#cbd5e1] text-xs">
+          <summary class="cursor-pointer px-3 py-2 font-semibold text-[#002147]">摘要补采管理</summary>
+          <div class="p-3 space-y-3">
+            <div class="flex gap-2 items-center flex-wrap">
+              <button type="button" id="cn-abstract-run" class="px-3 py-1.5 bg-[#002147] text-white rounded disabled:opacity-50">运行一轮</button>
+              <button type="button" id="cn-abstract-refresh" class="px-3 py-1.5 border rounded">刷新</button>
+              <span id="cn-abstract-summary" role="status"></span>
+            </div>
+            <p class="text-stone-500">优先核对生成式 AI 相关论文，每个来源每轮最多核对 20 条。只补缺失摘要，跳过题录冲突。暂停的来源会自动延后重试。</p>
+            <div id="cn-abstract-sources" class="space-y-1"></div>
+            <div id="cn-abstract-batches" class="space-y-1"></div>
+            <details><summary class="cursor-pointer text-[#002147]">按期刊查看覆盖率（2016 至 2026 年全部题录）</summary>
+              <div class="max-h-72 overflow-auto mt-2"><table class="w-full text-right"><thead class="sticky top-0 bg-[#eef3f8]"><tr><th class="text-left">刊名</th><th>总数</th><th>有摘要</th><th>缺摘要</th><th>覆盖率</th></tr></thead><tbody id="cn-abstract-coverage"></tbody></table></div>
+            </details>
+          </div>
+        </details>
+
         <!-- Multi-format Import Form -->
         <form id="form-cn-import" class="rounded bg-[#faf9f6] border border-[#e5e2dc] p-4 space-y-3 text-xs">
           <div class="font-semibold text-[#1c1917]">批量导入知网 / CSSCI / 万方导出文件（支持多选或 .zip 压缩包，单文件上限 50MB）</div>
@@ -222,8 +239,9 @@
               <input id="cn-import-note" type="text" placeholder="如：2026Q4 出版专业刊与图情交叉增补" class="mt-1 w-full px-2.5 py-2 rounded border border-stone-300 bg-white text-xs" />
             </label>
           </div>
+          <label class="flex items-start gap-2 text-stone-700"><input type="checkbox" id="cn-only-abstracts" class="mt-0.5">仅补缺失摘要，保留原有论文。摘要用于检索与分析，前台隐藏正文。每个文件最多 500 条，支持 XLSX、CSV、TXT、RIS、BibTeX。</label>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-[11px] text-stone-500">知网导出建议：检索页全选 → 导出与分析 → 导出文献 → 选 <b>RefWorks</b> 或 <b>自定义(勾选题名/作者/单位/来源/发表时间/关键词/摘要/基金/被引/下载 → Excel)</b> 直接上传即可。</div>
+            <div class="text-[11px] text-stone-500">请确认有权存储和使用所导入的数据。普通导入会公开摘要。仅补摘要请提供题名、期刊、年份、作者或相同 DOI，以及摘要。</div>
             <button type="submit" id="btn-cn-import-submit" class="px-4 py-2 rounded bg-[#002147] hover:bg-[#0c3c78] text-white font-semibold transition shrink-0">开始解析并导入</button>
           </div>
           <div id="cn-import-result" class="hidden rounded bg-white border border-emerald-200 px-3 py-2 text-xs text-emerald-800"></div>
@@ -2088,6 +2106,57 @@
     });
 
     // ==================== Chinese Domestic Frontier Admin (CN-L1~CN-L4) ====================
+    const abstractPanel = document.getElementById("cn-abstract-panel");
+    const abstractRun = document.getElementById("cn-abstract-run");
+    const abstractBase = "/api/admin/cn-frontier/abstracts";
+    let abstractPoll;
+    async function loadAbstractPanel(refreshCoverage = false) {
+      clearTimeout(abstractPoll);
+      if (!abstractPanel.open) return;
+      try {
+        const s = await api(abstractBase);
+        abstractRun.disabled = s.running;
+        document.getElementById("cn-abstract-summary").textContent =
+          `已补 ${s.total} 篇，公开 ${s.public} 篇，仅检索 ${s.total - s.public} 篇。` +
+          (s.running ? ` 正在核对 ${s.current}` : ` 最近完成 ${s.finished_at || "尚未运行"}`);
+        const reasons = {verification:"来源要求验证",robots_denied:"来源限制自动访问",robots_invalid:"抓取规则不可读",
+          external_redirect:"站外跳转",unrecognized_issue:"目录格式变化",internal_error:"处理异常",http_429:"请求过于频繁"};
+        document.getElementById("cn-abstract-sources").innerHTML = Object.entries(s.sources).map(([name,v]) => {
+          const retry = v.retry_at ? new Date(v.retry_at * 1000).toLocaleString() : "";
+          return `<p><b>${esc(name)}</b>　核对 ${v.attempted || 0}　补入 ${v.updated || 0}　题录冲突 ${v.mismatch || 0}　缺有效摘要 ${v.no_abstract || 0}　${esc(v.checked_at || "")}
+            ${v.error ? `<span class="text-amber-800">${esc(reasons[v.error] || v.error)}，${esc(retry)} 后重试</span>` : ""}</p>`;
+        }).join("");
+        document.getElementById("cn-abstract-batches").innerHTML = s.batches.map(b =>
+          `<div class="border-t py-1">${esc(b.filled_at)}　${esc(b.sources)}　${b.total} 篇
+            ${s.running ? "" : `<button type="button" data-batch="${esc(b.batch)}" class="underline text-[#bf462b]">撤回此批</button>`}</div>`
+        ).join("");
+        if (s.running) abstractPoll = setTimeout(() => loadAbstractPanel(false), 8000);
+        if (refreshCoverage || !s.running) {
+          const q = await api("/api/cn-frontier/quality-matrix?from_year=2016&to_year=2026");
+          document.getElementById("cn-abstract-coverage").innerHTML = q.journals.map(j =>
+            `<tr class="border-b"><td class="text-left py-1">${esc(j.name)}</td><td>${j.raw_works}</td><td>${j.abstract_covered}</td><td>${j.raw_works - j.abstract_covered}</td><td>${j.raw_works ? (100*j.abstract_rate).toFixed(1)+"%" : "—"}</td></tr>`
+          ).join("");
+        }
+      } catch (err) { toast(err.message, true); }
+    }
+    abstractPanel.addEventListener("toggle", () => loadAbstractPanel(true));
+    document.getElementById("cn-abstract-refresh").onclick = () => loadAbstractPanel(true);
+    abstractRun.onclick = async () => {
+      abstractRun.disabled = true;
+      try { await api(abstractBase, {method:"POST"}); }
+      catch (err) { toast(err.message, true); abstractRun.disabled = false; }
+      await loadAbstractPanel();
+    };
+    document.getElementById("cn-abstract-batches").onclick = async (e) => {
+      const id = e.target.dataset.batch;
+      if (!id || !confirm("撤回这批摘要及其分类变更？后续已编辑的论文将保留。")) return;
+      try {
+        const r = await api(abstractBase + "/rollback?batch=" + encodeURIComponent(id), {method:"POST"});
+        toast(`已撤回 ${r.restored} 条，保留 ${r.skipped} 条后续编辑`);
+        await loadAbstractPanel(true);
+      } catch (err) { toast(err.message, true); }
+    };
+
     let cnSyncPollTimer = null;
     async function loadCnFrontierAdmin() {
       try {
@@ -2207,11 +2276,14 @@
         for (const f of input.files) fd.append("files", f);
         fd.append("default_layer", document.getElementById("cn-import-default-layer").value);
         fd.append("note", document.getElementById("cn-import-note").value);
+        const onlyAbstracts = document.getElementById("cn-only-abstracts").checked;
+        fd.append("missing_abstracts_only", String(onlyAbstracts));
         const res = await api("/api/admin/cn-frontier/import", { method: "POST", body: fd });
         out.classList.remove("hidden");
         out.innerHTML = `导入完成（${res.files} 个文件）：共解析 <b>${res.total_parsed}</b> 条，新增 <b>${res.inserted}</b> 篇，去重更新 <b>${res.updated}</b> 篇，跳过 <b>${res.skipped}</b> 条。前往前台 <a href="/#cn-frontier" target="_blank" class="underline font-semibold">中国出版学研究工作区 ↗</a> 查看图表！`;
         input.value = "";
-        toast(`成功导入 ${res.inserted} 篇新文献`);
+        toast(onlyAbstracts ? `补入 ${res.updated} 篇摘要` : `成功导入 ${res.inserted} 篇新文献`);
+        if (onlyAbstracts) loadAbstractPanel(true);
         loadCnFrontierAdmin();
       } catch (err) {
         toast(err.message, true);
