@@ -934,31 +934,27 @@
 
     <!-- ==================== TAB 5: 出版学前沿 (Global Publishing Studies Frontier) ==================== -->
     <section id="panel-frontier" class="main-panel hidden">
-      <!-- Clean White Report Header + Breadcrumb (IET Report Style) -->
-      <div class="bg-white">
-        <div class="max-w-7xl mx-auto px-3 sm:px-6 pt-5 sm:pt-8 pb-4 sm:pb-5">
-          <div class="inst-breadcrumb mb-3">
-            <button type="button" onclick="switchMainTab('journals')">首页</button>
-            <span>&gt;</span>
-            <span>出版学前沿</span>
-          </div>
-          <div class="flex flex-wrap items-end justify-between gap-2 sm:gap-4">
-            <div class="min-w-0">
-              <h2 id="frontier-main-heading" class="inst-heading text-xl sm:text-2xl">出版学研究工作区</h2>
-              <p id="frontier-main-desc" class="hidden sm:block text-xs text-[#4b5563] mt-1.5 max-w-2xl">16 种国际英语期刊（L1 核心 6 刊 + L2 交叉 10 刊），支持前沿分析、文献下钻与数据导出。</p>
-            </div>
-            <div class="flex items-center gap-2 max-w-full">
-              <span id="frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">加载中…</span>
-              <span id="cn-frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">加载中…</span>
-              <div class="text-[11px] text-[#4b5563] font-mono truncate max-w-full" id="frontier-snapshot-label">尚未同步文献</div>
-              <div class="hidden text-[11px] text-[#4b5563] font-mono truncate max-w-full" id="cn-frontier-snapshot-label">加载国内库…</div>
-            </div>
+      <!-- Compact Single-Row Workspace Header (Preserves Navy/Serif Academic Style) -->
+      <div class="bg-white border-b border-[#e5e2dc]">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <h2 id="frontier-main-heading" class="inst-heading text-lg sm:text-xl whitespace-nowrap">国际出版学研究工作区</h2>
+            <span id="frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">加载中…</span>
+            <span id="cn-frontier-loading-indicator" class="hidden px-2 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[11px] font-medium whitespace-nowrap">加载中…</span>
+            <button type="button" id="frontier-desc-btn" aria-expanded="false" class="text-xs text-[#4b5563] hover:text-[#002147] whitespace-nowrap">说明 ▾</button>
           </div>
           <!-- Dual Workspace Switcher: International vs Chinese Domestic -->
-          <div class="mt-3 flex flex-wrap items-center gap-2">
-            <div class="inline-flex max-w-full border border-[#cbd5e1] bg-[#f8fafc] text-xs font-semibold">
-              <button type="button" data-frontier-region="intl" onclick="switchFrontierRegion('intl')" class="frontier-region-btn px-3 sm:px-4 py-1.5 bg-[#002147] text-white transition whitespace-nowrap"><span class="sm:hidden">国际（16 刊）</span><span class="hidden sm:inline">国际出版学研究工作区（L1+L2 · 16 刊）</span></button>
-              <button type="button" data-frontier-region="cn" onclick="switchFrontierRegion('cn')" class="frontier-region-btn px-3 sm:px-4 py-1.5 text-[#374151] hover:bg-white transition whitespace-nowrap"><span class="sm:hidden">中国（50 刊）</span><span class="hidden sm:inline">中国出版学研究工作区（CN-L1～L4 · 50 刊）</span></button>
+          <div class="inline-flex max-w-full border border-[#cbd5e1] bg-[#f8fafc] text-xs font-semibold shrink-0">
+            <button type="button" data-frontier-region="intl" onclick="switchFrontierRegion('intl')" class="frontier-region-btn px-3 sm:px-4 py-1.5 bg-[#002147] text-white transition whitespace-nowrap"><span class="sm:hidden">国际</span><span class="hidden sm:inline">国际（16 刊）</span></button>
+            <button type="button" data-frontier-region="cn" onclick="switchFrontierRegion('cn')" class="frontier-region-btn px-3 sm:px-4 py-1.5 text-[#374151] transition whitespace-nowrap"><span class="sm:hidden">中国</span><span class="hidden sm:inline">中国（50 刊）</span></button>
+          </div>
+        </div>
+        <div id="frontier-desc-drawer" class="hidden border-t border-[#e5e2dc] bg-[#f8fafc]">
+          <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4b5563]">
+            <p id="frontier-main-desc" class="min-w-0">16 种国际英语核心与交叉期刊（L1 核心 6 刊 + L2 交叉 10 刊），支持前沿分析、文献下钻与数据导出。</p>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-[11px] text-[#4b5563] font-mono" id="frontier-snapshot-label">尚未同步文献</span>
+              <span class="hidden text-[11px] text-[#4b5563] font-mono" id="cn-frontier-snapshot-label">加载国内库…</span>
             </div>
           </div>
         </div>
@@ -966,106 +962,86 @@
 
       <!-- ============ WORKSPACE A: INTERNATIONAL FRONTIER (L1+L2) ============ -->
       <div id="frontier-workspace-intl">
-      <!-- Full-Bleed Cool-Gray Slice & Export Band (IET Events Filter Strip Style) -->
+      <!-- Single-Row Compact Filter Band + Collapsible Advanced Filters -->
       <div class="inst-filter-band">
-        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4">
-          <!-- Mobile Compact Filter Summary & Toggle (< sm) -->
-          <div class="sm:hidden flex items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
-              <button type="button" data-year-preset="2000-2026" class="frontier-year-preset px-2.5 py-1 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap transition">2000–2026</button>
-              <button type="button" data-year-preset="2016-2026" class="frontier-year-preset px-2.5 py-1 border border-[#002147] bg-[#002147] text-white font-medium whitespace-nowrap transition">2016–2026</button>
-              <button type="button" data-year-preset="2021-2026" class="frontier-year-preset px-2.5 py-1 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap transition">2021–2026</button>
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <select id="frontier-scope" aria-label="语料口径" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="filtered">L1+L2 过滤（推荐）</option>
+                <option value="strict">严格 L1 核心刊</option>
+                <option value="reference">全量 L1+L2 参照</option>
+              </select>
+              <div class="inline-flex items-center border border-[#cbd5e1] bg-white">
+                <input id="frontier-from" aria-label="起始年" type="number" min="1980" max="2100" value="2016" style="width:4rem" class="px-2 py-1.5 text-xs text-center text-[#111827] focus:outline-none" />
+                <span class="text-stone-400">–</span>
+                <input id="frontier-to" aria-label="结束年" type="number" min="1980" max="2100" value="2026" style="width:4rem" class="px-2 py-1.5 text-xs text-center text-[#111827] focus:outline-none" />
+              </div>
+              <div class="hidden lg:flex items-center gap-1">
+                <button type="button" data-year-preset="2016-2026" class="frontier-year-preset px-2 py-1.5 border border-[#002147] bg-[#002147] text-white text-xs font-medium transition whitespace-nowrap">2016–2026</button>
+                <button type="button" data-year-preset="2021-2026" class="frontier-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-xs transition whitespace-nowrap">2021–2026</button>
+                <button type="button" data-year-preset="2000-2026" class="frontier-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-xs transition whitespace-nowrap">2000–2026</button>
+              </div>
+              <button type="button" id="frontier-mobile-filter-toggle" aria-expanded="false" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition whitespace-nowrap">更多筛选 ▾</button>
+              <button type="button" id="frontier-apply" class="px-3 py-1.5 bg-[#111827] hover:bg-[#002147] text-white text-xs font-semibold transition whitespace-nowrap">应用</button>
             </div>
-            <button type="button" id="frontier-mobile-filter-toggle" aria-expanded="false" class="px-2.5 py-1 border border-[#111827] bg-white text-[#111827] font-medium whitespace-nowrap shrink-0">
-              筛选与导出 ▾
-            </button>
+            <div class="flex items-center gap-1.5 text-xs">
+              <button type="button" id="frontier-export-csv" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition whitespace-nowrap">CSV</button>
+              <button type="button" id="frontier-export-bib" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition whitespace-nowrap">BibTeX</button>
+            </div>
           </div>
 
-          <!-- Global Slice Ribbon (Collapsible on Mobile, Always Visible on >= sm) -->
-          <div id="frontier-filter-drawer" class="hidden sm:block">
-            <div class="mt-3 sm:mt-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 items-end" id="frontier-filters">
-              <label class="text-[11px] font-medium text-[#374151]">语料口径
-                <select id="frontier-scope" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="filtered">L1+L2 过滤（推荐）</option>
-                  <option value="strict">严格 L1 核心刊</option>
-                  <option value="reference">全量 L1+L2 参照</option>
-                </select>
-              </label>
-              <label class="text-[11px] font-medium text-[#374151]">起始年
-                <input id="frontier-from" type="number" min="1980" max="2100" value="2016" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]" />
-              </label>
-              <label class="text-[11px] font-medium text-[#374151]">结束年
-                <input id="frontier-to" type="number" min="1980" max="2100" value="2026" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]" />
-              </label>
-              <label class="text-[11px] font-medium text-[#374151]">文献类型
-                <select id="frontier-types" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="article,review">研究论文 + 综述（默认）</option>
-                  <option value="article,review,editorial,book-review">含社论与书评</option>
-                </select>
-              </label>
-              <label class="text-[11px] font-medium text-[#374151]">研究取向
-                <select id="frontier-orientation" class="mt-1 w-full px-2 sm:px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="">全部研究取向</option>
-                  <option value="practice_workflow">实践案例与工作流</option>
-                  <option value="policy_industry_governance">政策与行业治理</option>
-                  <option value="empirical_publishing_system">出版系统实证</option>
-                  <option value="theory_critique">理论建构与批判</option>
-                </select>
-              </label>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button id="frontier-apply" class="flex-1 px-4 py-2 bg-[#111827] hover:bg-[#002147] text-white text-xs font-semibold transition">应用切片</button>
+          <!-- Collapsible Advanced Slice Options (hidden by default for clean above-the-fold charts) -->
+          <div id="frontier-filter-drawer" class="hidden pt-2 border-t border-[#d1d5db] space-y-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="lg:hidden inline-flex items-center gap-1">
+                <button type="button" data-year-preset="2016-2026" class="frontier-year-preset px-2 py-1 border border-[#002147] bg-[#002147] text-white text-xs font-medium transition whitespace-nowrap">2016–2026（11年）</button>
+                <button type="button" data-year-preset="2021-2026" class="frontier-year-preset px-2 py-1 border border-[#cbd5e1] bg-white text-[#374151] text-xs transition whitespace-nowrap">2021–2026（6年）</button>
+                <button type="button" data-year-preset="2000-2026" class="frontier-year-preset px-2 py-1 border border-[#cbd5e1] bg-white text-[#374151] text-xs transition whitespace-nowrap">2000–2026</button>
               </div>
-            </div>
-
-            <div class="mt-3 pt-3 border-t border-[#d1d5db] space-y-2.5 text-xs">
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <div class="hidden sm:inline-flex items-center gap-1">
-                  <span class="text-[#4b5563]">时间窗：</span>
-                  <button type="button" data-year-preset="2000-2026" class="frontier-year-preset px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">2000–2026 全历史</button>
-                  <button type="button" data-year-preset="2016-2026" class="frontier-year-preset px-2.5 py-1 border border-[#002147] bg-[#002147] text-white font-medium transition">2016–2026（11年）</button>
-                  <button type="button" data-year-preset="2021-2026" class="frontier-year-preset px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">2021–2026（6年）</button>
-                </div>
-                <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
-                  <input id="frontier-exclude-pub" type="checkbox" class="accent-[#002147]" />
-                  <span>排除 <i>Publications</i></span>
-                </label>
-                <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
-                  <input id="frontier-exclude-bh" type="checkbox" class="accent-[#002147]" />
-                  <span>排除书籍史（仅看当代）</span>
-                </label>
-              </div>
-              <div class="pt-2.5 border-t border-[#d1d5db]/80 flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <select id="frontier-domain" class="w-full sm:w-auto px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                    <option value="">全部 9 大出版学领域</option>
-                    <option value="D01">D01 出版基础理论</option>
-                    <option value="D02">D02 编辑与内容生产</option>
-                    <option value="D03">D03 出版物制作与复制</option>
-                    <option value="D04">D04 发行与市场营销</option>
-                    <option value="D05">D05 出版经营与管理</option>
-                    <option value="D06">D06 出版史与出版文化</option>
-                    <option value="D07">D07 出版法规与伦理</option>
-                    <option value="D08">D08 数字出版与融合出版</option>
-                    <option value="D09">D09 出版教育与人才培养</option>
-                  </select>
-                  <select id="frontier-method" class="w-full sm:w-auto px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                    <option value="">全部 8 类研究方法</option>
-                    <option value="M01">M01 文献计量与引文分析</option>
-                    <option value="M02">M02 数据库审计与平台抓取</option>
-                    <option value="M03">M03 问卷调查与访谈研究</option>
-                    <option value="M04">M04 案例研究与民族志</option>
-                    <option value="M05">M05 内容、话语与政策文本分析</option>
-                    <option value="M06">M06 量化统计、回归与实验审计</option>
-                    <option value="M07">M07 系统综述与元分析</option>
-                    <option value="M08">M08 史料档案与理论概念建构</option>
-                  </select>
-                </div>
-                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <button id="frontier-export-csv" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 CSV</button>
-                  <button id="frontier-export-bib" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">导出 BibTeX</button>
-                  <button id="frontier-export-prisma" class="px-3 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">PRISMA 审计表</button>
-                </div>
-              </div>
+              <select id="frontier-types" aria-label="文献类型" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="article,review">研究论文 + 综述（默认）</option>
+                <option value="article,review,editorial,book-review">含社论与书评</option>
+              </select>
+              <select id="frontier-orientation" aria-label="研究取向" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部研究取向</option>
+                <option value="practice_workflow">实践案例与工作流</option>
+                <option value="policy_industry_governance">政策与行业治理</option>
+                <option value="empirical_publishing_system">出版系统实证</option>
+                <option value="theory_critique">理论建构与批判</option>
+              </select>
+              <select id="frontier-domain" aria-label="出版学领域" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部 9 大出版学领域</option>
+                <option value="D01">D01 出版基础理论</option>
+                <option value="D02">D02 编辑与内容生产</option>
+                <option value="D03">D03 出版物制作与复制</option>
+                <option value="D04">D04 发行与市场营销</option>
+                <option value="D05">D05 出版经营与管理</option>
+                <option value="D06">D06 出版史与出版文化</option>
+                <option value="D07">D07 出版法规与伦理</option>
+                <option value="D08">D08 数字出版与融合出版</option>
+                <option value="D09">D09 出版教育与人才培养</option>
+              </select>
+              <select id="frontier-method" aria-label="研究方法" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部 8 类研究方法</option>
+                <option value="M01">M01 文献计量与引文分析</option>
+                <option value="M02">M02 数据库审计与平台抓取</option>
+                <option value="M03">M03 问卷调查与访谈研究</option>
+                <option value="M04">M04 案例研究与民族志</option>
+                <option value="M05">M05 内容、话语与政策文本分析</option>
+                <option value="M06">M06 量化统计、回归与实验审计</option>
+                <option value="M07">M07 系统综述与元分析</option>
+                <option value="M08">M08 史料档案与理论概念建构</option>
+              </select>
+              <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
+                <input id="frontier-exclude-pub" type="checkbox" class="accent-[#002147]" />
+                <span>排除 <i>Publications</i></span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none">
+                <input id="frontier-exclude-bh" type="checkbox" class="accent-[#002147]" />
+                <span>排除书籍史</span>
+              </label>
+              <button type="button" id="frontier-export-prisma" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition whitespace-nowrap">PRISMA 审计表</button>
             </div>
           </div>
         </div>
@@ -1074,7 +1050,7 @@
       <!-- 8 Sub-View Navigation (Aligned strictly to max-w-7xl container; Sticky on Mobile & Desktop) -->
       <div class="sticky top-0 lg:top-[48px] z-20 bg-white border-b border-[#d1d5db]">
         <div class="max-w-7xl mx-auto px-3 sm:px-6">
-          <div class="py-2.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar text-xs">
+          <div class="py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
             <button data-frontier-view="overview" class="frontier-sub-btn sub-tab-active px-3.5 py-1.5 border whitespace-nowrap shrink-0">总览与界定</button>
             <button data-frontier-view="journals" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">期刊与前沿</button>
             <button data-frontier-view="countries" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">国家与议题</button>
@@ -1087,26 +1063,57 @@
         </div>
       </div>
 
-      <div class="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 space-y-5">
+      <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 space-y-3">
         <!-- View 1: Overview & PRISMA -->
-        <div id="frontier-view-overview" class="frontier-view space-y-4 sm:space-y-5">
-          <div id="frontier-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3"></div>
-          <div class="grid lg:grid-cols-12 gap-4">
-            <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-              <div class="flex items-center justify-between gap-2">
-                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">可审计 PRISMA 筛库漏斗</h3>
-                <a href="#frontier-l1-l2-standards" class="text-[11px] text-[#bf462b] hover:underline shrink-0">查看 L1+L2 期刊与标准 ↓</a>
+        <div id="frontier-view-overview" class="frontier-view space-y-3">
+          <div id="frontier-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5"></div>
+          <details id="frontier-summary-details" class="bg-white border border-[#cbd5e1]">
+            <summary class="px-3.5 py-2 cursor-pointer flex flex-wrap items-center justify-between gap-2 text-xs text-[#111827] hover:bg-stone-50 select-none">
+              <span class="font-semibold">数据覆盖与筛选口径说明</span>
+              <span id="frontier-summary-inline" class="text-xs text-[#4b5563]">展开查看明细 ▾</span>
+            </summary>
+            <div class="px-3.5 pb-3 pt-2 border-t border-stone-200 space-y-2 text-xs text-[#374151]">
+              <div id="frontier-kpi-details" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+              <div class="flex flex-wrap items-center gap-3 text-xs">
+                <span class="text-[#4b5563]">时间窗包含起止年（2016–2026 为 11 年，2021–2026 为 6 年）。</span>
+                <a href="#frontier-l1-l2-standards" onclick="const el=document.getElementById('frontier-l1-l2-standards');if(el)el.open=true;" class="text-[#002147] hover:underline font-medium">查看 L1+L2 期刊与筛选标准 ↓</a>
               </div>
-              <div id="frontier-prisma" class="mt-3 sm:mt-4 space-y-3"></div>
-              <div id="frontier-layer-purity" class="mt-4 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
             </div>
-            <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5" data-chart-id="overview_annual">
+          </details>
+          <div class="grid lg:grid-cols-2 gap-3">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5" data-chart-id="overview_annual">
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">年度发文量与全局被引演进</h3>
-              <div id="frontier-annual-chart" class="h-64 sm:h-72 mt-3 w-full"></div>
+              <div id="frontier-annual-chart" class="h-64 mt-2 w-full"></div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">出版学 9 大领域分布</h3>
+                <span class="text-xs text-stone-400">规则 v0.6.0</span>
+              </div>
+              <div id="frontier-domains" class="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
             </div>
           </div>
-          <!-- Methodological Transparency: L1+L2 Journal Catalog, Selection Criteria & Concept Boundary -->
-          <div id="frontier-l1-l2-standards" class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 space-y-4">
+          <div class="grid lg:grid-cols-12 gap-3">
+            <div class="lg:col-span-5 bg-white border border-[#e5e2dc] rounded p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">可审计 PRISMA 筛库漏斗</h3>
+                <a href="#frontier-l1-l2-standards" onclick="const el=document.getElementById('frontier-l1-l2-standards');if(el)el.open=true;" class="text-xs text-[#bf462b] hover:underline shrink-0">期刊与标准 ↓</a>
+              </div>
+              <div id="frontier-prisma" class="mt-3 space-y-2.5"></div>
+              <div id="frontier-layer-purity" class="mt-3 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
+            </div>
+            <div class="lg:col-span-7 bg-white border border-[#e5e2dc] rounded p-3.5">
+              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究取向分布</h3>
+              <div id="frontier-orientations" class="mt-3 space-y-2.5"></div>
+            </div>
+          </div>
+          <!-- Methodological Transparency: Collapsible L1+L2 Journal Catalog, Selection Criteria & Concept Boundary -->
+          <details id="frontier-l1-l2-standards" class="bg-white border border-[#e5e2dc] rounded">
+            <summary class="px-4 py-3 cursor-pointer flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#111827] hover:bg-stone-50 select-none">
+              <span>期刊范围与筛选标准（L1 核心 6 刊 + L2 交叉 10 刊 · 概念边界与盲审信度）</span>
+              <span class="font-mono text-[#4b5563]">展开 ▾</span>
+            </summary>
+            <div class="p-3.5 sm:p-5 border-t border-[#e5e2dc] space-y-4">
             <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#e5e2dc] pb-3">
               <div>
                 <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CORPUS METHODOLOGY</div>
@@ -1203,46 +1210,27 @@
               <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><span class="font-semibold text-[#1c1917]">严格 L1 核心刊：</span>只统计 6 种国际出版学专业期刊，用来检验结论是否稳健。</div>
               <div class="rounded bg-stone-50 border border-stone-200 px-3 py-2"><span class="font-semibold text-[#1b2a4a]">全量 L1+L2 参照：</span>包含 16 种期刊入库的全部文献，便于对比筛选前后的数量变化。</div>
             </div>
-          </div>
-
-          <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">出版学 9 大领域分布</h3>
-                <p class="text-[11px] text-stone-400 mt-0.5">按出版学常见分支做多标签统计，点击任意卡片查看对应论文</p>
-              </div>
-              <span class="text-[11px] text-stone-400">规则 v0.6.0</span>
             </div>
-            <div id="frontier-domains" class="mt-3 sm:mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3"></div>
-          </div>
-          <div class="grid lg:grid-cols-2 gap-4">
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+          </details>
+
+          <div class="grid lg:grid-cols-2 gap-3">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">9 大领域 × 4 类研究取向交叉矩阵</h3>
-                <span class="sm:hidden text-[10px] text-stone-400">左右滑动 →</span>
+                <span class="sm:hidden text-xs text-stone-400">左右滑动 →</span>
               </div>
-              <p class="text-[11px] text-stone-400 mt-0.5">观察各出版学领域偏向实践案例、政策治理、实证检验还是理论建构；点击单元格下钻论文</p>
               <div class="overflow-x-auto -mx-1 px-1">
-                <div id="frontier-dom-ori-chart" class="h-72 sm:h-80 mt-3 w-full min-w-[460px]"></div>
+                <div id="frontier-dom-ori-chart" class="h-72 sm:h-80 mt-2 w-full min-w-[460px]"></div>
               </div>
             </div>
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5">
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究取向年度演进（方法论迁移）</h3>
-              <p class="text-[11px] text-stone-400 mt-0.5">追踪出版学研究从个案实践向实证系统与理论批判的年度占比变化</p>
-              <div id="frontier-ori-annual-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+              <div id="frontier-ori-annual-chart" class="h-72 sm:h-80 mt-2 w-full"></div>
             </div>
           </div>
-          <div class="grid lg:grid-cols-2 gap-4">
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">研究取向分布</h3>
-              <p class="text-[11px] text-stone-400 mt-0.5">按研究问题落点（实践、政策、系统实证、理论）统计，点击查看对应论文</p>
-              <div id="frontier-orientations" class="mt-3 space-y-2.5"></div>
-            </div>
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">作者机构国家 Top 15（按去重论文数）</h3>
-              <p class="text-[11px] text-stone-400 mt-0.5">点击任意国家可查看其出版学论文列表</p>
-              <div id="frontier-countries" class="mt-3 space-y-2"></div>
-            </div>
+          <div class="bg-white border border-[#e5e2dc] rounded p-3.5">
+            <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">作者机构国家 Top 15（按去重论文数）</h3>
+            <div id="frontier-countries" class="mt-2.5 grid sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
           </div>
         </div>
 
@@ -1708,7 +1696,7 @@
       <div id="frontier-workspace-cn" class="hidden">
         <!-- Single-Row Compact Toolbar + Collapsible Advanced Filters -->
         <div class="inst-filter-band">
-          <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 space-y-2">
+          <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <select id="cn-frontier-scope" aria-label="语料范围" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
@@ -1720,39 +1708,44 @@
                   <option value="core_only">仅 L1 核心刊</option>
                   <option value="all_raw">原始全库（含非研究条目）</option>
                 </select>
-                <select id="cn-frontier-index-tier" aria-label="评价层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="">全部层级（C刊/北核/其他）</option>
-                  <option value="cssci">CSSCI 来源刊（31 刊）</option>
-                  <option value="pkucore">北大核心全量（32 刊）</option>
-                  <option value="pkucore_only">仅北核 / CSSCI 扩（4 刊）</option>
-                  <option value="general">其他（非 CSSCI / 非北核，15 刊）</option>
-                </select>
-                <select id="cn-frontier-data-mode" aria-label="数据层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
-                  <option value="all">全部数据（含目录补采）</option>
-                  <option value="full_meta">仅详情题录（字段可能缺失）</option>
-                </select>
                 <div class="inline-flex items-center border border-[#cbd5e1] bg-white">
                   <input id="cn-frontier-from" aria-label="起始年" type="number" min="1980" max="2100" value="2016" style="width:4rem" class="px-2 py-1.5 text-xs text-center text-[#111827] focus:outline-none" />
                   <span class="text-stone-400">–</span>
                   <input id="cn-frontier-to" aria-label="结束年" type="number" min="1980" max="2100" value="2026" style="width:4rem" class="px-2 py-1.5 text-xs text-center text-[#111827] focus:outline-none" />
                 </div>
-                <div class="hidden md:inline-flex items-center gap-1">
-                  <button type="button" data-cn-year-preset="2016-2026" class="cn-year-preset px-2 py-1.5 border border-[#002147] bg-[#002147] text-white text-[11px] font-medium transition">2016–2026（11年）</button>
-                  <button type="button" data-cn-year-preset="2021-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-[11px] transition">2021–2026（6年）</button>
-                  <button type="button" data-cn-year-preset="2006-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-[11px] transition">2006–2026 全历史</button>
+                <div class="hidden lg:flex items-center gap-1">
+                  <button type="button" data-cn-year-preset="2016-2026" class="cn-year-preset px-2 py-1.5 border border-[#002147] bg-[#002147] text-white text-xs font-medium transition whitespace-nowrap">2016–2026</button>
+                  <button type="button" data-cn-year-preset="2021-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-xs transition whitespace-nowrap">2021–2026</button>
+                  <button type="button" data-cn-year-preset="2006-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-xs transition whitespace-nowrap">2006–2026</button>
                 </div>
-                <button type="button" id="cn-filter-more-btn" aria-expanded="false" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">更多筛选 ▾</button>
-                <button type="button" id="cn-frontier-apply" class="px-3 py-1.5 bg-[#111827] hover:bg-[#002147] text-white font-semibold transition">应用</button>
+                <button type="button" id="cn-filter-more-btn" aria-expanded="false" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition whitespace-nowrap">更多筛选 ▾</button>
+                <button type="button" id="cn-frontier-apply" class="px-3 py-1.5 bg-[#111827] hover:bg-[#002147] text-white text-xs font-semibold transition whitespace-nowrap">应用</button>
               </div>
-              <div class="flex items-center gap-1.5 text-[11px]">
-                <button type="button" id="cn-export-csv" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">CSV</button>
-                <button type="button" id="cn-export-bib" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition">BibTeX</button>
-                <a href="/admin#sec-cn-frontier" class="px-2.5 py-1.5 text-[#002147] hover:underline font-medium">后台</a>
+              <div class="flex items-center gap-1.5 text-xs">
+                <button type="button" id="cn-export-csv" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition whitespace-nowrap">CSV</button>
+                <button type="button" id="cn-export-bib" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition whitespace-nowrap">BibTeX</button>
+                <a href="/admin#sec-cn-frontier" class="px-2 py-1.5 text-[#002147] hover:underline font-medium whitespace-nowrap">后台</a>
               </div>
             </div>
 
             <!-- Collapsible Advanced Filters (hidden by default for clean UI) -->
             <div id="cn-filter-more-panel" class="hidden pt-2 border-t border-[#d1d5db] flex flex-wrap items-center gap-2 text-xs">
+              <div class="lg:hidden inline-flex items-center gap-1">
+                <button type="button" data-cn-year-preset="2016-2026" class="cn-year-preset px-2 py-1 border border-[#002147] bg-[#002147] text-white text-xs font-medium transition whitespace-nowrap">2016–2026（11年）</button>
+                <button type="button" data-cn-year-preset="2021-2026" class="cn-year-preset px-2 py-1 border border-[#cbd5e1] bg-white text-[#374151] text-xs transition whitespace-nowrap">2021–2026（6年）</button>
+                <button type="button" data-cn-year-preset="2006-2026" class="cn-year-preset px-2 py-1 border border-[#cbd5e1] bg-white text-[#374151] text-xs transition whitespace-nowrap">2006–2026</button>
+              </div>
+              <select id="cn-frontier-index-tier" aria-label="评价层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部层级（C刊/北核/其他）</option>
+                <option value="cssci">CSSCI 来源刊（31 刊）</option>
+                <option value="pkucore">北大核心全量（32 刊）</option>
+                <option value="pkucore_only">仅北核 / CSSCI 扩（4 刊）</option>
+                <option value="general">其他（非 CSSCI / 非北核，15 刊）</option>
+              </select>
+              <select id="cn-frontier-data-mode" aria-label="数据层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="all">全部数据（含目录补采）</option>
+                <option value="full_meta">仅详情题录（字段可能缺失）</option>
+              </select>
               <select id="cn-frontier-domain" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
                 <option value="">全部 8 大领域</option>
                 <option value="CD01">CD01 出版基础理论与学科建设</option>
@@ -1798,10 +1791,10 @@
           </div>
         </div>
 
-        <div id="cn-scope-note" class="hidden max-w-7xl mx-auto px-3 sm:px-6 py-2 text-xs text-[#4b5563]" role="status"></div>
+        <div id="cn-scope-note" class="hidden max-w-7xl mx-auto px-3 sm:px-6 py-1.5 text-xs text-[#4b5563]" role="status"></div>
         <div class="sticky top-0 lg:top-[48px] z-20 bg-white border-b border-[#d1d5db]">
           <div class="max-w-7xl mx-auto px-3 sm:px-6">
-            <div class="py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+            <div class="py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
               <button type="button" data-cn-view="overview" class="cn-frontier-sub-btn sub-tab-active px-3.5 py-1.5 border whitespace-nowrap shrink-0">概览</button>
               <button type="button" data-cn-view="search" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">文献检索</button>
               <button type="button" data-cn-view="positioning" class="cn-frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">学科定位</button>
@@ -1815,7 +1808,7 @@
           </div>
         </div>
 
-        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 space-y-3">
           <!-- Empty-Corpus Guide Banner (shown only when DB is empty) -->
           <div id="cn-empty-guide" class="hidden inst-callout px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div>
@@ -1826,47 +1819,71 @@
           </div>
 
           <!-- ==================== CN View 1: 概览 ==================== -->
-          <div id="cn-frontier-view-overview" class="cn-frontier-view space-y-4">
-            <!-- 4 Clean KPI Cards -->
-            <div id="cn-frontier-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+          <div id="cn-frontier-view-overview" class="cn-frontier-view space-y-3">
+            <!-- 4 Clean KPI Cards (Numbers only; details inside collapsible bar below) -->
+            <div id="cn-frontier-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
 
-            <!-- Compact 4-Metric Diagnostic Bar -->
-            <div id="cn-diagnostic-board" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs"></div>
-
-            <!-- Annual Trend + Paper-Level PRISMA -->
-            <div class="grid lg:grid-cols-12 gap-4">
-              <div class="lg:col-span-7 bg-white border border-[#cbd5e1] p-4">
-                <div class="flex items-center justify-between gap-2">
-                  <h3 class="font-editorial text-sm font-bold text-[#111827]">年度文献分布（四层渠道）</h3>
-                  <button type="button" data-cn-jump-view="quality" class="text-[11px] text-[#002147] hover:underline">逐刊覆盖 →</button>
-                </div>
-                <div id="cn-annual-chart" class="h-64 mt-3 w-full"></div>
+            <!-- 1 Collapsible Coverage & Research Scope Bar (replaces 4 colored diagnostic blocks) -->
+            <details id="cn-summary-details" class="bg-white border border-[#cbd5e1]">
+              <summary class="px-3.5 py-2 cursor-pointer flex flex-wrap items-center justify-between gap-2 text-xs text-[#111827] hover:bg-stone-50 select-none">
+                <span class="font-semibold">数据覆盖与研究口径说明</span>
+                <span id="cn-summary-inline" class="text-xs text-[#4b5563]">展开查看诊断与覆盖率 ▾</span>
+              </summary>
+              <div class="px-3.5 pb-3 pt-2.5 border-t border-stone-200 space-y-2.5">
+                <div id="cn-kpi-details" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs text-[#374151]"></div>
+                <div id="cn-diagnostic-board" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs"></div>
               </div>
-              <div class="lg:col-span-5 bg-white border border-[#cbd5e1] p-4">
+            </details>
+
+            <!-- Row 1 Charts: Annual Output | 8 Research Domains (starts above the fold ~445px) -->
+            <div class="grid lg:grid-cols-2 gap-3">
+              <div class="bg-white border border-[#cbd5e1] p-3.5">
                 <div class="flex items-center justify-between gap-2">
-                  <h3 class="font-editorial text-sm font-bold text-[#111827]">论文级边界筛选</h3>
-                  <button type="button" data-cn-jump-view="positioning" class="text-[11px] text-[#002147] hover:underline">边界案例 →</button>
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">年度文献分布（四层渠道）</h3>
+                  <button type="button" data-cn-jump-view="quality" class="text-xs text-[#002147] hover:underline">逐刊覆盖 →</button>
                 </div>
-                <div id="cn-frontier-prisma" class="mt-3 space-y-2"></div>
-                <div id="cn-frontier-layer-purity" class="mt-3 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
+                <div id="cn-annual-chart" class="h-64 mt-2 w-full"></div>
+              </div>
+              <div class="bg-white border border-[#cbd5e1] p-3.5">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">研究领域分布（CD01–CD08）</h3>
+                  <button type="button" data-cn-jump-view="topics" class="text-xs text-[#002147] hover:underline">议题演进 →</button>
+                </div>
+                <div id="cn-frontier-domains" class="mt-2.5 grid sm:grid-cols-2 gap-2"></div>
               </div>
             </div>
 
-            <!-- 8 Domains + Research Objects & Article Types -->
-            <div class="grid lg:grid-cols-12 gap-4">
-              <div class="lg:col-span-7 bg-white border border-[#cbd5e1] p-4">
-                <h3 class="font-editorial text-sm font-bold text-[#111827]">8 大研究领域（CD01–CD08）</h3>
-                <div id="cn-frontier-domains" class="mt-3 grid sm:grid-cols-2 gap-2.5"></div>
+            <!-- Row 2 Charts: Research Methods | Research Objects -->
+            <div class="grid lg:grid-cols-2 gap-3">
+              <div class="bg-white border border-[#cbd5e1] p-3.5">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">研究方法分布（CM01–CM08）</h3>
+                  <button type="button" data-cn-jump-view="topics" class="text-xs text-[#002147] hover:underline">理论与方法 →</button>
+                </div>
+                <div id="cn-frontier-methods" class="mt-2.5 space-y-2"></div>
               </div>
-              <div class="lg:col-span-5 bg-white border border-[#cbd5e1] p-4 space-y-4">
-                <div>
-                  <h3 class="font-editorial text-sm font-bold text-[#111827]">研究对象结构</h3>
-                  <div id="cn-frontier-objects" class="mt-2.5 space-y-2"></div>
+              <div class="bg-white border border-[#cbd5e1] p-3.5">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">研究对象结构</h3>
+                  <button type="button" data-cn-jump-view="positioning" class="text-xs text-[#002147] hover:underline">学科定位 →</button>
                 </div>
-                <div class="pt-3 border-t border-stone-200">
-                  <h4 class="font-editorial text-sm font-bold text-[#111827]">文章类型构成</h4>
-                  <div id="cn-frontier-article-types" class="mt-2 space-y-1.5"></div>
+                <div id="cn-frontier-objects" class="mt-2.5 space-y-2"></div>
+              </div>
+            </div>
+
+            <!-- Row 3: Screening Funnel | Article Types -->
+            <div class="grid lg:grid-cols-2 gap-3">
+              <div class="bg-white border border-[#cbd5e1] p-3.5">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">论文级边界筛选</h3>
+                  <button type="button" data-cn-jump-view="positioning" class="text-xs text-[#002147] hover:underline">边界案例 →</button>
                 </div>
+                <div id="cn-frontier-prisma" class="mt-2.5 space-y-2"></div>
+                <div id="cn-frontier-layer-purity" class="mt-3 pt-3 border-t border-stone-100 grid grid-cols-2 gap-2 text-xs"></div>
+              </div>
+              <div class="bg-white border border-[#cbd5e1] p-3.5">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">文章类型构成</h3>
+                <div id="cn-frontier-article-types" class="mt-2.5 space-y-2"></div>
               </div>
             </div>
 
@@ -2411,12 +2428,12 @@
                         <button type="button" data-cn-kg-layout="force" class="cn-kg-layout-btn px-2.5 py-1 text-[#374151] hover:bg-white transition">力导向聚类</button>
                       </div>
                       <button type="button" id="cn-kg-cross-btn" class="px-2.5 py-1 border border-[#002147] bg-[#002147] text-white transition">跨环连边：开</button>
-                      <select id="cn-kg-density" class="px-2 py-1 border border-[#cbd5e1] bg-white text-[11px] text-[#374151]">
-                        <option value="4">每维 4 项</option>
+                      <select id="cn-kg-density" class="px-2 py-1 border border-[#cbd5e1] bg-white text-xs text-[#374151]">
+                        <option value="4" selected>每维 4 项（精简）</option>
                         <option value="5">每维 5 项</option>
-                        <option value="6" selected>每维 6 项</option>
+                        <option value="6">每维 6 项</option>
                         <option value="8">每维 8 项</option>
-                        <option value="10">每维 10 项</option>
+                        <option value="10">每维 10 项（全部）</option>
                       </select>
                       <button type="button" id="cn-kg-fullscreen-btn" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">全屏查看</button>
                     </div>
@@ -3241,6 +3258,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261220_18"></script>
+  <script src="/static/app.js?v=20261220_19"></script>
 </body>
 </html>

@@ -313,8 +313,8 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   const desc = document.getElementById("frontier-main-desc");
   if (heading) {
     heading.textContent = target === "cn"
-      ? "中国出版学研究工作区（CN-L1～L4 · 50 刊）"
-      : "国际出版学研究工作区（L1+L2 · 16 刊）";
+      ? "中国出版学研究工作区"
+      : "国际出版学研究工作区";
   }
   if (desc) {
     desc.textContent = target === "cn"
@@ -333,7 +333,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
     } else if (!state.cnFrontierLoading) {
       state.cnFrontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/cn_frontier.js?v=20261220_18";
+      script.src = "/static/cn_frontier.js?v=20261220_19";
       script.onload = () => {
         state.cnFrontierLoading = false;
         window.CnFrontierWorkspace?.mount(cnSubView);
@@ -350,7 +350,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   } else if (!state.frontierLoading) {
     state.frontierLoading = true;
     const script = document.createElement("script");
-    script.src = "/static/frontier.js?v=20261220_18";
+    script.src = "/static/frontier.js?v=20261220_19";
     script.onload = () => {
       state.frontierLoading = false;
       window.FrontierWorkspace?.mount();
@@ -389,7 +389,7 @@ window.switchMainTab = function switchMainTab(tabName, opts = {}) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261220_18";
+      script.src = "/static/frontier.js?v=20261220_19";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -4552,12 +4552,21 @@ function bindEvents() {
     }
   });
 
+  document.getElementById("frontier-desc-btn")?.addEventListener("click", () => {
+    const drawer = document.getElementById("frontier-desc-drawer");
+    const btn = document.getElementById("frontier-desc-btn");
+    if (!drawer || !btn) return;
+    const isHidden = drawer.classList.toggle("hidden");
+    btn.setAttribute("aria-expanded", String(!isHidden));
+    btn.textContent = isHidden ? "说明 ▾" : "收起说明 ▴";
+  });
+
   // Hover prefetch for Frontier bundle to shorten first entry latency
   let frontierPrefetched = false;
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261220_18", "/static/cn_frontier.js?v=20261220_18", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261220_19", "/static/cn_frontier.js?v=20261220_19", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";

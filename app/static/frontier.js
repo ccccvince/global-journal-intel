@@ -442,30 +442,44 @@
     const csvBtn = $("frontier-export-csv");
     const bibBtn = $("frontier-export-bib");
     if (csvBtn) {
-      csvBtn.textContent = `导出 CSV（${fmt(t.works)}）`;
+      csvBtn.textContent = `CSV（${fmt(t.works)}）`;
       csvBtn.title = `按当前筛选导出全部 ${fmt(t.works)} 篇题录（CSV，按发表年与被引排序）`;
     }
     if (bibBtn) {
-      bibBtn.textContent = `导出 BibTeX（${fmt(t.works)}）`;
+      bibBtn.textContent = `BibTeX（${fmt(t.works)}）`;
       bibBtn.title = `按当前筛选导出全部 ${fmt(t.works)} 篇题录（BibTeX，与 CSV 同口径同顺序）`;
     }
     const cards = [
-      ["当前切片文献", fmt(t.works), dedupNote.length ? dedupNote.join(" · ") : `OA 占比 ${pct(t.oa_share)}`],
+      ["当前切片文献", `${fmt(t.works)} 篇`, dedupNote.length ? dedupNote.join(" · ") : `OA 占比 ${pct(t.oa_share)}`],
       ["本地被引（LCS）", fmt(t.local_citations), "学科内部互引总和"],
       ["全局被引（GCS）", fmt(t.citations), `篇均 ${Number(t.mean_citations || 0).toFixed(1)}`],
-      ["活跃学者", fmt(t.authors), "已规范作者实体"],
-      ["作者机构国家", fmt(t.countries), "按去重论文覆盖"],
+      ["活跃学者", `${fmt(t.authors)} 人`, "已规范作者实体"],
+      ["作者机构国家", `${fmt(t.countries)} 国`, "按去重论文覆盖"],
     ];
     $("frontier-kpis").innerHTML = cards
       .map(
         ([label, val, note], idx) => `
-        <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-4 ${idx === 0 ? "col-span-2 lg:col-span-1" : ""}">
-          <div class="text-[11px] text-stone-500">${esc(label)}</div>
-          <div class="font-editorial text-xl sm:text-2xl font-bold text-[#1c1917] mt-1">${esc(val)}</div>
-          <div class="text-[11px] text-stone-400 mt-1">${esc(note)}</div>
-        </div>`
+        <button type="button" onclick="const d=document.getElementById('frontier-summary-details');if(d){d.open=!d.open;d.scrollIntoView({behavior:'smooth',block:'nearest'});}" title="${esc(note)}" class="text-left bg-white border border-[#e5e2dc] hover:border-[#002147] rounded px-3.5 py-2.5 transition ${idx === 0 ? "col-span-2 lg:col-span-1" : ""}">
+          <div class="text-xs text-stone-500">${esc(label)}</div>
+          <div class="font-editorial text-xl sm:text-2xl font-bold ${idx === 0 ? "text-[#002147]" : "text-[#1c1917]"} mt-0.5 leading-tight">${esc(val)}</div>
+        </button>`
       )
       .join("");
+    if ($("frontier-summary-inline")) {
+      const parts = [`OA ${pct(t.oa_share)}`, `篇均被引 ${Number(t.mean_citations || 0).toFixed(1)}`];
+      if (dedupNote.length) parts.push(...dedupNote);
+      $("frontier-summary-inline").textContent = `${parts.join(" · ")} · 展开 ▾`;
+    }
+    if ($("frontier-kpi-details")) {
+      $("frontier-kpi-details").innerHTML = cards
+        .map(
+          ([label, val, note]) => `<div class="bg-[#f8fafc] border border-stone-200 px-3 py-2">
+            <div class="font-semibold text-[#111827]">${esc(label)}：${esc(val)}</div>
+            <div class="text-stone-500 mt-0.5">${esc(note)}</div>
+          </div>`
+        )
+        .join("");
+    }
 
     // PRISMA Funnel
     const prisma = data.prisma || [];
@@ -516,13 +530,12 @@
       const domCards = domRows
         .map((d) => {
           const w = Math.max(3, ((d.works || 0) / maxDom) * 100);
-          return `<button type="button" class="text-left rounded border border-[#e5e2dc] hover:border-[#bf462b] bg-[#faf9f6] p-3 transition group" data-drill-domain="${esc(d.code)}" data-drill-title="出版学核心领域：${esc(d.name)}">
+          return `<button type="button" class="text-left rounded border border-[#e5e2dc] hover:border-[#002147] bg-[#faf9f6] px-2.5 py-2 transition group" title="${esc(d.desc || "")}" data-drill-domain="${esc(d.code)}" data-drill-title="出版学核心领域：${esc(d.name)}">
             <div class="flex items-center justify-between gap-2 text-xs">
-              <span class="font-semibold text-[#1c1917] group-hover:text-[#bf462b]">${esc(d.code)} ${esc(d.name)}</span>
-              <span class="font-mono text-[#bf462b] font-semibold">${fmt(d.works)} <span class="text-[10px] text-stone-400 font-normal">(${pct(d.share)})</span></span>
+              <span class="font-semibold text-[#1c1917] group-hover:text-[#002147] truncate">${esc(d.code)} ${esc(d.name)}</span>
+              <span class="font-mono text-[#bf462b] font-semibold shrink-0">${fmt(d.works)}</span>
             </div>
-            <div class="h-1.5 rounded bg-stone-200 overflow-hidden mt-2"><div class="h-full bg-[#bf462b]" style="width:${w}%"></div></div>
-            <div class="text-[10px] text-stone-400 mt-1.5 line-clamp-1">${esc(d.desc || "")}</div>
+            <div class="h-1.5 rounded bg-stone-200 overflow-hidden mt-1.5"><div class="h-full bg-[#bf462b]" style="width:${w}%"></div></div>
           </button>`;
         })
         .join("");
@@ -3445,14 +3458,14 @@
         if (!mobFilterDrawer || !mobFilterBtn) return;
         mobFilterDrawer.classList.toggle("hidden", !open);
         mobFilterBtn.setAttribute("aria-expanded", open ? "true" : "false");
-        mobFilterBtn.textContent = open ? "收起筛选 ▴" : "筛选与导出 ▾";
+        mobFilterBtn.textContent = open ? "收起筛选 ▴" : "更多筛选 ▾";
       };
       mobFilterBtn?.addEventListener("click", () => {
         const isOpen = !mobFilterDrawer?.classList.contains("hidden");
         setMobileFiltersOpen(!isOpen);
       });
       $("frontier-apply")?.addEventListener("click", () => {
-        if (isMobile()) setMobileFiltersOpen(false);
+        setMobileFiltersOpen(false);
         switchView(state.view);
       });
       $("frontier-exclude-pub")?.addEventListener("change", () => switchView(state.view));

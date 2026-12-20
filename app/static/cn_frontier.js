@@ -14,7 +14,7 @@
     kgValue: "AIGC",
     kgLayout: "radial",
     kgShowCross: true,
-    kgDensity: 6,
+    kgDensity: 4,
     kgHiddenDims: {},
     kgData: null,
     kgSelectedNodeId: null,
@@ -479,30 +479,44 @@
       const cov = data.metadata_coverage || {};
 
       const cards = [
-        ["当前切片文献", fmt(t.works), `基金 ${fmt(t.funded_works)} / ${fmt(cov.fund_identifiable)} 篇可识别 · 摘要 ${pct(cov.abstract_rate)}`],
+        ["当前切片文献", `${fmt(t.works)} 篇`, `基金 ${fmt(t.funded_works)} / ${fmt(cov.fund_identifiable)} 篇可识别 · 摘要 ${pct(cov.abstract_rate)}`],
         ["活跃期刊", `${fmt(t.active_journals)} 刊`, `2024–2026 活跃 ${fmt(cov.recent_2024_2026_journals)} 刊`],
-        ["详情题录 / 目录补采", `${fmt(cov.full_meta_count)} / ${fmt(cov.toc_catalog_count)}`, `详情题录摘要 ${pct(cov.full_meta_abstract_rate)} · 机构 ${pct(cov.full_meta_inst_rate)}`],
-        ["作者署名 / 机构", `${fmt(t.authors)} 个姓名`, `${fmt(t.institutions)} 机构 · ${fmt(t.provinces)} 省市`],
+        ["作者署名", `${fmt(t.authors)} 个姓名`, `详情题录 ${fmt(cov.full_meta_count)} / 目录补采 ${fmt(cov.toc_catalog_count)}`],
+        ["规范机构", `${fmt(t.institutions)} 机构`, `${fmt(t.provinces)} 省市 · 详情机构 ${pct(cov.full_meta_inst_rate)}`],
       ];
       $("cn-frontier-kpis").innerHTML = cards
         .map(
-          ([label, val, note], idx) => `<div class="bg-white border border-[#cbd5e1] p-3.5">
-            <div class="text-[11px] text-stone-500">${esc(label)}</div>
-            <div class="font-editorial text-xl sm:text-2xl font-bold ${idx === 0 ? "text-[#002147]" : "text-[#111827]"} mt-1">${val}</div>
-            <div class="text-[11px] text-stone-500 mt-1">${esc(note)}</div>
-          </div>`
+          ([label, val, note], idx) => `<button type="button" onclick="const d=document.getElementById('cn-summary-details');if(d){d.open=!d.open;d.scrollIntoView({behavior:'smooth',block:'nearest'});}" title="${esc(note)}" class="text-left bg-white border border-[#cbd5e1] hover:border-[#002147] px-3.5 py-2.5 transition">
+            <div class="text-xs text-stone-500">${esc(label)}</div>
+            <div class="font-editorial text-xl sm:text-2xl font-bold ${idx === 0 ? "text-[#002147]" : "text-[#111827]"} mt-0.5 leading-tight">${esc(val)}</div>
+          </button>`
         )
         .join("");
+
+      if ($("cn-summary-inline")) {
+        const warnCnt = (data.diagnostics || []).filter((d) => d.level === "warn").length;
+        $("cn-summary-inline").textContent = `详情 ${fmt(cov.full_meta_count)} · 摘要 ${pct(cov.abstract_rate)} · ${warnCnt ? `含 ${warnCnt} 项提示` : "状态良好"} · 展开 ▾`;
+      }
+      if ($("cn-kpi-details")) {
+        $("cn-kpi-details").innerHTML = cards
+          .map(
+            ([label, val, note]) => `<div class="bg-[#f8fafc] border border-stone-200 px-3 py-2">
+              <div class="font-semibold text-[#111827]">${esc(label)}：${esc(val)}</div>
+              <div class="text-stone-500 mt-0.5">${esc(note)}</div>
+            </div>`
+          )
+          .join("");
+      }
 
       const diagTargets = { "对象结构": "positioning", "文本实证度": "positioning", "数据分层": "quality", "近期覆盖": "quality" };
       $("cn-diagnostic-board").innerHTML = (data.diagnostics || [])
         .map(
-          (d) => `<button type="button" data-cn-jump-view="${diagTargets[d.dim] || "positioning"}" class="text-left border ${d.level === "warn" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"} hover:border-[#002147] px-3 py-2.5 transition">
+          (d) => `<button type="button" data-cn-jump-view="${diagTargets[d.dim] || "positioning"}" class="text-left border ${d.level === "warn" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"} hover:border-[#002147] px-3 py-2 transition">
             <div class="flex items-center justify-between gap-2">
               <span class="font-semibold text-[#111827]">${esc(d.dim)}</span>
-              <span class="font-mono text-[11px] font-semibold text-[#002147]">${esc(d.metric)}</span>
+              <span class="font-mono text-xs font-semibold text-[#002147]">${esc(d.metric)}</span>
             </div>
-            <div class="text-[11px] text-stone-600 mt-1">${esc(d.signal)}</div>
+            <div class="text-xs text-stone-600 mt-0.5">${esc(d.signal)}</div>
           </button>`
         )
         .join("");
@@ -557,16 +571,30 @@
       const maxD = Math.max(1, ...domains.map((d) => d.works || 0));
       $("cn-frontier-domains").innerHTML = domains
         .map(
-          (d) => `<button type="button" class="text-left border border-[#cbd5e1] hover:border-[#002147] bg-[#f8fafc] p-3 transition" data-cn-drill-domain="${esc(d.code)}" data-cn-drill-title="国内领域：${esc(d.name)}">
+          (d) => `<button type="button" class="text-left border border-[#cbd5e1] hover:border-[#002147] bg-[#f8fafc] px-3 py-2 transition" title="${esc(d.desc || "")}" data-cn-drill-domain="${esc(d.code)}" data-cn-drill-title="国内领域：${esc(d.name)}">
             <div class="flex items-center justify-between gap-2 text-xs">
-              <span class="font-semibold text-[#111827]">${esc(d.code)} ${esc(d.name)}</span>
-              <span class="font-mono text-[#002147] font-semibold">${fmt(d.works)} <span class="text-[10px] text-stone-400 font-normal">(${pct(d.share)})</span></span>
+              <span class="font-semibold text-[#111827] truncate">${esc(d.code)} ${esc(d.name)}</span>
+              <span class="font-mono text-[#002147] font-semibold shrink-0">${fmt(d.works)}</span>
             </div>
-            <div class="h-1.5 bg-stone-200 overflow-hidden mt-2"><div class="h-full bg-[#002147]" style="width:${Math.max(3, ((d.works || 0) / maxD) * 100)}%"></div></div>
-            <div class="text-[10px] text-stone-500 mt-1.5 line-clamp-1">${esc(d.desc || "")}</div>
+            <div class="h-1.5 bg-stone-200 overflow-hidden mt-1.5"><div class="h-full bg-[#002147]" style="width:${Math.max(3, ((d.works || 0) / maxD) * 100)}%"></div></div>
           </button>`
         )
         .join("");
+
+      const methods = data.methods || [];
+      const maxM = Math.max(1, ...methods.map((x) => x.works || 0));
+      if ($("cn-frontier-methods")) {
+        $("cn-frontier-methods").innerHTML = methods.length
+          ? methods
+              .map(
+                (m) => `<button type="button" class="w-full text-left group" data-cn-drill-method="${esc(m.code)}" data-cn-drill-title="研究方法：${esc(m.code)} ${esc(m.name)}">
+                  <div class="flex justify-between text-xs mb-0.5"><span class="text-stone-700 group-hover:text-[#002147] font-medium">${esc(m.code)} ${esc(m.name)}</span><span class="font-mono text-stone-500">${fmt(m.works)} 篇 (${pct(m.share)})</span></div>
+                  <div class="h-2 bg-stone-100 overflow-hidden"><div class="h-full bg-[#1f5a8a]" style="width:${Math.max(3, ((m.works || 0) / maxM) * 100)}%"></div></div>
+                </button>`
+              )
+              .join("")
+          : `<div class="py-6 text-center text-xs text-stone-400">当前切片暂无已识别研究方法样本。</div>`;
+      }
 
       const objs = data.research_objects || [];
       const maxO = Math.max(1, ...objs.map((x) => x.works || 0));
@@ -674,30 +702,38 @@
             .map(
               (w) => {
                 const url = cnWorkUrl(w);
-                return `<article class="py-3.5 space-y-1.5 text-xs">
+                return `<article class="py-3 space-y-1.5 text-xs">
                 <div class="flex flex-wrap items-center gap-1.5">
                   ${layerBadge(w.layer)}
-                  ${w.index_tier_label ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold ${w.index_tier === "cssci" ? "bg-[#eef3f8] text-[#002147] border border-[#cbd5e1]" : (w.index_tier === "pkucore_only" ? "bg-teal-50 text-teal-800 border border-teal-200" : "bg-amber-50 text-amber-800 border border-amber-200")}">${esc(w.index_tier_label)}</span>` : ""}
                   ${relBadge(w.pub_relevance)}
                   <span class="font-semibold text-[#002147]">《${esc(w.journal_name)}》</span>
                   <span class="font-mono text-stone-500">${esc(w.pub_year || "—")}${w.issue ? `(${esc(w.issue)})` : ""}${w.pages ? `:${esc(w.pages)}` : ""}</span>
-                  ${w.data_tier === "toc_catalog" ? `<span class="px-1.5 py-0.5 bg-stone-100 text-stone-500 text-[10px]">目录补采</span>` : ""}
-                  ${w.column_name ? `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-stone-500 text-[10px]">${esc(w.column_name)}</span>` : ""}
-                  ${w.article_type_label && w.article_type !== "toc_pending" ? `<span class="px-1.5 py-0.5 bg-stone-100 text-stone-600 text-[10px]">${esc(w.article_type_label)}</span>` : ""}
-                  ${w.object_label && w.research_object !== "general_pub" ? `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-stone-600 text-[10px]">${esc(w.object_label)}</span>` : ""}
+                  ${w.index_tier_label ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold ${w.index_tier === "cssci" ? "bg-[#eef3f8] text-[#002147] border border-[#cbd5e1]" : (w.index_tier === "pkucore_only" ? "bg-teal-50 text-teal-800 border border-teal-200" : "bg-amber-50 text-amber-800 border border-amber-200")}">${esc(w.index_tier_label)}</span>` : ""}
                   ${(w.citations || w.downloads) ? `<span class="text-stone-400">· 引 ${fmt(w.citations)} / 载 ${fmt(w.downloads)}</span>` : ""}
                 </div>
                 <div class="font-semibold text-sm text-[#111827] leading-snug">
                   ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="hover:text-[#002147] hover:underline">${esc(w.title)}</a>` : esc(w.title)}
                 </div>
-                <div class="text-[11px] text-stone-600">
+                <div class="text-xs text-stone-600">
                   ${esc((w.authors || []).slice(0, 6).join("、") || "作者未详")}${w.first_institution ? ` · ${esc(w.first_institution)}` : ""}${w.province ? `（${esc(w.province)}）` : ""}
-                  ${w.discipline_labels?.length ? `<span class="ml-2 text-stone-400">[学科：${esc(w.discipline_labels.slice(0, 4).join(" / "))}]</span>` : ""}
                 </div>
-                ${w.keywords?.length ? `<div class="flex flex-wrap gap-1">${w.keywords.slice(0, 10).map((k) => `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-[10px] text-stone-600">${esc(k)}</span>`).join("")}</div>` : ""}
-                ${w.abstract ? `<p class="text-[11px] text-stone-600 leading-relaxed line-clamp-3">${esc(w.abstract)}</p>` : ""}
-                ${w.fund_raw ? `<span class="px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px]">${esc(w.fund_label || "基金")}</span>` : (w.fund_level === "unknown" ? `<span class="px-1.5 py-0.5 bg-stone-50 border border-stone-200 text-stone-400 text-[10px]" title="无摘要或未采详情页基金字段，无法识别基金">缺详情/未采基金</span>` : "")}
-                ${w.scope_reason ? `<div class="text-[10px] text-stone-400">分类说明：${esc(w.scope_reason)}</div>` : ""}
+                ${w.abstract ? `<p class="text-xs text-stone-600 leading-relaxed line-clamp-2">${esc(w.abstract)}</p>` : ""}
+                ${(w.abstract || w.keywords?.length || w.discipline_labels?.length || w.fund_raw || w.scope_reason || w.column_name) ? `<details class="text-xs text-stone-500">
+                  <summary class="cursor-pointer text-[#002147] hover:underline select-none">展开详情与关键词 ▾</summary>
+                  <div class="mt-1.5 space-y-1.5 pl-2.5 border-l border-[#cbd5e1]">
+                    ${w.abstract ? `<p class="text-stone-600 leading-relaxed">${esc(w.abstract)}</p>` : ""}
+                    <div class="flex flex-wrap gap-1.5">
+                      ${w.data_tier === "toc_catalog" ? `<span class="px-1.5 py-0.5 bg-stone-100 text-stone-500">目录补采</span>` : ""}
+                      ${w.column_name ? `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-stone-600">${esc(w.column_name)}</span>` : ""}
+                      ${w.article_type_label && w.article_type !== "toc_pending" ? `<span class="px-1.5 py-0.5 bg-stone-100 text-stone-600">${esc(w.article_type_label)}</span>` : ""}
+                      ${w.object_label && w.research_object !== "general_pub" ? `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-stone-600">${esc(w.object_label)}</span>` : ""}
+                      ${w.fund_raw ? `<span class="px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800">${esc(w.fund_label || "基金")}</span>` : (w.fund_level === "unknown" ? `<span class="px-1.5 py-0.5 bg-stone-50 border border-stone-200 text-stone-400">缺详情/未采基金</span>` : "")}
+                    </div>
+                    ${w.discipline_labels?.length ? `<div>学科归属：${esc(w.discipline_labels.slice(0, 6).join(" / "))}</div>` : ""}
+                    ${w.keywords?.length ? `<div class="flex flex-wrap gap-1">${w.keywords.slice(0, 12).map((k) => `<span class="px-1.5 py-0.5 bg-[#f8fafc] border border-stone-200 text-stone-600">${esc(k)}</span>`).join("")}</div>` : ""}
+                    ${w.scope_reason ? `<div class="text-stone-400">分类说明：${esc(w.scope_reason)}</div>` : ""}
+                  </div>
+                </details>` : ""}
                 ${cnRenderWorkActions(w)}
               </article>`;
               }
@@ -1695,6 +1731,7 @@
       b.classList.toggle("bg-[#002147]", on);
       b.classList.toggle("text-white", on);
       b.classList.toggle("text-[#374151]", !on);
+      b.classList.toggle("hover:bg-white", !on);
     });
     $("cn-kg-mobile-list")?.classList.toggle("hidden", !isList);
     $("cn-kg-chart")?.classList.toggle("hidden", isList);
@@ -3619,7 +3656,7 @@
                 ${w.object_label ? `<span class="px-1.5 py-0.5 bg-white border border-stone-200 text-stone-600">${esc(w.object_label)}</span>` : ""}
               </div>
               ${w.keywords?.length ? `<div class="flex flex-wrap gap-1">${w.keywords.map((k) => `<span class="px-1.5 py-0.5 bg-white border border-stone-200 text-[10px] text-stone-600">${esc(k)}</span>`).join("")}</div>` : ""}
-              ${w.abstract ? `<p class="text-[11px] text-stone-600 leading-relaxed line-clamp-3">${esc(w.abstract)}</p>` : ""}
+              ${w.abstract ? `<p class="text-xs text-stone-600 leading-relaxed line-clamp-2">${esc(w.abstract)}</p>` : ""}
               ${w.fund_raw ? `<div class="text-[10px] text-[#2d6a6a]">基金：${esc(w.fund_raw)}</div>` : ""}
               ${cnRenderWorkActions(w)}
             </article>`;
@@ -3668,6 +3705,7 @@
       b.classList.toggle("bg-[#002147]", on);
       b.classList.toggle("text-white", on);
       b.classList.toggle("text-[#374151]", !on);
+      b.classList.toggle("hover:bg-white", !on);
     });
     if (state.topicPane === "methods") loadMethodsTheory();
     else loadTopics();
