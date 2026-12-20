@@ -29,6 +29,7 @@ from .analytics import (
 from .config import CN_LAYERS, CN_SCOPE_MODES
 from .db import get_cn_frontier_db
 from .importer import build_excel_template_bytes, import_cn_records, normalize_journal_name, reclassify_all_cn_works, resolve_cn_citation_links
+from .kg import get_cn_kg_ego, suggest_cn_kg_entities
 from .sync import get_cn_sync_status, sync_cn_frontier
 
 cn_router = APIRouter(prefix="/api/cn-frontier", tags=["cn-frontier"])
@@ -275,6 +276,49 @@ def cn_frontier_citations(
         data_mode=data_mode,
         index_tier=index_tier,
     )
+
+
+@cn_router.get("/kg/ego")
+def cn_frontier_kg_ego(
+    request: Request,
+    entity_type: str = Query("concept", pattern="^(concept|theory|method|author|institution|journal)$"),
+    entity_value: str = Query("AIGC", max_length=120),
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    exclude_general: bool = Query(False),
+    exclude_lis: bool = Query(False),
+    exclude_comm: bool = Query(False),
+    data_mode: str = Query("all", pattern="^(all|full_meta|toc_catalog)$"),
+    index_tier: str = Query("", pattern="^(|cssci|pkucore|pkucore_only|general)$"),
+    max_per_dim: int = Query(6, ge=4, le=12),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    _validate_cn_slice(scope_mode, from_year, to_year)
+    return get_cn_kg_ego(
+        entity_type=entity_type,
+        entity_value=entity_value,
+        scope_mode=scope_mode,
+        from_year=from_year,
+        to_year=to_year,
+        exclude_general=exclude_general,
+        exclude_lis=exclude_lis,
+        exclude_comm=exclude_comm,
+        data_mode=data_mode,
+        index_tier=index_tier,
+        max_per_dim=max_per_dim,
+    )
+
+
+@cn_router.get("/kg/suggest")
+def cn_frontier_kg_suggest(
+    request: Request,
+    q: str = Query("", max_length=80),
+    entity_type: str = Query("", pattern="^(|concept|theory|method|author|institution|journal)$"),
+    limit: int = Query(16, ge=4, le=30),
+) -> Dict[str, Any]:
+    _enforce_frontier_rate_limit(request)
+    return suggest_cn_kg_entities(q=q, entity_type=entity_type, limit=limit)
 
 
 @cn_router.get("/works")

@@ -10,6 +10,16 @@
     tierCompareMode: "exclusive",
     citCrossLayerOnly: false,
     citationsData: null,
+    kgType: "concept",
+    kgValue: "AIGC",
+    kgLayout: "radial",
+    kgShowCross: true,
+    kgDensity: 6,
+    kgHiddenDims: {},
+    kgData: null,
+    kgSelectedNodeId: null,
+    kgTrail: [],
+    kgSuggestTimer: null,
     meta: null,
     charts: {},
     chartObservers: {},
@@ -987,6 +997,562 @@
     });
   }
 
+  // ==================== View 9: 五维单点漫游知识图谱 ====================
+  const KG_DIM_ORDER = ["concept", "theory", "method", "author", "institution", "journal", "cited_ref"];
+  const KG_SYMBOLS = {
+    concept: "circle",
+    theory: "roundRect",
+    method: "triangle",
+    author: "circle",
+    institution: "rect",
+    journal: "diamond",
+    cited_ref: "roundRect",
+  };
+
+  function kgTriggerDownload(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportKgGexf() {
+    const data = state.kgData;
+    if (!data || !(data.nodes || []).length) return;
+    const xmlEsc = (s) =>
+      String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    const visNodes = (data.nodes || []).filter((n) => n.is_center || !state.kgHiddenDims[n.entity_type]);
+    const visIds = new Set(visNodes.map((n) => n.id));
+    const visLinks = (data.links || []).filter(
+      (l) => visIds.has(l.source) && visIds.has(l.target) && (state.kgShowCross || l.edge_kind !== "cross")
+    );
+    const lines = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<gexf xmlns="http://www.gexf.net/1.2draft" version="1.2">',
+      '  <graph defaultedgetype="undirected">',
+      '    <attributes class="node">',
+      '      <attribute id="0" title="entity_type" type="string"/>',
+      '      <attribute id="1" title="co_works" type="integer"/>',
+      '      <attribute id="2" title="is_center" type="boolean"/>',
+      '    </attributes>',
+      '    <nodes>',
+    ];
+    visNodes.forEach((n) => {
+      lines.push(
+        `      <node id="${xmlEsc(n.id)}" label="${xmlEsc(n.label)}"><attvalues>` +
+          `<attvalue for="0" value="${xmlEsc(n.entity_type)}"/>` +
+          `<attvalue for="1" value="${Number(n.co_works || 0)}"/>` +
+          `<attvalue for="2" value="${n.is_center ? "true" : "false"}"/>` +
+          `</attvalues></node>`
+      );
+    });
+    lines.push("    </nodes>", "    <edges>");
+    visLinks.forEach((l, i) => {
+      lines.push(
+        `      <edge id="${i}" source="${xmlEsc(l.source)}" target="${xmlEsc(l.target)}" weight="${Number(l.weight || 1)}" label="${xmlEsc(l.relation || "")}"/>`
+      );
+    });
+    lines.push("    </edges>", "  </graph>", "</gexf>");
+    const safeName = (data.center?.entity_value || "kg").replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]+/g, "_");
+    kgTriggerDownload(`cn_publishing_kg_${safeName}.gexf`, lines.join("\n"), "application/gexf+xml;charset=utf-8");
+  }
+
+  function exportKgJson() {
+    const data = state.kgData;
+    if (!data) return;
+    const safeName = (data.center?.entity_value || "kg").replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]+/g, "_");
+    kgTriggerDownload(`cn_publishing_kg_${safeName}.json`, JSON.stringify(data, null, 2), "application/json;charset=utf-8");
+  }
+
+  function renderKgTrail() {
+    const el = $("cn-kg-trail");
+    if (!el) return;
+    if (!state.kgTrail.length) {
+      el.classList.add("hidden");
+      return;
+    }
+    el.classList.remove("hidden");
+    const cats = state.kgData?.categories || {};
+    el.innerHTML =
+      `<span class="text-stone-500 shrink-0">漫游轨迹：</span>` +
+      state.kgTrail
+        .map((step, idx) => {
+          const isLast = idx === state.kgTrail.length - 1;
+          const col = cats[step.entity_type]?.color || "#002147";
+          const sep = idx > 0 ? `<span class="text-stone-300">→</span>` : "";
+          return `${sep}<button type="button" data-cn-kg-trail-idx="${idx}" class="px-2 py-0.5 border ${isLast ? "border-[#002147] bg-[#eef3f8] font-semibold text-[#002147]" : "border-[#cbd5e1] bg-white text-[#374151] hover:border-[#002147]"} transition"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:${col}"></span>${esc(step.label)}</button>`;
+        })
+        .join("") +
+      (state.kgTrail.length > 1
+        ? `<button type="button" id="cn-kg-trail-clear" class="ml-auto text-stone-400 hover:text-[#111827] underline">清空轨迹</button>`
+        : "");
+    $("cn-kg-trail-clear")?.addEventListener("click", () => {
+      if (state.kgTrail.length) state.kgTrail = [state.kgTrail[state.kgTrail.length - 1]];
+      renderKgTrail();
+    });
+  }
+
+  function renderKgInspector(nodeId) {
+    const el = $("cn-kg-inspector");
+    const data = state.kgData;
+    if (!el || !data) return;
+    const cats = data.categories || {};
+    const node = (data.nodes || []).find((n) => n.id === nodeId) || (data.nodes || [])[0];
+    if (!node) {
+      el.innerHTML = `<div class="text-stone-400 py-4 text-center">暂无节点详情</div>`;
+      return;
+    }
+    state.kgSelectedNodeId = node.id;
+    const cInfo = cats[node.entity_type] || { label: node.entity_type, color: "#002147" };
+
+    if (node.is_center) {
+      const c = data.center || {};
+      const lbars = (data.layer_breakdown || [])
+        .filter((r) => r.works > 0)
+        .map(
+          (r) => `<div class="space-y-0.5">
+            <div class="flex items-center justify-between text-[11px]">
+              <span>${layerBadge(r.layer)} ${esc(r.label)}</span>
+              <span class="font-mono text-[#111827]"><b>${fmt(r.works)}</b> 篇 (${pct(r.share)})</span>
+            </div>
+            <div class="h-1.5 bg-stone-100 overflow-hidden"><div class="h-full" style="width:${Math.max(2, Math.round(r.share * 100))}%;background:${r.color}"></div></div>
+          </div>`
+        )
+        .join("");
+
+      el.innerHTML = `
+        <div class="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
+          <div>
+            <span class="inline-block px-2 py-0.5 text-[10px] font-semibold text-white" style="background:${cInfo.color}">当前圆心 · ${esc(cInfo.label)}</span>
+            <h4 class="font-editorial text-base font-bold text-[#111827] mt-1">${esc(c.label)}</h4>
+            <div class="text-[11px] text-stone-500">${esc(c.subtitle || "")}</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="bg-[#f8fafc] border border-stone-200 p-2">
+            <div class="text-[10px] text-stone-500">切片关联论文</div>
+            <div class="font-editorial text-lg font-bold text-[#002147]">${fmt(c.total_works)}</div>
+            <div class="text-[10px] text-stone-400 font-mono">占当前切片 ${pct(c.share_of_slice)}</div>
+          </div>
+          <div class="bg-[#f8fafc] border border-stone-200 p-2">
+            <div class="text-[10px] text-stone-500">引文解析 / 均年</div>
+            <div class="font-editorial text-lg font-bold text-[#111827]">${fmt(c.parsed_citation_works)} <span class="text-xs font-normal text-stone-500">篇</span></div>
+            <div class="text-[10px] text-stone-400 font-mono">均年 ${c.avg_year || "-"} · 跨环边 ${fmt(data.cross_links_count)}</div>
+          </div>
+        </div>
+        <div class="space-y-1.5 pt-1">
+          <div class="text-[11px] font-semibold text-[#374151]">四层刊群分布</div>
+          ${lbars || '<div class="text-stone-400 text-[11px]">暂无分布数据</div>'}
+        </div>
+        <div class="pt-1 flex flex-wrap gap-2">
+          <button type="button" id="cn-kg-insp-drill" class="flex-1 px-3 py-1.5 bg-[#002147] hover:bg-[#111827] text-white text-xs font-semibold transition">下钻查看全部论文 (${fmt(c.total_works)})</button>
+        </div>
+      `;
+      $("cn-kg-insp-drill")?.addEventListener("click", () => {
+        openWorksDrawer(`知识图谱圆心：${c.label}`, c.drill_params || {});
+      });
+      return;
+    }
+
+    // Satellite node inspector
+    const neighbors = [];
+    const nodeMap = new Map((data.nodes || []).map((n) => [n.id, n]));
+    (data.links || []).forEach((l) => {
+      if (l.edge_kind !== "cross") return;
+      if (l.source === node.id && nodeMap.has(l.target)) neighbors.push({ node: nodeMap.get(l.target), rel: l.relation, w: l.weight });
+      else if (l.target === node.id && nodeMap.has(l.source)) neighbors.push({ node: nodeMap.get(l.source), rel: l.relation, w: l.weight });
+    });
+
+    const meta = node.meta || {};
+    const extraMetaHtml =
+      node.entity_type === "cited_ref"
+        ? `<div class="bg-[#f8fafc] border border-stone-200 p-2.5 space-y-1 text-[11px]">
+            <div class="font-semibold text-[#111827]">${esc(meta.full_title || node.label)}</div>
+            <div class="text-stone-600">作者：${esc(meta.authors || "未详")}</div>
+            <div class="text-stone-600">来源：${esc(meta.journal_name || "未详")}${meta.year ? `（${meta.year}）` : ""}</div>
+            <div class="text-[#002147] font-mono">在「${esc(data.center?.label)}」已解析引文中被引用 <b>${fmt(node.co_works)}</b> 篇次</div>
+          </div>`
+        : `<div class="grid grid-cols-2 gap-2">
+            <div class="bg-[#f8fafc] border border-stone-200 p-2">
+              <div class="text-[10px] text-stone-500">与圆心共现论文</div>
+              <div class="font-editorial text-lg font-bold text-[#002147]">${fmt(node.co_works)}</div>
+            </div>
+            <div class="bg-[#f8fafc] border border-stone-200 p-2">
+              <div class="text-[10px] text-stone-500">占圆心篇数比例</div>
+              <div class="font-editorial text-lg font-bold text-[#111827]">${pct(node.share)}</div>
+            </div>
+          </div>`;
+
+    const neighHtml = neighbors.length
+      ? `<div class="space-y-1.5 pt-1">
+          <div class="text-[11px] font-semibold text-[#374151]">本图谱跨环关联节点（${neighbors.length}）</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${neighbors
+              .slice(0, 8)
+              .map((nb) => {
+                const nCol = cats[nb.node.entity_type]?.color || "#475569";
+                return `<button type="button" data-cn-kg-select="${esc(nb.node.id)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[11px] text-[#374151] transition"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1" style="background:${nCol}"></span>${esc(nb.node.label)} <span class="text-stone-400 font-mono">(${nb.w})</span></button>`;
+              })
+              .join("")}
+          </div>
+        </div>`
+      : "";
+
+    el.innerHTML = `
+      <div class="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
+        <div>
+          <span class="inline-block px-2 py-0.5 text-[10px] font-semibold text-white" style="background:${cInfo.color}">${esc(cInfo.label)}</span>
+          <h4 class="font-editorial text-sm font-bold text-[#111827] mt-1">${esc(node.label)}</h4>
+          <div class="text-[11px] text-stone-500">${esc(node.subtitle || "")}</div>
+        </div>
+        <button type="button" id="cn-kg-insp-back" class="text-[11px] text-stone-500 hover:text-[#002147] shrink-0">返回圆心</button>
+      </div>
+      ${extraMetaHtml}
+      ${neighHtml}
+      <div class="pt-1 flex flex-col gap-2">
+        ${
+          node.can_recenter
+            ? `<button type="button" data-cn-kg-pivot="1" data-cn-kg-type="${esc(node.entity_type)}" data-cn-kg-val="${esc(node.entity_value)}" data-cn-kg-label="${esc(node.label)}" class="w-full px-3 py-1.5 bg-[#002147] hover:bg-[#111827] text-white text-xs font-semibold transition">以此节点「换心漫游」展开五维图谱 →</button>`
+            : ""
+        }
+        <button type="button" id="cn-kg-insp-drill" class="w-full px-3 py-1.5 border border-[#002147] bg-white hover:bg-[#eef3f8] text-[#002147] text-xs font-semibold transition">${
+          node.entity_type === "cited_ref" ? "在检索库中查找该文献题录" : `下钻查看交集论文（${esc(data.center?.label)} ∩ ${esc(node.label)}）`
+        }</button>
+      </div>
+    `;
+    $("cn-kg-insp-back")?.addEventListener("click", () => renderKgInspector(data.center?.id));
+    $("cn-kg-insp-drill")?.addEventListener("click", () => {
+      if (node.entity_type === "cited_ref") {
+        jumpToSearch({ q: meta.full_title || node.label, rel: "all_research" });
+      } else {
+        openWorksDrawer(`交集下钻：${data.center?.label} ∩ ${node.label}`, node.drill_params || {});
+      }
+    });
+    el.querySelectorAll("[data-cn-kg-select]").forEach((btn) => {
+      btn.addEventListener("click", () => renderKgInspector(btn.dataset.cnKgSelect));
+    });
+  }
+
+  function renderKgChart() {
+    const data = state.kgData;
+    if (!data) return;
+    const allNodes = data.nodes || [];
+    const allLinks = data.links || [];
+    const cats = data.categories || {};
+
+    const visNodes = allNodes.filter((n) => n.is_center || !state.kgHiddenDims[n.entity_type]);
+    const visIds = new Set(visNodes.map((n) => n.id));
+    const visLinks = allLinks.filter(
+      (l) => visIds.has(l.source) && visIds.has(l.target) && (state.kgShowCross || l.edge_kind !== "cross")
+    );
+
+    if ($("cn-kg-edge-stat")) {
+      const pCnt = visLinks.filter((l) => l.edge_kind !== "cross").length;
+      const cCnt = visLinks.filter((l) => l.edge_kind === "cross").length;
+      $("cn-kg-edge-stat").textContent = `节点 ${visNodes.length} · 主关联 ${pCnt} · 跨环边 ${cCnt}`;
+    }
+
+    if (visNodes.length <= 1) {
+      emptyChart("cn-kg-chart", "当前圆心在所选语料与年份范围内暂无关联节点，请尝试放宽时间窗或切换其他热点概念。");
+      return;
+    }
+
+    const catList = KG_DIM_ORDER.map((k) => ({
+      name: cats[k]?.short || k,
+      itemStyle: { color: cats[k]?.color || "#475569" },
+    }));
+    const catIdx = Object.fromEntries(KG_DIM_ORDER.map((k, i) => [k, i]));
+
+    const satMax = Math.max(1, ...visNodes.filter((n) => !n.is_center).map((n) => Number(n.co_works || 1)));
+    const edgeMax = Math.max(1, ...visLinks.map((l) => Number(l.weight || 1)));
+
+    // Compute clean radial coordinates when layout === "radial"
+    const coords = {};
+    const labelPos = {};
+    if (state.kgLayout === "radial") {
+      coords[data.center.id] = [0, 0];
+      const byDim = {};
+      KG_DIM_ORDER.forEach((d) => { byDim[d] = []; });
+      visNodes.forEach((n) => {
+        if (!n.is_center && byDim[n.entity_type]) byDim[n.entity_type].push(n);
+      });
+      const activeDims = KG_DIM_ORDER.filter((d) => byDim[d].length > 0);
+      const totalWeight = activeDims.reduce((acc, d) => acc + byDim[d].length + 1.4, 0) || 1;
+      let cursor = -Math.PI / 2;
+      activeDims.forEach((dim) => {
+        const arr = byDim[dim];
+        const span = ((arr.length + 1.4) / totalWeight) * Math.PI * 2;
+        const pad = span * 0.14;
+        const innerSpan = Math.max(0.08, span - pad * 2);
+        arr.forEach((n, idx) => {
+          const frac = arr.length === 1 ? 0.5 : idx / (arr.length - 1);
+          const theta = cursor + pad + frac * innerSpan;
+          const baseR = dim === "cited_ref" ? 295 : 235;
+          const r = arr.length >= 5 ? (idx % 2 === 0 ? baseR : baseR + 68) : baseR + 22;
+          coords[n.id] = [Math.round(Math.cos(theta) * r), Math.round(Math.sin(theta) * r)];
+          labelPos[n.id] = Math.cos(theta) >= -0.05 ? "right" : "left";
+        });
+        cursor += span;
+      });
+    }
+
+    const eNodes = visNodes.map((n) => {
+      const col = cats[n.entity_type]?.color || "#002147";
+      const isCenter = Boolean(n.is_center);
+      const sz = isCenter ? 52 : 16 + Math.round(22 * Math.sqrt(Number(n.co_works || 1) / satMax));
+      const baseNode = {
+        id: n.id,
+        name: n.label,
+        category: catIdx[n.entity_type] ?? 0,
+        symbol: isCenter ? "circle" : (KG_SYMBOLS[n.entity_type] || "circle"),
+        symbolSize: sz,
+        value: n.co_works,
+        itemStyle: {
+          color: col,
+          borderColor: isCenter ? "#fbbf24" : "#ffffff",
+          borderWidth: isCenter ? 3.5 : 1.5,
+          shadowBlur: isCenter ? 14 : 4,
+          shadowColor: isCenter ? "rgba(0,33,71,0.35)" : "rgba(15,23,42,0.12)",
+        },
+        label: {
+          show: true,
+          position: isCenter ? "bottom" : (labelPos[n.id] || "right"),
+          distance: isCenter ? 8 : 5,
+          fontSize: isCenter ? 13 : 11,
+          fontWeight: isCenter ? "bold" : "normal",
+          color: isCenter ? "#002147" : "#1f2937",
+          backgroundColor: isCenter ? "rgba(255,255,255,0.9)" : "transparent",
+          padding: isCenter ? [2, 6] : 0,
+        },
+        _raw: n,
+      };
+      if (state.kgLayout === "radial" && coords[n.id]) {
+        baseNode.x = coords[n.id][0];
+        baseNode.y = coords[n.id][1];
+      }
+      return baseNode;
+    });
+
+    const eLinks = visLinks.map((l) => {
+      const isCross = l.edge_kind === "cross";
+      return {
+        source: l.source,
+        target: l.target,
+        value: l.weight,
+        relation: l.relation,
+        edge_kind: l.edge_kind,
+        lineStyle: {
+          width: isCross ? 1.15 : Math.max(1.2, 1.2 + 3.8 * Math.sqrt(Number(l.weight || 1) / edgeMax)),
+          type: isCross ? "dashed" : "solid",
+          curveness: isCross ? 0.22 : 0.08,
+          opacity: isCross ? 0.42 : 0.62,
+          color: isCross ? "#94a3b8" : "#64748b",
+        },
+      };
+    });
+
+    const inst = mountChart(
+      "cn-kg-chart",
+      {
+        tooltip: {
+          trigger: "item",
+          formatter: (p) => {
+            if (p.dataType === "edge") {
+              const d = p.data || {};
+              return `<b>${esc(d.relation || "关联")}</b><br/>共现频次：<b>${fmt(d.value)}</b> 篇`;
+            }
+            const raw = p.data?._raw || {};
+            const cl = cats[raw.entity_type]?.label || raw.entity_type;
+            if (raw.is_center) {
+              return `<b>${esc(raw.label)}</b>（${esc(cl)}）<br/>切片论文总数：<b>${fmt(raw.co_works)}</b> 篇`;
+            }
+            return `<b>${esc(raw.label)}</b>（${esc(cl)}）<br/>与圆心共现：<b>${fmt(raw.co_works)}</b> 篇 (${pct(raw.share)})<br/><span style="color:#64748b;font-size:11px">${raw.can_recenter ? "单击看详情 · 双击「换心漫游」" : "单击查看引文详情"}</span>`;
+          },
+        },
+        series: [
+          {
+            type: "graph",
+            layout: state.kgLayout === "radial" ? "none" : "force",
+            roam: true,
+            draggable: true,
+            categories: catList,
+            force: { repulsion: 460, edgeLength: [105, 225], gravity: 0.08 },
+            emphasis: {
+              focus: "adjacency",
+              lineStyle: { width: 3.2, opacity: 0.95 },
+            },
+            data: eNodes,
+            links: eLinks,
+          },
+        ],
+      },
+      (p) => {
+        if (p.dataType === "node" && p.data?._raw) {
+          renderKgInspector(p.data._raw.id);
+        }
+      }
+    );
+
+    if (inst) {
+      inst.on("dblclick", (p) => {
+        const raw = p?.data?._raw;
+        if (p.dataType === "node" && raw && raw.can_recenter) {
+          pivotKg(raw.entity_type, raw.entity_value, raw.label);
+        }
+      });
+    }
+  }
+
+  function pivotKg(entityType, entityValue, displayLabel, fromTrailIdx = null) {
+    state.kgType = entityType || "concept";
+    state.kgValue = entityValue || "AIGC";
+    if ($("cn-kg-input")) $("cn-kg-input").value = "";
+    $("cn-kg-suggest-list")?.classList.add("hidden");
+
+    if (fromTrailIdx !== null && fromTrailIdx >= 0 && fromTrailIdx < state.kgTrail.length) {
+      state.kgTrail = state.kgTrail.slice(0, fromTrailIdx + 1);
+    } else {
+      const last = state.kgTrail[state.kgTrail.length - 1];
+      if (!last || last.entity_type !== state.kgType || last.entity_value !== state.kgValue) {
+        state.kgTrail.push({ entity_type: state.kgType, entity_value: state.kgValue, label: displayLabel || state.kgValue });
+        if (state.kgTrail.length > 8) state.kgTrail = state.kgTrail.slice(-8);
+      }
+    }
+    loadKg();
+  }
+
+  async function loadKg() {
+    return runViewLoad("kg", async ({ signal, isStale }) => {
+      const p = params({
+        entity_type: state.kgType,
+        entity_value: state.kgValue,
+        max_per_dim: state.kgDensity,
+      });
+      const data = await api(`/api/cn-frontier/kg/ego?${p}`, { signal });
+      if (isStale()) return;
+      state.kgData = data;
+      const c = data.center || {};
+      const cats = data.categories || {};
+
+      // Sync latest trail label to canonical label returned by backend
+      if (!state.kgTrail.length) {
+        state.kgTrail = [{ entity_type: c.entity_type, entity_value: c.entity_value, label: c.label }];
+      } else {
+        const last = state.kgTrail[state.kgTrail.length - 1];
+        if (last.entity_type === c.entity_type && last.entity_value === c.entity_value) {
+          last.label = c.label;
+        }
+      }
+      renderKgTrail();
+
+      // Quick starter seeds
+      $("cn-kg-seeds").innerHTML = (data.hot_seeds || [])
+        .map((s) => {
+          const on = s.entity_type === c.entity_type && s.entity_value === c.entity_value;
+          const col = cats[s.entity_type]?.color || "#002147";
+          return `<button type="button" data-cn-kg-pivot="1" data-cn-kg-type="${esc(s.entity_type)}" data-cn-kg-val="${esc(s.entity_value)}" data-cn-kg-label="${esc(s.label)}" class="px-2 py-0.5 border ${on ? "border-[#002147] bg-[#002147] text-white font-semibold" : "border-[#cbd5e1] bg-[#f8fafc] text-[#374151] hover:border-[#002147]"} transition"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:${on ? "#fbbf24" : col}"></span>${esc(s.label)}</button>`;
+        })
+        .join("");
+
+      $("cn-kg-center-summary").innerHTML = `圆心：<b class="text-[#002147]">${esc(c.label)}</b> · 匹配 <b>${fmt(c.total_works)}</b> 篇（占切片 ${pct(c.share_of_slice)}）`;
+
+      // Interactive dimension toggle pills
+      const dims = data.dimensions || {};
+      $("cn-kg-dim-pills").innerHTML = KG_DIM_ORDER.map((k) => {
+        const info = cats[k] || { label: k, short: k, color: "#475569" };
+        const cnt = Number(dims[k] || 0);
+        const hidden = Boolean(state.kgHiddenDims[k]);
+        return `<button type="button" data-cn-kg-dim-toggle="${k}" class="px-2 py-0.5 border transition ${hidden ? "border-stone-200 bg-stone-50 text-stone-400 line-through" : "border-[#cbd5e1] bg-white text-[#111827] hover:border-[#002147]"}"><span class="inline-block w-2 h-2 rounded-full mr-1 align-middle" style="background:${hidden ? "#cbd5e1" : info.color}"></span>${esc(info.short)} <span class="font-mono text-stone-500">${cnt}</span></button>`;
+      }).join("");
+
+      renderKgInspector(c.id);
+
+      // Representative works list
+      const sw = data.sample_works || [];
+      $("cn-kg-works-list").innerHTML = sw.length
+        ? sw
+            .map(
+              (w) => `<div class="py-2 space-y-0.5">
+                <button type="button" data-cn-example="${esc(w.title)}" class="text-left font-medium text-[#002147] hover:underline leading-snug">${esc(w.title)}</button>
+                <div class="text-[10px] text-stone-500">${layerBadge(w.layer)} 《${esc(w.journal_name)}》（${w.pub_year || "-"}）· ${esc((w.authors || []).join("；") || "作者未详")}${w.citations ? ` · 被引 ${fmt(w.citations)}` : ""}</div>
+              </div>`
+            )
+            .join("")
+        : `<div class="py-4 text-center text-stone-400">当前筛选条件下暂无代表文献</div>`;
+
+      await ensureEcharts();
+      if (isStale()) return;
+
+      renderKgChart();
+
+      const ann = data.annual_trend || [];
+      if ($("cn-kg-trend-sub")) {
+        $("cn-kg-trend-sub").textContent = ann.length ? `${ann[0].year}–${ann[ann.length - 1].year}` : "";
+      }
+      if (!ann.length) {
+        emptyChart("cn-kg-trend-chart", "暂无年度序列");
+      } else {
+        mountChart("cn-kg-trend-chart", {
+          tooltip: { trigger: "axis", formatter: (arr) => `${arr[0].name} 年：<b>${fmt(arr[0].value)}</b> 篇` },
+          grid: { left: 36, right: 12, top: 12, bottom: 22 },
+          xAxis: { type: "category", data: ann.map((r) => r.year), axisLabel: { fontSize: 10 } },
+          yAxis: { type: "value", axisLabel: { fontSize: 10 }, splitNumber: 3 },
+          series: [
+            {
+              type: "line",
+              smooth: true,
+              symbolSize: 5,
+              itemStyle: { color: "#002147" },
+              areaStyle: { color: "rgba(0,33,71,0.10)" },
+              data: ann.map((r) => r.works),
+            },
+          ],
+        });
+      }
+    });
+  }
+
+  async function loadKgSuggest(qText) {
+    const box = $("cn-kg-suggest-list");
+    if (!box) return;
+    const q = (qText || "").trim();
+    if (!q) {
+      box.classList.add("hidden");
+      return;
+    }
+    try {
+      const et = $("cn-kg-type")?.value || "";
+      const sp = new URLSearchParams({ q, limit: "14" });
+      if (et) sp.set("entity_type", et);
+      const res = await api(`/api/cn-frontier/kg/suggest?${sp}`);
+      const items = res.items || [];
+      if (!items.length) {
+        box.classList.add("hidden");
+        return;
+      }
+      box.innerHTML = items
+        .map(
+          (it) => `<button type="button" data-cn-kg-pivot="1" data-cn-kg-type="${esc(it.entity_type)}" data-cn-kg-val="${esc(it.entity_value)}" data-cn-kg-label="${esc(it.label)}" class="w-full px-3 py-2 text-left hover:bg-[#f8fafc] flex items-center justify-between gap-2">
+            <span class="truncate text-[#111827]"><span class="inline-block px-1.5 py-0.5 text-[10px] text-white mr-1.5" style="background:${it.color || "#002147"}">${esc(it.type_label || it.entity_type)}</span>${esc(it.label)}</span>
+            ${it.count ? `<span class="text-[10px] font-mono text-stone-400 shrink-0">${fmt(it.count)} 篇</span>` : ""}
+          </button>`
+        )
+        .join("");
+      box.classList.remove("hidden");
+    } catch (_) {
+      box.classList.add("hidden");
+    }
+  }
+
   // ==================== View 4: 议题、共词与概念供给 ====================
   async function loadTopics() {
     return runViewLoad("topics", async ({ signal, isStale }) => {
@@ -1837,6 +2403,7 @@
     if (state.view === "search") loadSearch(state.searchPage || 1);
     if (state.view === "positioning") loadPositioning();
     if (state.view === "citations") loadCitations();
+    if (state.view === "kg") loadKg();
     if (state.view === "topics") setTopicPane(wantMethodsPane ? "methods" : state.topicPane);
     if (state.view === "community") loadCommunity();
     if (state.view === "compare_intl") loadCompareIntl();
@@ -1962,6 +2529,68 @@
         $("cn-cit-cross-layer-btn").classList.toggle("border-[#002147]", state.citCrossLayerOnly);
         renderCitationGraph();
       });
+
+      // KG view controls
+      const runKgSearchInput = async () => {
+        const val = ($("cn-kg-input")?.value || "").trim() || state.kgValue || "AIGC";
+        let et = $("cn-kg-type")?.value || "";
+        let targetVal = val;
+        let targetLbl = val;
+        if (!et) {
+          try {
+            const sug = await api(`/api/cn-frontier/kg/suggest?${new URLSearchParams({ q: val, limit: "5" })}`);
+            const best = (sug.items || []).find((x) => x.entity_value === val || x.label === val || x.label === `《${val}》`) || (sug.items || [])[0];
+            if (best) {
+              et = best.entity_type;
+              targetVal = best.entity_value;
+              targetLbl = best.label;
+            }
+          } catch (_) {}
+        }
+        pivotKg(et || "concept", targetVal, targetLbl);
+      };
+      $("cn-kg-go")?.addEventListener("click", runKgSearchInput);
+      $("cn-kg-input")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") runKgSearchInput();
+      });
+      $("cn-kg-input")?.addEventListener("input", (e) => {
+        if (state.kgSuggestTimer) clearTimeout(state.kgSuggestTimer);
+        state.kgSuggestTimer = setTimeout(() => loadKgSuggest(e.target.value), 200);
+      });
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest("#cn-kg-input") && !e.target.closest("#cn-kg-suggest-list")) {
+          $("cn-kg-suggest-list")?.classList.add("hidden");
+        }
+      });
+      document.querySelectorAll(".cn-kg-layout-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kgLayout = btn.dataset.cnKgLayout || "radial";
+          document.querySelectorAll(".cn-kg-layout-btn").forEach((b) => {
+            const on = b.dataset.cnKgLayout === state.kgLayout;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+          });
+          renderKgChart();
+        });
+      });
+      $("cn-kg-cross-btn")?.addEventListener("click", () => {
+        state.kgShowCross = !state.kgShowCross;
+        $("cn-kg-cross-btn").textContent = `跨环连边：${state.kgShowCross ? "开" : "关"}`;
+        $("cn-kg-cross-btn").classList.toggle("bg-[#002147]", state.kgShowCross);
+        $("cn-kg-cross-btn").classList.toggle("text-white", state.kgShowCross);
+        $("cn-kg-cross-btn").classList.toggle("border-[#002147]", state.kgShowCross);
+        $("cn-kg-cross-btn").classList.toggle("bg-white", !state.kgShowCross);
+        $("cn-kg-cross-btn").classList.toggle("text-[#374151]", !state.kgShowCross);
+        $("cn-kg-cross-btn").classList.toggle("border-[#cbd5e1]", !state.kgShowCross);
+        renderKgChart();
+      });
+      $("cn-kg-density")?.addEventListener("change", () => {
+        state.kgDensity = Number($("cn-kg-density")?.value || 6);
+        loadKg();
+      });
+      $("cn-kg-export-gexf")?.addEventListener("click", exportKgGexf);
+      $("cn-kg-export-json")?.addEventListener("click", exportKgJson);
       $("cn-export-csv")?.addEventListener("click", () => {
         window.location.href = `/api/cn-frontier/export/works.csv?${params()}`;
       });
@@ -1973,6 +2602,37 @@
       $("frontier-workspace-cn")?.addEventListener("click", (e) => {
         const jumpBtn = e.target.closest("[data-cn-jump-view]");
         if (jumpBtn) return switchView(jumpBtn.dataset.cnJumpView);
+
+        const kgPivot = e.target.closest("[data-cn-kg-pivot]");
+        if (kgPivot) {
+          if (state.view !== "kg") switchView("kg");
+          return pivotKg(kgPivot.dataset.cnKgType, kgPivot.dataset.cnKgVal, kgPivot.dataset.cnKgLabel);
+        }
+
+        const kgTrailBtn = e.target.closest("[data-cn-kg-trail-idx]");
+        if (kgTrailBtn) {
+          const idx = Number(kgTrailBtn.dataset.cnKgTrailIdx);
+          const step = state.kgTrail[idx];
+          if (step) return pivotKg(step.entity_type, step.entity_value, step.label, idx);
+        }
+
+        const kgDimBtn = e.target.closest("[data-cn-kg-dim-toggle]");
+        if (kgDimBtn) {
+          const dim = kgDimBtn.dataset.cnKgDimToggle;
+          state.kgHiddenDims[dim] = !state.kgHiddenDims[dim];
+          const hidden = Boolean(state.kgHiddenDims[dim]);
+          const col = state.kgData?.categories?.[dim]?.color || "#475569";
+          kgDimBtn.classList.toggle("border-stone-200", hidden);
+          kgDimBtn.classList.toggle("bg-stone-50", hidden);
+          kgDimBtn.classList.toggle("text-stone-400", hidden);
+          kgDimBtn.classList.toggle("line-through", hidden);
+          kgDimBtn.classList.toggle("border-[#cbd5e1]", !hidden);
+          kgDimBtn.classList.toggle("bg-white", !hidden);
+          kgDimBtn.classList.toggle("text-[#111827]", !hidden);
+          const dot = kgDimBtn.querySelector("span");
+          if (dot) dot.style.background = hidden ? "#cbd5e1" : col;
+          return renderKgChart();
+        }
 
         const exBtn = e.target.closest("[data-cn-example]");
         if (exBtn) return jumpToSearch({ q: exBtn.dataset.cnExample, rel: "all_research" });

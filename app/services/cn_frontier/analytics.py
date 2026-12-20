@@ -44,7 +44,7 @@ from .config import (
 )
 from .db import get_cn_frontier_db
 
-CACHE_NS = "cn_v28:"
+CACHE_NS = "cn_v29:"
 
 _EFFECTIVE_SCOPE_SQL = """
 CASE

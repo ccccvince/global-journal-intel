@@ -392,6 +392,10 @@ def run_all_tests() -> None:
             assert cit_empty.status_code == 200 and "coverage" in cit_empty.json() and "layer_matrix" in cit_empty.json()
             res_cit_adm = client.post("/api/admin/cn-frontier/resolve-citations", cookies=admin_cookie)
             assert res_cit_adm.status_code == 200 and "resolved" in res_cit_adm.json()
+            kg_api = client.get("/api/cn-frontier/kg/ego?entity_type=concept&entity_value=AIGC&from_year=2020&to_year=2026")
+            assert kg_api.status_code == 200 and kg_api.json()["center"]["total_works"] >= 1, kg_api.json()
+            kg_sug = client.get("/api/cn-frontier/kg/suggest?q=出版科学")
+            assert kg_sug.status_code == 200 and any(x["entity_type"] == "journal" and x["entity_value"] == "出版科学" for x in kg_sug.json()["items"]), kg_sug.json()
             assert recls.status_code == 200 and recls.json()["processed"] == 13
 
             # 10. Frontend HTML & JS assets check
@@ -831,7 +835,27 @@ def run_all_tests() -> None:
         assert any(x["discipline"] == "出版与编辑国际外刊" for x in cit_stats["external_disciplines"]), cit_stats["external_disciplines"]
         assert len(cit_stats["graph"]["links"]) >= 2 and len(cit_stats["top_books"]) >= 1, cit_stats
 
-        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7/v2.7.1 dedup & rekey, v2.8 cross-citation network, analytics, exports & admin tests passed!")
+        # v2.9.0 5D Ego Knowledge Graph tests (multi-entity re-centering, cross-links, cited knowledge base & suggest)
+        from app.services.cn_frontier.kg import get_cn_kg_ego, suggest_cn_kg_entities
+
+        kg_c = get_cn_kg_ego(entity_type="concept", entity_value="AIGC", scope_mode="filtered", from_year=2016, to_year=2026)
+        assert kg_c["center"]["total_works"] >= 1 and len(kg_c["nodes"]) >= 5, kg_c["center"]
+        kg_j = get_cn_kg_ego(entity_type="journal", entity_value="科技与出版", scope_mode="filtered", from_year=2016, to_year=2026)
+        assert kg_j["center"]["entity_type"] == "journal" and kg_j["center"]["total_works"] >= 1, kg_j["center"]
+        assert kg_j["dimensions"]["cited_ref"] >= 2 and kg_j["dimensions"]["journal"] >= 1, kg_j["dimensions"]
+        assert any(l["edge_kind"] == "cross" for l in kg_j["links"]), kg_j["links"]
+        kg_a = get_cn_kg_ego(entity_type="author", entity_value="赵强", scope_mode="filtered", from_year=2016, to_year=2026)
+        assert kg_a["center"]["total_works"] == 1 and kg_a["dimensions"]["journal"] >= 1 and kg_a["dimensions"]["cited_ref"] >= 2, kg_a
+        kg_t = get_cn_kg_ego(entity_type="theory", entity_value="TH01", scope_mode="filtered", from_year=2016, to_year=2026)
+        assert kg_t["center"]["entity_value"] == "TH01" and "把关" in kg_t["center"]["label"], kg_t["center"]
+        kg_m = get_cn_kg_ego(entity_type="method", entity_value="CM01", scope_mode="filtered", from_year=2016, to_year=2026)
+        assert kg_m["center"]["entity_value"] == "CM01" and len(kg_m["annual_trend"]) >= 1, kg_m["center"]
+        sug_all = suggest_cn_kg_entities(q="科技与出版")
+        assert any(x["entity_type"] == "journal" and x["entity_value"] == "科技与出版" for x in sug_all["items"]), sug_all
+        sug_empty = suggest_cn_kg_entities(q="")
+        assert len(sug_empty["items"]) >= 8, sug_empty
+
+        print("[PASS] All Chinese Domestic Frontier (CN-L1~CN-L4) importer, sync parsers, non-destructive merge, v2.7/v2.7.1 dedup & rekey, v2.8 cross-citation network, v2.9 5D ego KG, analytics, exports & admin tests passed!")
 
 
 if __name__ == "__main__":

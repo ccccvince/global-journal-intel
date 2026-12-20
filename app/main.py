@@ -68,6 +68,7 @@ from .services.frontier.routes import (
 from .services.frontier.sync import sync_frontier
 from .services.cn_frontier.analytics import get_cn_cross_citations, get_cn_funds_and_cited, get_cn_overview, get_cn_quality_matrix
 from .services.cn_frontier.db import get_cn_frontier_db, init_cn_frontier_db
+from .services.cn_frontier.kg import get_cn_kg_ego
 from .services.cn_frontier.importer import (
     apply_verified_enrichment_seed,
     deduplicate_and_rekey_cn_works,
@@ -415,6 +416,7 @@ async def _warmup_cn_frontier_if_empty() -> None:
             await asyncio.to_thread(get_cn_quality_matrix, from_year=y1, to_year=2026)
             await asyncio.to_thread(get_cn_funds_and_cited, from_year=y1, to_year=2026)
             await asyncio.to_thread(get_cn_cross_citations, from_year=y1, to_year=2026)
+        await asyncio.to_thread(get_cn_kg_ego, entity_type="concept", entity_value="AIGC", from_year=2016, to_year=2026)
         if cnt == 0:
             await _scheduled_cn_frontier_sync()
     except Exception:

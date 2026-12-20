@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Tuple
 
-CN_WORKSPACE_VERSION = "2.8.0"
+CN_WORKSPACE_VERSION = "2.9.0"
 
 CN_INDEX_TIERS: Dict[str, Dict[str, str]] = {
     "cssci": {
