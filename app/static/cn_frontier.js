@@ -167,9 +167,8 @@
   }
 
   function tableShell(headers, rowsHtml) {
-    const body = rowsHtml.length
-      ? rowsHtml.join("")
-      : `<tr><td colspan="${headers.length}" class="px-3 py-8 text-center text-stone-400">当前筛选条件下暂无数据</td></tr>`;
+    const emptyRow = `<tr><td colspan="${headers.length}" class="px-3 py-8 text-center text-stone-400">当前筛选条件下暂无数据</td></tr>`;
+    const body = Array.isArray(rowsHtml) ? (rowsHtml.length ? rowsHtml.join("") : emptyRow) : (rowsHtml || emptyRow);
     return `<thead class="bg-[#f8fafc] border-b border-[#cbd5e1] text-[11px] text-stone-600"><tr>${headers.map((h) => `<th class="px-3 py-2 text-left font-semibold whitespace-nowrap">${esc(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody>`;
   }
 
@@ -925,21 +924,19 @@
       $("cn-cit-local-works").innerHTML = lworks.length
         ? tableShell(
             ["排名", "被引论文与作者", "刊物与年份", "本地被引", "跨刊被引", "跨层被引"],
-            lworks
-              .map(
-                (w, idx) => `<tr class="hover:bg-[#f8fafc]">
-                  <td class="py-2 px-2 font-mono text-stone-500">${idx + 1}</td>
-                  <td class="py-2 px-2">
-                    <button type="button" data-cn-example="${esc(w.title)}" class="text-left font-medium text-[#002147] hover:underline">${esc(w.title)}</button>
-                    <div class="text-[11px] text-stone-500">${esc((w.authors || []).join("；") || "作者未详")}</div>
-                  </td>
-                  <td class="py-2 px-2 whitespace-nowrap">${layerBadge(w.layer)} 《${esc(w.journal_name)}》（${w.pub_year || "-"}）</td>
-                  <td class="py-2 px-2 text-right font-mono font-bold text-[#002147]">${fmt(w.local_citations)}</td>
-                  <td class="py-2 px-2 text-right font-mono text-stone-700">${fmt(w.cross_journal_citations)}</td>
-                  <td class="py-2 px-2 text-right font-mono font-semibold text-emerald-700">${fmt(w.cross_layer_citations)}</td>
-                </tr>`
-              )
-              .join("")
+            lworks.map(
+              (w, idx) => `<tr class="hover:bg-stone-50">
+                <td class="py-2 px-2 font-mono text-stone-500">${idx + 1}</td>
+                <td class="py-2 px-2">
+                  <button type="button" data-cn-example="${esc(w.title)}" class="text-left font-medium text-[#002147] hover:underline">${esc(w.title)}</button>
+                  <div class="text-[11px] text-stone-500">${esc((w.authors || []).join("；") || "作者未详")}</div>
+                </td>
+                <td class="py-2 px-2 whitespace-nowrap">${layerBadge(w.layer)} 《${esc(w.journal_name)}》（${w.pub_year || "-"}）</td>
+                <td class="py-2 px-2 text-right font-mono font-bold text-[#002147]">${fmt(w.local_citations)}</td>
+                <td class="py-2 px-2 text-right font-mono text-stone-700">${fmt(w.cross_journal_citations)}</td>
+                <td class="py-2 px-2 text-right font-mono font-semibold text-emerald-700">${fmt(w.cross_layer_citations)}</td>
+              </tr>`
+            )
           )
         : `<div class="py-6 text-center text-stone-400">暂无匹配本地库内实体的高被引论文</div>`;
 
@@ -948,16 +945,14 @@
       $("cn-cit-ext-journals").innerHTML = ej.length
         ? tableShell(
             ["#", "外部来源期刊", "学科归属", "总引次"],
-            ej
-              .map(
-                (r, idx) => `<tr class="hover:bg-[#f8fafc]">
-                  <td class="py-1.5 px-2 font-mono text-stone-400">${idx + 1}</td>
-                  <td class="py-1.5 px-2 font-medium text-[#111827]">${esc(r.name)}</td>
-                  <td class="py-1.5 px-2 text-[11px] text-stone-600 whitespace-nowrap">${esc(r.discipline || "-")}</td>
-                  <td class="py-1.5 px-2 text-right font-mono font-semibold text-[#002147]">${fmt(r.edges)}</td>
-                </tr>`
-              )
-              .join("")
+            ej.map(
+              (r, idx) => `<tr class="hover:bg-stone-50">
+                <td class="py-1.5 px-2 font-mono text-stone-400">${idx + 1}</td>
+                <td class="py-1.5 px-2 font-medium text-[#111827]">${esc(r.name)}</td>
+                <td class="py-1.5 px-2 text-[11px] text-stone-600 whitespace-nowrap">${esc(r.discipline || "-")}</td>
+                <td class="py-1.5 px-2 text-right font-mono font-semibold text-[#002147]">${fmt(r.edges)}</td>
+              </tr>`
+            )
           )
         : `<div class="py-4 text-center text-stone-400">暂无外部期刊引用统计</div>`;
 
@@ -966,19 +961,17 @@
       $("cn-cit-top-books").innerHTML = tb.length
         ? tableShell(
             ["#", "专著书名与编著者", "出版社/年份", "引次"],
-            tb
-              .map(
-                (b, idx) => `<tr class="hover:bg-[#f8fafc]">
-                  <td class="py-1.5 px-2 font-mono text-stone-400">${idx + 1}</td>
-                  <td class="py-1.5 px-2">
-                    <div class="font-medium text-[#111827]">《${esc(b.title)}》</div>
-                    <div class="text-[10px] text-stone-500">${esc(b.authors || "-")}</div>
-                  </td>
-                  <td class="py-1.5 px-2 text-[11px] text-stone-600 whitespace-nowrap">${esc(b.publisher || "-")}${b.cited_year ? ` (${b.cited_year})` : ""}</td>
-                  <td class="py-1.5 px-2 text-right font-mono font-semibold text-[#002147]">${fmt(b.cited_count)}</td>
-                </tr>`
-              )
-              .join("")
+            tb.map(
+              (b, idx) => `<tr class="hover:bg-stone-50">
+                <td class="py-1.5 px-2 font-mono text-stone-400">${idx + 1}</td>
+                <td class="py-1.5 px-2">
+                  <div class="font-medium text-[#111827]">《${esc(b.title)}》</div>
+                  <div class="text-[10px] text-stone-500">${esc(b.authors || "-")}</div>
+                </td>
+                <td class="py-1.5 px-2 text-[11px] text-stone-600 whitespace-nowrap">${esc(b.publisher || "-")}${b.cited_year ? ` (${b.cited_year})` : ""}</td>
+                <td class="py-1.5 px-2 text-right font-mono font-semibold text-[#002147]">${fmt(b.cited_count)}</td>
+              </tr>`
+            )
           )
         : `<div class="py-4 text-center text-stone-400">暂无专著引用统计</div>`;
 
@@ -986,20 +979,18 @@
       const jcov = cov.journals || [];
       $("cn-cit-cov-table").innerHTML = tableShell(
         ["期刊", "层级", "切片总篇数", "已解析参考文献篇数", "解析覆盖率", "出引总条数", "库内被引用(含自引)", "被跨刊引用"],
-        jcov
-          .map(
-            (r) => `<tr class="hover:bg-[#f8fafc]">
-              <td class="py-1.5 px-2 font-medium text-[#111827]">《${esc(r.journal_name)}》</td>
-              <td class="py-1.5 px-2">${layerBadge(r.layer)}</td>
-              <td class="py-1.5 px-2 text-right font-mono">${fmt(r.total_works)}</td>
-              <td class="py-1.5 px-2 text-right font-mono ${r.parsed_works > 0 ? "text-emerald-700 font-semibold" : "text-stone-400"}">${fmt(r.parsed_works)}</td>
-              <td class="py-1.5 px-2 text-right font-mono">${pct(r.parse_rate)}</td>
-              <td class="py-1.5 px-2 text-right font-mono">${fmt(r.refs_sum)}</td>
-              <td class="py-1.5 px-2 text-right font-mono">${fmt(r.in_internal)}</td>
-              <td class="py-1.5 px-2 text-right font-mono font-semibold text-[#002147]">${fmt(r.in_cross)}</td>
-            </tr>`
-          )
-          .join("")
+        jcov.map(
+          (r) => `<tr class="hover:bg-stone-50">
+            <td class="py-1.5 px-2 font-medium text-[#111827]">《${esc(r.journal_name)}》</td>
+            <td class="py-1.5 px-2">${layerBadge(r.layer)}</td>
+            <td class="py-1.5 px-2 text-right font-mono">${fmt(r.total_works)}</td>
+            <td class="py-1.5 px-2 text-right font-mono ${r.parsed_works > 0 ? "text-emerald-700 font-semibold" : "text-stone-400"}">${fmt(r.parsed_works)}</td>
+            <td class="py-1.5 px-2 text-right font-mono">${pct(r.parse_rate)}</td>
+            <td class="py-1.5 px-2 text-right font-mono">${fmt(r.refs_sum)}</td>
+            <td class="py-1.5 px-2 text-right font-mono">${fmt(r.in_internal)}</td>
+            <td class="py-1.5 px-2 text-right font-mono font-semibold text-[#002147]">${fmt(r.in_cross)}</td>
+          </tr>`
+        )
       );
     });
   }
@@ -1303,8 +1294,7 @@
         arr.forEach((n, idx) => {
           const frac = arr.length === 1 ? 0.5 : idx / (arr.length - 1);
           const theta = cursor + pad + frac * innerSpan;
-          const baseR = dim === "cited_ref" ? 295 : 235;
-          const r = arr.length >= 5 ? (idx % 2 === 0 ? baseR : baseR + 68) : baseR + 22;
+          const r = dim === "cited_ref" ? 268 : 252;
           coords[n.id] = [Math.round(Math.cos(theta) * r), Math.round(Math.sin(theta) * r)];
           labelPos[n.id] = Math.cos(theta) >= -0.05 ? "right" : "left";
         });
@@ -1333,12 +1323,17 @@
         label: {
           show: true,
           position: isCenter ? "bottom" : (labelPos[n.id] || "right"),
-          distance: isCenter ? 8 : 5,
+          distance: isCenter ? 8 : 6,
           fontSize: isCenter ? 13 : 11,
           fontWeight: isCenter ? "bold" : "normal",
           color: isCenter ? "#002147" : "#1f2937",
-          backgroundColor: isCenter ? "rgba(255,255,255,0.9)" : "transparent",
-          padding: isCenter ? [2, 6] : 0,
+          backgroundColor: isCenter ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.72)",
+          padding: isCenter ? [2, 6] : [1, 3],
+          formatter: (p) => {
+            const txt = String(p.name || "");
+            if (isCenter) return txt;
+            return txt.length > 13 ? `${txt.slice(0, 12)}…` : txt;
+          },
         },
         _raw: n,
       };
@@ -1389,12 +1384,13 @@
           {
             type: "graph",
             layout: state.kgLayout === "radial" ? "none" : "force",
-            left: "13%",
-            right: "13%",
-            top: "9%",
-            bottom: "9%",
+            left: "19%",
+            right: "19%",
+            top: "10%",
+            bottom: "10%",
             roam: true,
             draggable: true,
+            labelLayout: { moveOverlap: "shiftY" },
             categories: catList,
             force: { repulsion: 460, edgeLength: [105, 225], gravity: 0.08 },
             emphasis: {
