@@ -283,7 +283,7 @@ window.isFrontierVip = function isFrontierVip() {
 
 window.openFrontierView = function openFrontierView(view) {
   window.__pendingFrontierView = view;
-  switchMainTab("frontier");
+  switchMainTab("frontier", { skipIntlMount: false });
   switchFrontierRegion("intl");
   if (window.FrontierWorkspace?.switchView) {
     window.__pendingFrontierView = "";
@@ -291,14 +291,20 @@ window.openFrontierView = function openFrontierView(view) {
   }
 };
 
-window.openCnFrontierView = function openCnFrontierView(subView = "overview") {
-  switchMainTab("frontier");
+window.openCnFrontierView = function openCnFrontierView(subView) {
+  switchMainTab("frontier", { skipIntlMount: true });
   switchFrontierRegion("cn", subView);
 };
 
 window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   const target = region === "cn" ? "cn" : "intl";
   state.frontierRegion = target;
+  if (state.currentMainTab === "frontier" && window.history?.replaceState) {
+    const wantHash = target === "cn" ? "#cn-frontier" : "#frontier";
+    if (window.location.hash !== wantHash) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${wantHash}`);
+    }
+  }
   document.getElementById("frontier-workspace-intl")?.classList.toggle("hidden", target !== "intl");
   document.getElementById("frontier-workspace-cn")?.classList.toggle("hidden", target !== "cn");
   document.getElementById("frontier-snapshot-label")?.classList.toggle("hidden", target !== "intl");
@@ -327,7 +333,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
     } else if (!state.cnFrontierLoading) {
       state.cnFrontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/cn_frontier.js?v=20261220_17";
+      script.src = "/static/cn_frontier.js?v=20261220_18";
       script.onload = () => {
         state.cnFrontierLoading = false;
         window.CnFrontierWorkspace?.mount(cnSubView);
@@ -341,10 +347,24 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
     }
   } else if (window.FrontierWorkspace) {
     window.FrontierWorkspace.mount();
+  } else if (!state.frontierLoading) {
+    state.frontierLoading = true;
+    const script = document.createElement("script");
+    script.src = "/static/frontier.js?v=20261220_18";
+    script.onload = () => {
+      state.frontierLoading = false;
+      window.FrontierWorkspace?.mount();
+    };
+    script.onerror = () => {
+      state.frontierLoading = false;
+      script.remove();
+      showToast("出版学前沿工作区加载失败，请刷新重试", true);
+    };
+    document.body.appendChild(script);
   }
 };
 
-window.switchMainTab = function switchMainTab(tabName) {
+window.switchMainTab = function switchMainTab(tabName, opts = {}) {
   try { document.activeElement?.blur(); } catch {}
   state.currentMainTab = tabName;
   document.querySelectorAll(".main-panel").forEach((p) => p.classList.add("hidden"));
@@ -360,16 +380,16 @@ window.switchMainTab = function switchMainTab(tabName) {
   window.scrollTo({ top: 0, behavior: "instant" });
 
   if (tabName === "journals") setJournalMode(state.journalMode);
-  if (tabName === "papers") searchGlobalPapers();
+  if (tabName === "papers") searchGlobalPapers(state.paperPage || 1);
   if (tabName === "publisher_hub") switchPubSub(state.currentPubSub);
   if (tabName === "saved") switchSavedTab(state.savedTab);
-  if (tabName === "frontier") {
+  if (tabName === "frontier" && !opts.skipIntlMount && state.frontierRegion !== "cn") {
     if (window.FrontierWorkspace) {
       window.FrontierWorkspace.mount();
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261217_04";
+      script.src = "/static/frontier.js?v=20261220_18";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -998,7 +1018,10 @@ function renderPaperList(papers, targetId, isSavedView = false) {
     .join("");
 }
 
-async function searchGlobalPapers() {
+async function searchGlobalPapers(page = 1, opts = {}) {
+  const targetPage = Math.max(1, Number(page) || 1);
+  state.paperPage = targetPage;
+  const perPage = 16;
   const q = document.getElementById("p-q").value.trim();
   const workType = document.getElementById("p-type") ? document.getElementById("p-type").value : "";
   const year = document.getElementById("p-year").value;
@@ -1009,6 +1032,7 @@ async function searchGlobalPapers() {
   const hintBox = document.getElementById("paper-query-hint");
   const meta = document.getElementById("paper-results-meta");
   const list = document.getElementById("paper-results-list");
+  const pager = document.getElementById("paper-results-pager");
 
   if (state.paperSourceFilter) {
     pill.classList.remove("hidden");
@@ -1021,11 +1045,12 @@ async function searchGlobalPapers() {
     hintBox.classList.add("hidden");
     hintBox.innerHTML = "";
   }
+  if (pager) pager.innerHTML = "";
 
   meta.textContent = translateToEn && /[\u4e00-\u9fff]/.test(q)
     ? "正在将中文检索词转为英文并检索 OpenAlex 全球文献库..."
     : "正在精准检索 OpenAlex 全球文献库（标题与摘要）...";
-  list.innerHTML = `<div class="py-12 text-center text-stone-500 text-sm">正在加载文献记录...</div>`;
+  list.innerHTML = `<div class="py-12 text-center text-stone-500 text-sm">正在加载第 ${targetPage} 页文献记录...</div>`;
 
   try {
     const params = new URLSearchParams({
@@ -1033,7 +1058,8 @@ async function searchGlobalPapers() {
       sort,
       oa_only: String(oa),
       translate_to_en: String(translateToEn),
-      per_page: "16",
+      page: String(targetPage),
+      per_page: String(perPage),
     });
     if (workType) params.set("work_type", workType);
     if (year) params.set("year_from", year);
@@ -1070,7 +1096,17 @@ async function searchGlobalPapers() {
         </div>`;
     }
 
-    meta.textContent = `共匹配 ${Number(data.total || 0).toLocaleString()} 篇文献，当前展示前 ${data.results.length} 篇`;
+    const total = Number(data.total || 0);
+    const curPage = Number(data.page || targetPage);
+    const effPerPage = Number(data.per_page || perPage);
+    const maxPages = Math.max(1, Number(data.max_pages || Math.min(Math.ceil(total / effPerPage), Math.floor(10000 / effPerPage))));
+    const startIdx = total ? (curPage - 1) * effPerPage + 1 : 0;
+    const endIdx = total ? Math.min((curPage - 1) * effPerPage + data.results.length, total) : 0;
+    const capNote = total > 10000 ? "（OpenAlex 常规翻页上限前 10,000 条）" : "";
+    meta.textContent = total
+      ? `共匹配 ${total.toLocaleString()} 篇文献 · 当前第 ${curPage} / ${maxPages.toLocaleString()} 页（${startIdx.toLocaleString()}–${endIdx.toLocaleString()} 条）${capNote}`
+      : "共匹配 0 篇文献";
+
     if (!data.results.length && qm.query_mode === "zh_exact") {
       const enQ = qm.suggested_en_query || "";
       list.innerHTML = `
@@ -1084,6 +1120,21 @@ async function searchGlobalPapers() {
         </div>`;
     } else {
       renderPaperList(data.results, "paper-results-list", false);
+      if (pager && total > effPerPage) {
+        pager.innerHTML = `
+          <button type="button" id="p-page-prev" ${curPage <= 1 ? "disabled" : ""} class="px-3.5 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147] transition">← 上一页</button>
+          <span class="font-mono text-stone-600">第 ${curPage} / ${maxPages.toLocaleString()} 页</span>
+          <button type="button" id="p-page-next" ${curPage >= maxPages ? "disabled" : ""} class="px-3.5 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147] transition">下一页 →</button>
+          ${curPage > 1 ? `<button type="button" id="p-page-first" class="px-2.5 py-1.5 text-stone-500 hover:text-[#002147] underline">回到首页</button>` : ""}
+        `;
+        document.getElementById("p-page-prev")?.addEventListener("click", () => searchGlobalPapers(Math.max(1, curPage - 1), { scrollTop: true }));
+        document.getElementById("p-page-next")?.addEventListener("click", () => searchGlobalPapers(Math.min(maxPages, curPage + 1), { scrollTop: true }));
+        document.getElementById("p-page-first")?.addEventListener("click", () => searchGlobalPapers(1, { scrollTop: true }));
+      }
+    }
+    if (opts.scrollTop) {
+      meta.scrollIntoView({ behavior: "smooth", block: "start" });
+      meta.focus({ preventScroll: true });
     }
   } catch (err) {
     meta.textContent = "";
@@ -1094,13 +1145,13 @@ async function searchGlobalPapers() {
 window.togglePaperCrossEn = (enable) => {
   const cb = document.getElementById("p-zh-en");
   if (cb) cb.checked = !!enable;
-  searchGlobalPapers();
+  searchGlobalPapers(1);
 };
 
 window.relaxPaperYearFilter = () => {
   const y = document.getElementById("p-year");
   if (y) y.value = "";
-  searchGlobalPapers();
+  searchGlobalPapers(1);
 };
 
 window.quickPaperSearch = (term) => {
@@ -1108,12 +1159,20 @@ window.quickPaperSearch = (term) => {
   document.getElementById("p-q").value = term;
   const ps = document.getElementById("p-sort");
   if (ps) ps.value = "relevance_score:desc";
-  searchGlobalPapers();
+  searchGlobalPapers(1);
 };
 
 window.clearPaperSourceFilter = () => {
   state.paperSourceFilter = null;
-  searchGlobalPapers();
+  searchGlobalPapers(1);
+};
+
+window.isPaperSaved = (id) => state.savedPaperIds.has(id);
+
+window.saveExternalPaper = (paperObj, btn) => {
+  if (!paperObj || !paperObj.id) return;
+  state.paperCache[paperObj.id] = paperObj;
+  return window.savePaper(paperObj.id, btn);
 };
 
 window.savePaper = async (id, btn) => {
@@ -2569,6 +2628,30 @@ async function loadMediaSourcesMeta() {
   } catch {}
 }
 
+function cleanIntelSummary(title, summary) {
+  let s = String(summary || "").trim();
+  if (!s) return "";
+  s = s.replace(/^【[^】]{1,80}】\s*/, "");
+  s = s.replace(/(?:支持站内「阅读全文」或点击标题直达原网页[。.]?|点击(?:阅读|查看)全文[。.]?|阅读全文[。.]?)\s*$/g, "").trim();
+  const norm = (str) => String(str || "").replace(/[\s\u3000"'“”‘’「」『』《》〈〉（）()【】\[\]、，。！？；：,:;.!?·\-—_]/g, "").toLowerCase();
+  const nt = norm(title);
+  const ns = norm(s);
+  if (!ns || (nt && ns === nt)) return "";
+  return s;
+}
+
+function formatIntelSourceHtml(sourceTitle, fallbackType) {
+  const raw = String(sourceTitle || fallbackType || "").trim();
+  if (!raw) return "";
+  const parts = raw.split(/\s*·\s*/).map((p) => p.trim()).filter((p) => p && p !== "各大媒体");
+  if (parts.length <= 1) {
+    return `出处：<span class="text-stone-600 font-medium">${esc(parts[0] || raw)}</span>`;
+  }
+  const platform = parts[0];
+  const rest = parts.slice(1).join(" · ");
+  return `平台：<span class="text-stone-700 font-medium">${esc(platform)}</span><span class="text-stone-300 mx-1">|</span><span>栏目/聚合：${esc(rest)}</span>`;
+}
+
 async function loadIntelligence() {
   const params = getFilterParams();
   loadMediaSourcesMeta();
@@ -2587,7 +2670,8 @@ async function loadIntelligence() {
         .filter((t) => t.trim())
         .map((t) => `<span class="px-2 py-0.5 rounded tag-muted text-[11px]">${esc(t.trim())}</span>`)
         .join("");
-      const cite = `${it.source_title || it.source_type}${it.page_number ? `, p.${it.page_number}` : ""}`;
+      const citeHtml = formatIntelSourceHtml(it.source_title, it.source_type) + (it.page_number ? `, p.${esc(it.page_number)}` : "");
+      const cleanSum = cleanIntelSummary(it.title, it.summary);
       const isEnglish = !/[\u4e00-\u9fff]/.test(it.title || "");
       const pubLabel = !isEnglish && it.publisher_name_zh ? it.publisher_name_zh : it.publisher_name;
       return `
@@ -2612,7 +2696,7 @@ async function loadIntelligence() {
           <h3 class="font-editorial text-base font-bold text-[#1c1917] mt-2 leading-snug">
             <button type="button" onclick="openArticleReader(${it.id})" class="text-left hover:text-[#bf462b] hover:underline transition">${esc(it.title)}</button>
           </h3>
-          <p class="text-sm text-stone-600 mt-1.5 leading-relaxed">${esc(it.summary)}</p>
+          ${cleanSum ? `<p class="text-sm text-stone-600 mt-1.5 leading-relaxed">${esc(cleanSum)}</p>` : ""}
           <div id="intel-zh-${it.id}" class="hidden mt-2.5 p-3 rounded bg-[#f4f7fb] border border-slate-200 text-xs"></div>
 
           ${
@@ -2625,7 +2709,7 @@ async function loadIntelligence() {
 
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap gap-1.5">${tags}</div>
-            <div class="text-xs text-stone-400">出处：<span class="text-stone-600 font-medium">${esc(cite)}</span></div>
+            <div class="text-xs text-stone-400">${citeHtml}</div>
           </div>
         </article>
       `;
@@ -3007,7 +3091,8 @@ async function loadChinaShortDramaIntel() {
         .filter((t) => t.trim())
         .map((t) => `<span class="px-2 py-0.5 rounded tag-muted text-[11px]">${esc(t.trim())}</span>`)
         .join("");
-      const cite = `${it.source_title || it.source_type}${it.page_number ? `, p.${it.page_number}` : ""}`;
+      const citeHtml = formatIntelSourceHtml(it.source_title, it.source_type) + (it.page_number ? `, p.${esc(it.page_number)}` : "");
+      const cleanSum = cleanIntelSummary(it.title, it.summary);
       const isEnglish = !/[\u4e00-\u9fff]/.test(it.title || "");
       return `
         <article class="bg-white border border-[#e5e2dc] hover:border-stone-400 rounded p-4 sm:p-5 transition">
@@ -3030,7 +3115,7 @@ async function loadChinaShortDramaIntel() {
           <h3 class="font-editorial text-base font-bold text-[#1c1917] mt-2 leading-snug">
             <button type="button" onclick="openArticleReader(${it.id})" class="text-left hover:text-[#bf462b] hover:underline transition">${esc(it.title)}</button>
           </h3>
-          <p class="text-sm text-stone-600 mt-1.5 leading-relaxed">${esc(it.summary)}</p>
+          ${cleanSum ? `<p class="text-sm text-stone-600 mt-1.5 leading-relaxed">${esc(cleanSum)}</p>` : ""}
           <div id="intel-zh-${it.id}" class="hidden mt-2.5 p-3 rounded bg-[#f4f7fb] border border-slate-200 text-xs"></div>
 
           ${
@@ -3043,7 +3128,7 @@ async function loadChinaShortDramaIntel() {
 
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap gap-1.5">${tags}</div>
-            <div class="text-xs text-stone-400">出处：<span class="text-stone-600 font-medium">${esc(cite)}</span></div>
+            <div class="text-xs text-stone-400">${citeHtml}</div>
           </div>
         </article>
       `;
@@ -3936,17 +4021,50 @@ function bindEvents() {
   document.querySelectorAll(".pub-sub-btn").forEach((b) => b.addEventListener("click", () => switchPubSub(b.dataset.pubSub)));
 
   // Hero unified search (supports both Journals and Papers radio toggle!)
+  const syncHeroSearchMode = () => {
+    const target = document.querySelector('input[name="hero-search-target"]:checked')?.value || "journals";
+    const isPapers = target === "papers";
+    const qInput = document.getElementById("j-q");
+    if (qInput) {
+      qInput.placeholder = isPapers
+        ? "输入论文关键词、主题或 DOI（如 peer review / 10.1002/...）..."
+        : "输入期刊名称、ISSN（如 Research Evaluation / 1053-8801）或关键词...";
+    }
+    document.getElementById("j-sort")?.classList.toggle("hidden", isPapers);
+    document.getElementById("hero-p-sort")?.classList.toggle("hidden", !isPapers);
+    document.getElementById("j-oa-wrap")?.classList.toggle("hidden", isPapers);
+    document.getElementById("j-doaj-wrap")?.classList.toggle("hidden", isPapers);
+    document.getElementById("hero-p-oa-wrap")?.classList.toggle("hidden", !isPapers);
+    const hint = document.getElementById("hero-search-source-hint");
+    if (hint) {
+      hint.textContent = isPapers
+        ? "数据源：OpenAlex 2.5 亿文献库（支持分页、译文与结构拆解）"
+        : "数据源：OpenAlex 全球开放学术图谱";
+    }
+    document.querySelectorAll('input[name="hero-search-target"]').forEach((r) => {
+      const lbl = r.closest("label");
+      if (lbl) lbl.classList.toggle("font-semibold", r.checked);
+    });
+  };
+  document.querySelectorAll('input[name="hero-search-target"]').forEach((r) => {
+    r.addEventListener("change", syncHeroSearchMode);
+  });
+  syncHeroSearchMode();
+
   document.getElementById("form-journal-search").addEventListener("submit", (e) => {
     e.preventDefault();
     const target = document.querySelector('input[name="hero-search-target"]:checked')?.value || "journals";
     const q = document.getElementById("j-q").value.trim();
     if (target === "papers") {
       state.paperSourceFilter = null;
-      if (q) {
-        document.getElementById("p-q").value = q;
-        const ps = document.getElementById("p-sort");
-        if (ps) ps.value = "relevance_score:desc";
-      }
+      state.paperPage = 1;
+      document.getElementById("p-q").value = q;
+      const heroPSort = document.getElementById("hero-p-sort");
+      const ps = document.getElementById("p-sort");
+      if (ps) ps.value = heroPSort?.value || "relevance_score:desc";
+      const heroPOa = document.getElementById("hero-p-oa");
+      const poa = document.getElementById("p-oa");
+      if (poa) poa.checked = !!heroPOa?.checked;
       switchMainTab("papers");
     } else {
       setJournalMode("live");
@@ -3987,11 +4105,11 @@ function bindEvents() {
 
   document.getElementById("form-paper-search").addEventListener("submit", (e) => {
     e.preventDefault();
-    searchGlobalPapers();
+    searchGlobalPapers(1);
   });
   ["p-type", "p-year", "p-sort", "p-oa", "p-zh-en"].forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.addEventListener("change", searchGlobalPapers);
+    if (el) el.addEventListener("change", () => searchGlobalPapers(1));
   });
 
   document.getElementById("btn-saved-tab-r").addEventListener("click", () => switchSavedTab("review"));
@@ -4439,7 +4557,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261217_04", "/static/cn_frontier.js?v=20261220_17", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261220_18", "/static/cn_frontier.js?v=20261220_18", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";
@@ -4741,15 +4859,18 @@ document.addEventListener("click", (e) => {
       wantsCnFrontier ||
       window.location.hash === "#frontier" ||
       new URLSearchParams(window.location.search).get("tab") === "frontier";
-    if (wantsFrontier) {
+    if (wantsCnFrontier) {
+      switchMainTab("frontier", { skipIntlMount: true });
+      switchFrontierRegion("cn");
+    } else if (wantsFrontier) {
       switchMainTab("frontier");
-      if (wantsCnFrontier) switchFrontierRegion("cn", "overview");
+      switchFrontierRegion("intl");
     }
     window.addEventListener("hashchange", () => {
       if (window.location.hash === "#cn-frontier") {
-        switchMainTab("frontier");
-        switchFrontierRegion("cn", "overview");
-      } else if (window.location.hash === "#frontier" && state.currentMainTab !== "frontier") {
+        switchMainTab("frontier", { skipIntlMount: true });
+        switchFrontierRegion("cn");
+      } else if (window.location.hash === "#frontier" && (state.currentMainTab !== "frontier" || state.frontierRegion !== "intl")) {
         switchMainTab("frontier");
         switchFrontierRegion("intl");
       }

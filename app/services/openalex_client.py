@@ -441,20 +441,25 @@ async def search_papers(
     oa_only: bool = False,
     work_type: str = "",  # article | book | book-chapter | preprint | ""
     sort: str = "relevance_score:desc",
+    page: int = 1,
     per_page: int = 20,
     translate_to_en: bool = False,
 ) -> Dict[str, Any]:
     q_clean = (q or "").strip()
     has_cjk = bool(q_clean and CJK_RE.search(q_clean))
     doi_match = DOI_QUERY_RE.match(q_clean) if q_clean else None
+    page_num = max(1, int(page or 1))
+    target_count = min(max(per_page, 1), 50)
+    if page_num * target_count > 10000:
+        page_num = max(1, 10000 // target_count)
 
     sort_clean = sort if sort in ALLOWED_PAPER_SORTS else "relevance_score:desc"
     if (not q_clean or doi_match) and sort_clean == "relevance_score:desc":
         sort_clean = "publication_date:desc"
 
     cache_key = (
-        f"p2|{q_clean.lower()}|{source_id.strip()}|{issn.strip()}|{year_from}"
-        f"|{oa_only}|{work_type.strip()}|{sort_clean}|{per_page}|{translate_to_en}"
+        f"p3|{q_clean.lower()}|{source_id.strip()}|{issn.strip()}|{year_from}"
+        f"|{oa_only}|{work_type.strip()}|{sort_clean}|{page_num}|{target_count}|{translate_to_en}"
     )
     cached = _cache_get(cache_key)
     if cached is not None:
@@ -478,8 +483,7 @@ async def search_papers(
     elif q_clean:
         query_mode = "en_title_abs"
 
-    target_count = min(max(per_page, 1), 50)
-    fetch_count = min(target_count + 12, 50)
+    fetch_count = target_count
 
     base_filters: List[str] = []
     if source_id.strip():
@@ -501,6 +505,7 @@ async def search_papers(
         elif expr:
             f_list.append(f"title_and_abstract.search:{expr}")
         p_out: Dict[str, Any] = {
+            "page": page_num,
             "per-page": fetch_count,
             "sort": use_sort,
         }
@@ -609,8 +614,12 @@ async def search_papers(
         if len(results) >= target_count:
             break
 
+    total_count = (data.get("meta") or {}).get("count", len(results))
     payload = {
-        "total": (data.get("meta") or {}).get("count", len(results)),
+        "total": total_count,
+        "page": page_num,
+        "per_page": target_count,
+        "max_pages": max(1, min((total_count + target_count - 1) // target_count, 10000 // target_count)) if total_count else 1,
         "results": results,
         "query_meta": {
             "original_query": q_clean,

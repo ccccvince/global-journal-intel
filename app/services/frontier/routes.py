@@ -903,7 +903,7 @@ def export_works_csv(
                     FROM frontier_work_theories th WHERE th.work_id = w.id) AS theories
             {_base_joins()}
             WHERE {where}
-            ORDER BY w.publication_year DESC, w.cited_by_count DESC
+            ORDER BY w.publication_year DESC, w.cited_by_count DESC, w.id ASC
             LIMIT ?
             """,
             params + [limit],
@@ -949,7 +949,9 @@ def export_bibtex(
     exclude_l3_comm: bool = Query(False),
     exclude_latam: bool = Query(False),
     exclude_africa: bool = Query(False),
-    limit: int = Query(200, ge=1, le=1000),
+    q: str = Query(""),
+    sort: str = Query("recent", pattern="^(recent|citations)$"),
+    limit: int = Query(10000, ge=1, le=25000),
 ) -> Response:
     _validate_slice(scope_mode, from_year, to_year, orientation)
     where, params = _filters(
@@ -962,6 +964,15 @@ def export_bibtex(
     if theory_code:
         where += " AND EXISTS (SELECT 1 FROM frontier_work_theories th WHERE th.work_id = w.id AND th.theory_code = ?)"
         params.append(theory_code)
+    if q:
+        where += " AND (w.title LIKE ? OR w.abstract LIKE ?)"
+        params.extend([f"%{q}%", f"%{q}%"])
+
+    order_sql = (
+        "ORDER BY w.cited_by_count DESC, w.publication_year DESC, w.id ASC"
+        if sort == "citations"
+        else "ORDER BY w.publication_year DESC, w.cited_by_count DESC, w.id ASC"
+    )
 
     with get_frontier_db() as conn:
         rows = conn.execute(
@@ -972,7 +983,7 @@ def export_bibtex(
                     WHERE wa.work_id = w.id) AS authors
             {_base_joins()}
             WHERE {where}
-            ORDER BY w.cited_by_count DESC, w.publication_year DESC
+            {order_sql}
             LIMIT ?
             """,
             params + [limit],

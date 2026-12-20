@@ -48,7 +48,164 @@
     drawerSeq: 0,
     searchExactYear: null,
     qualityCache: null,
+    kgViewMode: window.innerWidth < 640 ? "list" : "graph",
+    kgViewModeUserSet: false,
+    drawerState: null,
+    workCache: {},
   };
+
+  const CN_STATE_STORAGE_KEY = "gji_cn_frontier_state_v1";
+
+  function saveCnState() {
+    try {
+      const payload = {
+        view: state.view,
+        topicPane: state.topicPane,
+        kgMode: state.kgMode,
+        kgType: state.kgType,
+        kgValue: state.kgValue,
+        scope: $("cn-frontier-scope")?.value || "filtered",
+        index_tier: $("cn-frontier-index-tier")?.value || "",
+        data_mode: $("cn-frontier-data-mode")?.value || "all",
+        from_year: $("cn-frontier-from")?.value || "2016",
+        to_year: $("cn-frontier-to")?.value || "2026",
+        domain: $("cn-frontier-domain")?.value || "",
+        article_type: $("cn-frontier-article-type")?.value || "",
+        fund: $("cn-frontier-fund")?.value || "",
+        exclude_general: !!$("cn-frontier-exclude-general")?.checked,
+        exclude_lis: !!$("cn-frontier-exclude-lis")?.checked,
+        exclude_comm: !!$("cn-frontier-exclude-comm")?.checked,
+        searchPage: state.searchPage || 1,
+        searchExactYear: state.searchExactYear || null,
+        s_q: $("cn-s-q")?.value || "",
+        s_rel: $("cn-s-rel")?.value || "all_research",
+        s_jgroup: $("cn-s-jgroup")?.value || "",
+        s_journal: $("cn-s-journal")?.value || "",
+        s_qmode: $("cn-s-qmode")?.value || "or",
+        s_atype: $("cn-s-atype")?.value || "",
+        s_object: $("cn-s-object")?.value || "",
+        s_disc: $("cn-s-disc")?.value || "",
+        s_sort: $("cn-s-sort")?.value || "year_desc",
+      };
+      sessionStorage.setItem(CN_STATE_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function restoreCnState() {
+    try {
+      const raw = sessionStorage.getItem(CN_STATE_STORAGE_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (!p || typeof p !== "object") return null;
+      const setVal = (id, v) => { if ($(id) && v !== undefined && v !== null) $(id).value = String(v); };
+      setVal("cn-frontier-scope", p.scope);
+      setVal("cn-frontier-index-tier", p.index_tier);
+      setVal("cn-frontier-data-mode", p.data_mode);
+      setVal("cn-frontier-from", p.from_year);
+      setVal("cn-frontier-to", p.to_year);
+      setVal("cn-frontier-domain", p.domain);
+      setVal("cn-frontier-article-type", p.article_type);
+      setVal("cn-frontier-fund", p.fund);
+      if ($("cn-frontier-exclude-general")) $("cn-frontier-exclude-general").checked = !!p.exclude_general;
+      if ($("cn-frontier-exclude-lis")) $("cn-frontier-exclude-lis").checked = !!p.exclude_lis;
+      if ($("cn-frontier-exclude-comm")) $("cn-frontier-exclude-comm").checked = !!p.exclude_comm;
+      setVal("cn-s-q", p.s_q);
+      setVal("cn-s-rel", p.s_rel);
+      setVal("cn-s-jgroup", p.s_jgroup);
+      setVal("cn-s-qmode", p.s_qmode);
+      setVal("cn-s-atype", p.s_atype);
+      setVal("cn-s-object", p.s_object);
+      setVal("cn-s-disc", p.s_disc);
+      setVal("cn-s-sort", p.s_sort);
+      state.searchPage = Math.max(1, Number(p.searchPage || 1));
+      state.searchExactYear = p.searchExactYear ? Number(p.searchExactYear) : null;
+      if (p.topicPane) state.topicPane = p.topicPane === "methods" ? "methods" : "topics";
+      if (p.kgMode) state.kgMode = p.kgMode;
+      if (p.kgType) state.kgType = p.kgType;
+      if (p.kgValue) state.kgValue = p.kgValue;
+      // Sync year preset button highlight
+      const curSpan = `${$("cn-frontier-from")?.value || "2016"}-${$("cn-frontier-to")?.value || "2026"}`;
+      document.querySelectorAll(".cn-year-preset").forEach((b) => {
+        const on = b.dataset.cnYearPreset === curSpan;
+        b.classList.toggle("bg-[#002147]", on);
+        b.classList.toggle("text-white", on);
+        b.classList.toggle("border-[#002147]", on);
+        b.classList.toggle("bg-white", !on);
+        b.classList.toggle("text-[#374151]", !on);
+      });
+      return p;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function cnWorkUrl(w) {
+    const rawCnki = w.cnki_url ? safeHttpUrl(w.cnki_url) : "";
+    if (rawCnki) return rawCnki;
+    const d = String(w.doi || "").trim();
+    if (!d) return "";
+    const full = d.startsWith("http") ? d : `https://doi.org/${d}`;
+    return safeHttpUrl(full) || "";
+  }
+
+  function cnFormatGb7714(w) {
+    const auths = (w.authors || []).filter(Boolean);
+    const authStr = auths.length > 3 ? `${auths.slice(0, 3).join(", ")}, 等` : (auths.join(", ") || "佚名");
+    const yr = w.pub_year || "";
+    const issue = w.issue ? `(${w.issue})` : "";
+    const pages = w.pages ? `:${w.pages}` : "";
+    const doi = w.doi ? ` DOI:${w.doi}.` : "";
+    return `${authStr}. ${w.title}[J]. ${w.journal_name}, ${yr}${issue}${pages}.${doi}`;
+  }
+
+  function cnFormatBibtex(w) {
+    const authors = (w.authors || []).length ? w.authors.join(" and ") : "Unknown";
+    const lines = [
+      `@article{cn_pub_${w.id},`,
+      `  title = {${w.title || ""}},`,
+      `  author = {${authors}},`,
+      `  journal = {${w.journal_name || ""}},`,
+      `  year = {${w.pub_year || ""}},`,
+    ];
+    if (w.issue) lines.push(`  number = {${w.issue}},`);
+    if (w.pages) lines.push(`  pages = {${w.pages}},`);
+    if ((w.keywords || []).length) lines.push(`  keywords = {${w.keywords.join(", ")}},`);
+    if (w.doi) lines.push(`  doi = {${w.doi}},`);
+    lines.push("}");
+    return lines.join("\n");
+  }
+
+  function cnBuildSavedPaper(w) {
+    const url = cnWorkUrl(w);
+    return {
+      id: `cn_${w.id}`,
+      doi: w.doi || "",
+      title: w.title || "",
+      publication_year: w.pub_year ? Number(w.pub_year) : null,
+      publication_date: w.pub_year ? `${w.pub_year}` : "",
+      journal_name: w.journal_name || "",
+      publisher_name: "中国出版学工作区",
+      authors: (w.authors || []).join(", "),
+      cited_by_count: Number(w.citations || 0),
+      is_oa: !!url,
+      oa_status: w.data_tier === "toc_catalog" ? "cn_toc" : "cn_full",
+      oa_url: url,
+      abstract: w.abstract || "",
+      user_tags: "中文文献",
+    };
+  }
+
+  function cnRenderWorkActions(w) {
+    state.workCache[String(w.id)] = w;
+    const url = cnWorkUrl(w);
+    const saved = typeof window.isPaperSaved === "function" && window.isPaperSaved(`cn_${w.id}`);
+    return `<div class="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+      ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#002147] transition">原文 ↗</a>` : ""}
+      <button type="button" data-cn-act="save" data-cn-wid="${esc(w.id)}" class="btn-save-star ${saved ? "is-saved" : ""} px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#eab308] text-[#374151] transition"><span class="save-label">${saved ? "已收藏" : "收藏"}</span></button>
+      <button type="button" data-cn-act="copy-cite" data-cn-wid="${esc(w.id)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">复制引用</button>
+      <button type="button" data-cn-act="dl-bib" data-cn-wid="${esc(w.id)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">导出 BibTeX</button>
+    </div>`;
+  }
 
   const $ = (id) => document.getElementById(id);
   const fmt = (n) => Number(n || 0).toLocaleString("zh-CN");
@@ -484,11 +641,12 @@
     window.location.href = `/api/cn-frontier/export/${format}?${query}`;
   }
 
-  async function loadSearch(page = 1) {
+  async function loadSearch(page = 1, opts = {}) {
     state.searchQuery = null;
-    state.searchPage = page;
+    state.searchPage = Math.max(1, Number(page) || 1);
+    saveCnState();
     return runViewLoad("search", async ({ signal, isStale }) => {
-      const sp = buildSearchParams(page, 25);
+      const sp = buildSearchParams(state.searchPage, 25);
       const data = await api(`/api/cn-frontier/works?${sp}`, { signal });
       if (isStale()) return;
 
@@ -504,14 +662,19 @@
       const total = Number(data.total || 0);
       const items = data.items || [];
       const pages = Math.max(1, Math.ceil(total / 25));
-      if (page > pages) return loadSearch(1);
+      if (state.searchPage > pages) return loadSearch(1);
       const scopeLabel = $("cn-frontier-scope").selectedOptions[0]?.textContent || "";
-      $("cn-s-summary").innerHTML = `${esc(scopeLabel)} · 共命中 <b class="text-[#002147]">${fmt(total)}</b> 篇文献（第 ${page} / ${pages} 页 · 可右上角导出全部匹配题录）`;
+      const summaryEl = $("cn-s-summary");
+      if (summaryEl) {
+        summaryEl.innerHTML = `${esc(scopeLabel)} · 共命中 <b class="text-[#002147]">${fmt(total)}</b> 篇文献（第 ${state.searchPage} / ${pages} 页 · 可右上角导出全部匹配题录）`;
+      }
 
       $("cn-s-results").innerHTML = items.length
         ? items
             .map(
-              (w) => `<article class="py-3.5 space-y-1.5 text-xs">
+              (w) => {
+                const url = cnWorkUrl(w);
+                return `<article class="py-3.5 space-y-1.5 text-xs">
                 <div class="flex flex-wrap items-center gap-1.5">
                   ${layerBadge(w.layer)}
                   ${w.index_tier_label ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold ${w.index_tier === "cssci" ? "bg-[#eef3f8] text-[#002147] border border-[#cbd5e1]" : (w.index_tier === "pkucore_only" ? "bg-teal-50 text-teal-800 border border-teal-200" : "bg-amber-50 text-amber-800 border border-amber-200")}">${esc(w.index_tier_label)}</span>` : ""}
@@ -525,7 +688,7 @@
                   ${(w.citations || w.downloads) ? `<span class="text-stone-400">· 引 ${fmt(w.citations)} / 载 ${fmt(w.downloads)}</span>` : ""}
                 </div>
                 <div class="font-semibold text-sm text-[#111827] leading-snug">
-                  ${w.cnki_url ? `<a href="${esc(safeHttpUrl(w.cnki_url) || "#")}" target="_blank" rel="noopener" class="hover:text-[#002147] hover:underline">${esc(w.title)}</a>` : esc(w.title)}
+                  ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="hover:text-[#002147] hover:underline">${esc(w.title)}</a>` : esc(w.title)}
                 </div>
                 <div class="text-[11px] text-stone-600">
                   ${esc((w.authors || []).slice(0, 6).join("、") || "作者未详")}${w.first_institution ? ` · ${esc(w.first_institution)}` : ""}${w.province ? `（${esc(w.province)}）` : ""}
@@ -535,19 +698,26 @@
                 ${w.abstract ? `<p class="text-[11px] text-stone-600 leading-relaxed line-clamp-3">${esc(w.abstract)}</p>` : ""}
                 ${w.fund_raw ? `<span class="px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px]">${esc(w.fund_label || "基金")}</span>` : (w.fund_level === "unknown" ? `<span class="px-1.5 py-0.5 bg-stone-50 border border-stone-200 text-stone-400 text-[10px]" title="无摘要或未采详情页基金字段，无法识别基金">缺详情/未采基金</span>` : "")}
                 ${w.scope_reason ? `<div class="text-[10px] text-stone-400">分类说明：${esc(w.scope_reason)}</div>` : ""}
-              </article>`
+                ${cnRenderWorkActions(w)}
+              </article>`;
+              }
             )
             .join("")
         : `<div class="py-12 text-center text-xs text-stone-400">当前检索条件下暂无匹配记录，请调整关键词或扩大归属范围。</div>`;
 
       $("cn-s-pager").innerHTML =
         total > 25
-          ? `<button type="button" id="cn-s-prev" ${page <= 1 ? "disabled" : ""} class="px-3 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">上一页</button>
-             <span class="font-mono text-stone-600">第 ${page} / ${pages} 页</span>
-             <button type="button" id="cn-s-next" ${page >= pages ? "disabled" : ""} class="px-3 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">下一页</button>`
+          ? `<button type="button" id="cn-s-prev" ${state.searchPage <= 1 ? "disabled" : ""} class="px-3 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">上一页</button>
+             <span class="font-mono text-stone-600">第 ${state.searchPage} / ${pages} 页</span>
+             <button type="button" id="cn-s-next" ${state.searchPage >= pages ? "disabled" : ""} class="px-3 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">下一页</button>`
           : "";
-      $("cn-s-prev")?.addEventListener("click", () => loadSearch(Math.max(1, page - 1)));
-      $("cn-s-next")?.addEventListener("click", () => loadSearch(Math.min(pages, page + 1)));
+      $("cn-s-prev")?.addEventListener("click", () => loadSearch(Math.max(1, state.searchPage - 1), { scrollTop: true }));
+      $("cn-s-next")?.addEventListener("click", () => loadSearch(Math.min(pages, state.searchPage + 1), { scrollTop: true }));
+
+      if (opts.scrollTop && summaryEl) {
+        summaryEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        summaryEl.focus({ preventScroll: true });
+      }
     });
   }
 
@@ -1469,6 +1639,105 @@
         }
       });
     }
+    renderKgMobileList();
+    syncKgViewModeUI();
+  }
+
+  function renderKgMobileList() {
+    const box = $("cn-kg-mobile-list");
+    const data = state.kgData;
+    if (!box || !data) return;
+    const cats = data.categories || {};
+    const allNodes = (data.nodes || []).filter((n) => !n.is_center && !state.kgHiddenDims[n.entity_type]);
+    const sections = KG_DIM_ORDER.map((dim) => {
+      const items = allNodes.filter((n) => n.entity_type === dim).sort((a, b) => Number(b.co_works || 0) - Number(a.co_works || 0));
+      if (!items.length) return "";
+      const info = cats[dim] || { label: dim, color: "#475569" };
+      return `<div class="border border-[#cbd5e1] bg-[#f8fafc] p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-semibold" style="color:${info.color}">
+          <span>${esc(info.label)}</span>
+          <span class="font-mono text-stone-500">${items.length} 项</span>
+        </div>
+        <div class="divide-y divide-stone-200">${items
+          .map(
+            (n) => `<div class="py-1.5 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-medium text-[#111827] truncate">${esc(n.label)}</div>
+                <div class="text-[10px] text-stone-500">共现 ${fmt(n.co_works)} 篇（${pct(n.share)}）</div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0 text-[10px]">
+                ${n.can_recenter ? `<button type="button" data-cn-kg-pivot="1" data-cn-kg-type="${esc(n.entity_type)}" data-cn-kg-val="${esc(n.entity_value)}" data-cn-kg-label="${esc(n.label)}" class="px-2 py-0.5 bg-[#002147] text-white">换心</button>` : ""}
+                <button type="button" data-cn-kg-list-drill="${esc(n.id)}" class="px-2 py-0.5 border border-[#002147] bg-white text-[#002147]">论文</button>
+              </div>
+            </div>`
+          )
+          .join("")}</div>
+      </div>`;
+    }).filter(Boolean).join("");
+    box.innerHTML = sections || `<div class="py-6 text-center text-stone-400">当前筛选条件下暂无关联节点。</div>`;
+    box.querySelectorAll("[data-cn-kg-list-drill]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const hit = (data.nodes || []).find((n) => n.id === btn.dataset.cnKgListDrill);
+        if (!hit) return;
+        if (hit.entity_type === "cited_ref") {
+          jumpToSearch({ q: hit.meta?.full_title || hit.label, rel: "all_research" });
+        } else {
+          openWorksDrawer(`交集下钻：${data.center?.label} ∩ ${hit.label}`, hit.drill_params || {});
+        }
+      });
+    });
+  }
+
+  function syncKgViewModeUI() {
+    const isList = state.kgViewMode === "list";
+    document.querySelectorAll(".cn-kg-viewmode-btn").forEach((b) => {
+      const on = b.dataset.cnKgViewmode === state.kgViewMode;
+      b.classList.toggle("bg-[#002147]", on);
+      b.classList.toggle("text-white", on);
+      b.classList.toggle("text-[#374151]", !on);
+    });
+    $("cn-kg-mobile-list")?.classList.toggle("hidden", !isList);
+    $("cn-kg-chart")?.classList.toggle("hidden", isList);
+    if (!isList && state.charts["cn-kg-chart"]) {
+      setTimeout(() => { try { state.charts["cn-kg-chart"]?.resize(); } catch (_) {} }, 60);
+    }
+  }
+
+  function toggleCardFullscreen(cardId, btnId, chartDomId) {
+    const card = $(cardId);
+    const btn = $(btnId);
+    if (!card) return;
+    const isPseudo = card.dataset.pseudoFs === "1";
+    const isNative = document.fullscreenElement === card;
+    const applyPseudo = (enable) => {
+      card.dataset.pseudoFs = enable ? "1" : "0";
+      if (enable) {
+        card.dataset.prevStyle = card.getAttribute("style") || "";
+        card.setAttribute("style", "position:fixed;inset:0;z-index:80;background:#ffffff;padding:16px;overflow-y:auto;width:100vw;height:100vh;max-width:none;margin:0;");
+        document.body.style.overflow = "hidden";
+      } else {
+        card.setAttribute("style", card.dataset.prevStyle || "");
+        document.body.style.overflow = "";
+      }
+      if (btn) btn.textContent = enable ? "退出全屏" : "全屏查看";
+      setTimeout(() => { try { if (chartDomId) state.charts[chartDomId]?.resize(); } catch (_) {} }, 120);
+    };
+    if (isNative) {
+      document.exitFullscreen?.();
+      return;
+    }
+    if (isPseudo) {
+      applyPseudo(false);
+      return;
+    }
+    if (typeof card.requestFullscreen === "function" && !/iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+      card.requestFullscreen().then(() => {
+        if (btn) btn.textContent = "退出全屏";
+        setTimeout(() => { try { if (chartDomId) state.charts[chartDomId]?.resize(); } catch (_) {} }, 120);
+      }).catch(() => applyPseudo(true));
+    } else {
+      applyPseudo(true);
+    }
   }
 
   function pivotKg(entityType, entityValue, displayLabel, fromTrailIdx = null) {
@@ -1486,6 +1755,7 @@
         if (state.kgTrail.length > 8) state.kgTrail = state.kgTrail.slice(-8);
       }
     }
+    saveCnState();
     loadKg();
   }
 
@@ -1525,6 +1795,7 @@
     document.querySelectorAll(".cn-kg-panel").forEach((p) => {
       p.classList.toggle("hidden", p.id !== `cn-kg-panel-${state.kgMode}`);
     });
+    saveCnState();
     if (shouldLoad) loadKg();
   }
 
@@ -2014,19 +2285,20 @@
       } else if (state.kgInstMode === "topic") {
         const instNodes = nodes.filter((n) => n.node_type === "institution");
         const topicNodes = nodes.filter((n) => n.node_type === "topic");
-        const dynH = Math.max(580, Math.min(3400, instNodes.length * 22 + 90));
+        const mob = window.innerWidth < 640;
+        const dynH = Math.max(mob ? 620 : 580, Math.min(3400, instNodes.length * (mob ? 24 : 22) + 90));
         kgMountLayeredColumns(
           "cn-kg-inst-chart",
           [
-            { items: instNodes, symbol: "rect", maxChars: 13 },
-            { items: topicNodes, symbol: "circle", maxChars: 12, minSym: 16, maxSym: 28, fontSize: 11 },
+            { items: instNodes, symbol: "rect", maxChars: mob ? 8 : 13, fontSize: mob ? 9 : 10 },
+            { items: topicNodes, symbol: "circle", maxChars: mob ? 7 : 12, minSym: mob ? 12 : 16, maxSym: mob ? 22 : 28, fontSize: mob ? 9 : 11 },
           ],
           links,
           {
             heightPx: dynH,
             roam: false,
-            left: "21%",
-            right: "28%",
+            left: mob ? "31%" : "21%",
+            right: mob ? "32%" : "28%",
             onSelect: selectInst,
             onPivot: (pv) => { setKgMode("ego", false); pivotKg(pv.entity_type, pv.entity_value, pv.label); },
             tooltipFn: (r) => r.node_type === "topic"
@@ -3285,15 +3557,19 @@
     $("cn-drawer-close").addEventListener("click", close);
   }
 
-  async function openWorksDrawer(title, extraParams = {}) {
+  async function openWorksDrawer(title, extraParams = {}, page = 1) {
     const seq = ++state.drawerSeq;
     ensureDrawer();
+    const curPage = Math.max(1, Number(page) || 1);
+    const perPage = 30;
+    state.drawerState = { title, extraParams, page: curPage };
+    const aside = $("cn-frontier-drawer");
     $("cn-drawer-heading").textContent = title;
-    $("cn-drawer-body").innerHTML = `<div class="py-10 text-center text-xs text-stone-400">正在加载中文论文列表…</div>`;
-    $("cn-frontier-drawer").classList.remove("hidden");
+    $("cn-drawer-body").innerHTML = `<div class="py-10 text-center text-xs text-stone-400">正在加载第 ${curPage} 页中文论文列表…</div>`;
+    aside.classList.remove("hidden");
     $("cn-frontier-drawer-backdrop").classList.remove("hidden");
     try {
-      const qParams = params({ ...extraParams, per_page: 60 });
+      const qParams = params({ ...extraParams, page: curPage, per_page: perPage });
       if (extraParams.layer && state.view === "overview") {
         // The four channel cards show the entire screening funnel.
         for (const key of ["index_tier", "domain_code", "fund_level", "article_type", "exclude_lis", "exclude_comm", "exclude_general"]) qParams.delete(key);
@@ -3302,17 +3578,31 @@
       if (state.view === "community" && !extraParams.index_tier && $("cn-inst-type-filter")?.value && (extraParams.institution || extraParams.province)) {
         qParams.set("inst_type", $("cn-inst-type-filter").value);
       }
+      const exportParams = new URLSearchParams(qParams);
+      exportParams.delete("page");
+      exportParams.delete("per_page");
       const data = await api(`/api/cn-frontier/works?${qParams}`);
       if (seq !== state.drawerSeq) return;
       const items = data.items || [];
+      const total = Number(data.total || 0);
+      const pages = Math.max(1, Math.ceil(total / perPage));
+      const startIdx = total ? (curPage - 1) * perPage + 1 : 0;
+      const endIdx = total ? Math.min((curPage - 1) * perPage + items.length, total) : 0;
+      const canJump = Boolean(extraParams.q || extraParams.keyword || extraParams.journal_id || extraParams.article_type || extraParams.research_object || extraParams.discipline_code);
       $("cn-drawer-body").innerHTML =
-        `<div class="flex items-center justify-between gap-2 text-xs text-stone-500">
-          <span>共匹配 <b>${fmt(data.total)}</b> 篇中文文献（展示前 ${items.length} 篇）</span>
-          <a href="/api/cn-frontier/export/works.csv?${qParams}" class="text-[#002147] hover:underline font-medium">导出全部 CSV ↓</a>
+        `<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 pb-2 border-b border-stone-200">
+          <span>共匹配 <b class="text-[#002147]">${fmt(total)}</b> 篇（第 ${curPage} / ${pages} 页 · ${fmt(startIdx)}–${fmt(endIdx)}）</span>
+          <div class="flex flex-wrap items-center gap-2.5">
+            ${canJump ? `<button type="button" id="cn-drawer-jump-search" class="text-[#002147] hover:underline font-medium">在检索页查看 →</button>` : ""}
+            <a href="/api/cn-frontier/export/works.csv?${exportParams}" class="text-[#002147] hover:underline font-medium">CSV ↓</a>
+            <a href="/api/cn-frontier/export/bibtex?${exportParams}" class="text-[#002147] hover:underline font-medium">BibTeX ↓</a>
+          </div>
         </div>` +
         (items
           .map(
-            (w) => `<article class="border border-[#cbd5e1] bg-[#f8fafc] p-3 space-y-1.5 text-xs">
+            (w) => {
+              const url = cnWorkUrl(w);
+              return `<article class="border border-[#cbd5e1] bg-[#f8fafc] p-3 space-y-1.5 text-xs">
               <div class="flex flex-wrap items-center gap-1.5">
                 ${layerBadge(w.layer)}
                 ${relBadge(w.pub_relevance)}
@@ -3320,7 +3610,9 @@
                 <span class="font-mono text-stone-400">${esc(w.pub_year || "—")}${w.issue ? `(${esc(w.issue)})` : ""}${w.pages ? `:${esc(w.pages)}` : ""}</span>
                 ${w.data_tier === "toc_catalog" ? `<span class="px-1.5 py-0.5 bg-white border border-stone-200 text-stone-500 text-[10px]">目录补采</span>` : `<span class="text-stone-400">· 引 ${fmt(w.citations)} / 载 ${fmt(w.downloads)}</span>`}
               </div>
-              <div class="font-semibold text-sm text-[#111827] leading-snug">${esc(w.title)}</div>
+              <div class="font-semibold text-sm text-[#111827] leading-snug">
+                ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="hover:text-[#002147] hover:underline">${esc(w.title)}</a>` : esc(w.title)}
+              </div>
               <div class="text-[11px] text-stone-600">${esc((w.authors || []).join("、"))}${w.first_institution ? ` · ${esc(w.first_institution)}` : ""}${w.province ? `（${esc(w.province)}）` : ""}</div>
               <div class="flex flex-wrap gap-1 text-[10px]">
                 ${w.article_type_label ? `<span class="px-1.5 py-0.5 bg-white border border-stone-200 text-stone-600">${esc(w.article_type_label)}</span>` : ""}
@@ -3329,9 +3621,38 @@
               ${w.keywords?.length ? `<div class="flex flex-wrap gap-1">${w.keywords.map((k) => `<span class="px-1.5 py-0.5 bg-white border border-stone-200 text-[10px] text-stone-600">${esc(k)}</span>`).join("")}</div>` : ""}
               ${w.abstract ? `<p class="text-[11px] text-stone-600 leading-relaxed line-clamp-3">${esc(w.abstract)}</p>` : ""}
               ${w.fund_raw ? `<div class="text-[10px] text-[#2d6a6a]">基金：${esc(w.fund_raw)}</div>` : ""}
-            </article>`
+              ${cnRenderWorkActions(w)}
+            </article>`;
+            }
           )
-          .join("") || `<div class="py-10 text-center text-xs text-stone-400">当前筛选条件下暂无已导入论文。</div>`);
+          .join("") || `<div class="py-10 text-center text-xs text-stone-400">当前筛选条件下暂无已导入论文。</div>`) +
+        (total > perPage
+          ? `<div class="pt-3 flex items-center justify-center gap-3 text-xs border-t border-stone-200">
+              <button type="button" id="cn-drawer-prev" ${curPage <= 1 ? "disabled" : ""} class="px-3 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">← 上一页</button>
+              <span class="font-mono text-stone-600">第 ${curPage} / ${pages} 页</span>
+              <button type="button" id="cn-drawer-next" ${curPage >= pages ? "disabled" : ""} class="px-3 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">下一页 →</button>
+            </div>`
+          : "");
+      $("cn-drawer-prev")?.addEventListener("click", () => {
+        openWorksDrawer(title, extraParams, Math.max(1, curPage - 1));
+        aside.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      $("cn-drawer-next")?.addEventListener("click", () => {
+        openWorksDrawer(title, extraParams, Math.min(pages, curPage + 1));
+        aside.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      $("cn-drawer-jump-search")?.addEventListener("click", () => {
+        closeDrawers();
+        jumpToSearch({
+          q: extraParams.q || extraParams.keyword || "",
+          journal_id: extraParams.journal_id || "",
+          article_type: extraParams.article_type || "",
+          research_object: extraParams.research_object || "",
+          discipline_code: extraParams.discipline_code || "",
+          exact_year: extraParams.exact_year || null,
+          rel: "all_research",
+        });
+      });
     } catch (err) {
       if (seq !== state.drawerSeq) return;
       $("cn-drawer-body").innerHTML = `<div class="py-10 text-center text-xs text-red-600">${esc(err?.message || "加载失败")}</div>`;
@@ -3386,22 +3707,39 @@
     if (state.view === "community") loadCommunity();
     if (state.view === "compare_intl") loadCompareIntl();
     if (state.view === "quality") loadQuality();
+    saveCnState();
   }
 
   function closeDrawers() {
+    let closed = false;
+    ["cn-kg-ego-card", "cn-kg-inst-card"].forEach((cid) => {
+      const card = $(cid);
+      if (card && card.dataset.pseudoFs === "1") {
+        card.dataset.pseudoFs = "0";
+        card.setAttribute("style", card.dataset.prevStyle || "");
+        document.body.style.overflow = "";
+        const btnId = cid === "cn-kg-ego-card" ? "cn-kg-fullscreen-btn" : "cn-kg-inst-fullscreen-btn";
+        if ($(btnId)) $(btnId).textContent = "全屏查看";
+        closed = true;
+      }
+    });
     const el = $("cn-frontier-drawer");
     if (el && !el.classList.contains("hidden")) {
       el.classList.add("hidden");
       $("cn-frontier-drawer-backdrop")?.classList.add("hidden");
       return true;
     }
-    return false;
+    return closed;
   }
 
   async function mount(initialView) {
+    let restoredView = "";
     if (!state.mounted) {
       state.meta = await api("/api/cn-frontier/meta");
       renderMetaBanner();
+      const restored = restoreCnState();
+      if (restored?.view) restoredView = restored.view;
+      if (restored?.s_journal && $("cn-s-journal")) $("cn-s-journal").value = String(restored.s_journal);
 
       document.querySelectorAll(".cn-frontier-sub-btn").forEach((btn) => {
         btn.addEventListener("click", () => switchView(btn.dataset.cnView));
@@ -3584,6 +3922,77 @@
         state.kgDensity = Number($("cn-kg-density")?.value || 6);
         loadKg();
       });
+      document.querySelectorAll(".cn-kg-viewmode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.kgViewMode = btn.dataset.cnKgViewmode === "list" ? "list" : "graph";
+          state.kgViewModeUserSet = true;
+          syncKgViewModeUI();
+        });
+      });
+      $("cn-kg-fullscreen-btn")?.addEventListener("click", () => {
+        if (state.kgViewMode === "list") {
+          state.kgViewMode = "graph";
+          state.kgViewModeUserSet = true;
+          syncKgViewModeUI();
+        }
+        toggleCardFullscreen("cn-kg-ego-card", "cn-kg-fullscreen-btn", "cn-kg-chart");
+      });
+      $("cn-kg-inst-fullscreen-btn")?.addEventListener("click", () => {
+        toggleCardFullscreen("cn-kg-inst-card", "cn-kg-inst-fullscreen-btn", "cn-kg-inst-chart");
+      });
+      document.addEventListener("fullscreenchange", () => {
+        const fsEl = document.fullscreenElement;
+        if ($("cn-kg-fullscreen-btn")) $("cn-kg-fullscreen-btn").textContent = fsEl?.id === "cn-kg-ego-card" ? "退出全屏" : "全屏查看";
+        if ($("cn-kg-inst-fullscreen-btn")) $("cn-kg-inst-fullscreen-btn").textContent = fsEl?.id === "cn-kg-inst-card" ? "退出全屏" : "全屏查看";
+        setTimeout(() => {
+          Object.values(state.charts).forEach((c) => { try { c.resize(); } catch (_) {} });
+        }, 120);
+      });
+      // Single-item work action delegation (works in BOTH search results and slide-over drawer!)
+      document.addEventListener("click", (e) => {
+        const actBtn = e.target.closest("[data-cn-act]");
+        if (!actBtn) return;
+        const wid = String(actBtn.dataset.cnWid || "");
+        const w = state.workCache[wid];
+        if (!w) return;
+        const act = actBtn.dataset.cnAct;
+        if (act === "copy-cite") {
+          const text = cnFormatGb7714(w);
+          const done = () => typeof showToast === "function" && showToast("已复制 GB/T 7714 引用");
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(() => {
+              const ta = document.createElement("textarea");
+              ta.value = text;
+              document.body.appendChild(ta);
+              ta.select();
+              try { document.execCommand("copy"); done(); } catch (_) {}
+              ta.remove();
+            });
+          } else {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand("copy"); done(); } catch (_) {}
+            ta.remove();
+          }
+        } else if (act === "dl-bib") {
+          const blob = new Blob([cnFormatBibtex(w)], { type: "application/x-bibtex;charset=utf-8" });
+          const u = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = u;
+          a.download = `cn_pub_${w.id}.bib`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(u), 1000);
+        } else if (act === "save") {
+          if (typeof window.saveExternalPaper === "function") {
+            window.saveExternalPaper(cnBuildSavedPaper(w), actBtn);
+          }
+        }
+      });
+      syncKgViewModeUI();
       // Multi-graph mode switchers (Ego / Hotspots / Institution / Publishing / Method)
       document.querySelectorAll(".cn-kg-mode-btn").forEach((btn) => {
         btn.addEventListener("click", () => setKgMode(btn.dataset.cnKgMode || "ego"));
@@ -3779,13 +4188,19 @@
       window.addEventListener("resize", () => {
         if (rTimer) clearTimeout(rTimer);
         rTimer = setTimeout(() => {
+          if (!state.kgViewModeUserSet) {
+            state.kgViewMode = window.innerWidth < 640 ? "list" : "graph";
+            syncKgViewModeUI();
+          }
           Object.values(state.charts).forEach((c) => { try { c.resize(); } catch (_) {} });
         }, 120);
       });
 
       state.mounted = true;
     }
-    switchView(initialView || state.view || "overview");
+    const targetView = initialView || restoredView || state.view || "overview";
+    if (targetView === "kg" && state.kgMode !== "ego") setKgMode(state.kgMode, false);
+    switchView(targetView);
   }
 
   window.CnFrontierWorkspace = { mount, switchView, closeDrawers, jumpToSearch };

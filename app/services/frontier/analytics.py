@@ -38,7 +38,34 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-CACHE_NAMESPACE = "v14:"
+CACHE_NAMESPACE = "v15:"
+
+_PARATEXT_EXACT_TITLES_SQL = (
+    "('journal information', 'award', 'awards', 'issue information', "
+    "'editorial board', 'front matter', 'back matter', 'author guidelines', "
+    "'call for papers', 'instructions for authors', 'notes for contributors', "
+    "'information for authors', 'forthcoming articles', 'forthcoming papers')"
+)
+
+
+def _dup_doi_exclusion_sql(strict_only: bool = False) -> str:
+    layer_cond = "dj.layer = 'core_seed'" if strict_only else "(dj.id IS NULL OR (dj.enabled = 1 AND dj.layer IN ('core_seed', 'adjacent_filtered')))"
+    return f"""w.id NOT IN (
+        SELECT dup_id FROM (
+            SELECT dw.id AS dup_id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY LOWER(TRIM(dw.doi)), dw.type
+                       ORDER BY COALESCE(dw.cited_by_count, 0) DESC, dw.id ASC
+                   ) AS rn
+            FROM frontier_works dw
+            JOIN frontier_scope_classifications ds ON ds.work_id = dw.id
+            LEFT JOIN frontier_journals dj ON dj.id = dw.journal_id
+            WHERE dw.doi IS NOT NULL AND TRIM(dw.doi) != ''
+              AND {layer_cond}
+              AND LOWER(TRIM(dw.title)) NOT IN {_PARATEXT_EXACT_TITLES_SQL}
+              AND (CASE WHEN ds.human_final_scope IS NOT NULL AND ds.human_final_scope != '' THEN ds.human_final_scope WHEN ds.rule_suggested_scope = 'core_candidate' THEN 'core_publishing' ELSE ds.rule_suggested_scope END) = 'core_publishing'
+        ) WHERE rn > 1
+    )"""
 
 
 def _cache_get(key: str) -> Optional[Dict[str, Any]]:
@@ -128,12 +155,18 @@ def _filters(
     if scope_mode == "strict":
         clauses.append("j.layer = 'core_seed'")
         clauses.append(f"({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing'")
+        clauses.append(f"LOWER(TRIM(w.title)) NOT IN {_PARATEXT_EXACT_TITLES_SQL}")
+        clauses.append(_dup_doi_exclusion_sql(strict_only=True))
     elif scope_mode == "filtered":
         clauses.append(f"({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing'")
+        clauses.append(f"LOWER(TRIM(w.title)) NOT IN {_PARATEXT_EXACT_TITLES_SQL}")
+        clauses.append(_dup_doi_exclusion_sql(strict_only=False))
     elif scope_mode == "reference":
         pass
     else:
         clauses.append(f"({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing'")
+        clauses.append(f"LOWER(TRIM(w.title)) NOT IN {_PARATEXT_EXACT_TITLES_SQL}")
+        clauses.append(_dup_doi_exclusion_sql(strict_only=False))
 
     if orientation:
         clauses.append(
@@ -431,6 +464,37 @@ def get_overview(
             """,
             [from_year, to_year],
         ).fetchall()
+        audit_row = conn.execute(
+            f"""
+            SELECT
+                (SELECT COUNT(*) FROM (
+                    SELECT dw.id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY LOWER(TRIM(dw.doi)), dw.type
+                               ORDER BY COALESCE(dw.cited_by_count, 0) DESC, dw.id ASC
+                           ) AS rn
+                    FROM frontier_works dw
+                    JOIN frontier_scope_classifications ds ON ds.work_id = dw.id
+                    LEFT JOIN frontier_journals dj ON dj.id = dw.journal_id
+                    WHERE dw.publication_year BETWEEN ? AND ?
+                      AND dw.doi IS NOT NULL AND TRIM(dw.doi) != ''
+                      AND (dj.id IS NULL OR (dj.enabled = 1 AND dj.layer IN ('core_seed', 'adjacent_filtered')))
+                      AND LOWER(TRIM(dw.title)) NOT IN {_PARATEXT_EXACT_TITLES_SQL}
+                      AND (CASE WHEN ds.human_final_scope IS NOT NULL AND ds.human_final_scope != '' THEN ds.human_final_scope WHEN ds.rule_suggested_scope = 'core_candidate' THEN 'core_publishing' ELSE ds.rule_suggested_scope END) = 'core_publishing'
+                ) WHERE rn > 1) AS duplicate_dois_collapsed,
+                (SELECT COUNT(*)
+                    FROM frontier_works pw
+                    JOIN frontier_scope_classifications ps ON ps.work_id = pw.id
+                    LEFT JOIN frontier_journals pj ON pj.id = pw.journal_id
+                    WHERE pw.publication_year BETWEEN ? AND ?
+                      AND (pj.id IS NULL OR (pj.enabled = 1 AND pj.layer IN ('core_seed', 'adjacent_filtered')))
+                      AND pw.type IN ('article', 'review')
+                      AND LOWER(TRIM(pw.title)) IN {_PARATEXT_EXACT_TITLES_SQL}
+                      AND (CASE WHEN ps.human_final_scope IS NOT NULL AND ps.human_final_scope != '' THEN ps.human_final_scope WHEN ps.rule_suggested_scope = 'core_candidate' THEN 'core_publishing' ELSE ps.rule_suggested_scope END) = 'core_publishing'
+                ) AS paratext_excluded
+            """,
+            [from_year, to_year, from_year, to_year],
+        ).fetchone()
 
     totals_dict = dict(totals)
     totals_dict["countries"] = country_total
@@ -541,6 +605,10 @@ def get_overview(
         "prisma": prisma,
         "scope_counts": {r["effective_scope"]: r["count"] for r in scope_counts},
         "layer_purity": [dict(r) for r in layer_purity],
+        "data_quality_audit": {
+            "duplicate_dois_collapsed": int(audit_row["duplicate_dois_collapsed"] or 0) if audit_row else 0,
+            "paratext_excluded": int(audit_row["paratext_excluded"] or 0) if audit_row else 0,
+        },
         "filters": {
             "scope_mode": scope_mode,
             "from_year": from_year,

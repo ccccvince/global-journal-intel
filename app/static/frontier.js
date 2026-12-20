@@ -435,8 +435,22 @@
     syncVipBanner();
     updatePrimaryChartCard("overview_annual", data);
     const t = data.totals || {};
+    const dq = data.data_quality_audit || {};
+    const dedupNote = [];
+    if (Number(dq.duplicate_dois_collapsed || 0) > 0) dedupNote.push(`已去重 ${fmt(dq.duplicate_dois_collapsed)} 篇重复 DOI`);
+    if (Number(dq.paratext_excluded || 0) > 0) dedupNote.push(`已剔除 ${fmt(dq.paratext_excluded)} 篇刊务/奖项信息`);
+    const csvBtn = $("frontier-export-csv");
+    const bibBtn = $("frontier-export-bib");
+    if (csvBtn) {
+      csvBtn.textContent = `导出 CSV（${fmt(t.works)}）`;
+      csvBtn.title = `按当前筛选导出全部 ${fmt(t.works)} 篇题录（CSV，按发表年与被引排序）`;
+    }
+    if (bibBtn) {
+      bibBtn.textContent = `导出 BibTeX（${fmt(t.works)}）`;
+      bibBtn.title = `按当前筛选导出全部 ${fmt(t.works)} 篇题录（BibTeX，与 CSV 同口径同顺序）`;
+    }
     const cards = [
-      ["当前切片文献", fmt(t.works), `OA 占比 ${pct(t.oa_share)}`],
+      ["当前切片文献", fmt(t.works), dedupNote.length ? dedupNote.join(" · ") : `OA 占比 ${pct(t.oa_share)}`],
       ["本地被引（LCS）", fmt(t.local_citations), "学科内部互引总和"],
       ["全局被引（GCS）", fmt(t.citations), `篇均 ${Number(t.mean_citations || 0).toFixed(1)}`],
       ["活跃学者", fmt(t.authors), "已规范作者实体"],
@@ -3469,11 +3483,11 @@
       });
       $("frontier-export-csv")?.addEventListener("click", () => {
         if (state.vipLocked) return notifyVipRequired("CSV 数据导出");
-        window.location.href = `/api/frontier/export/works.csv?${params()}`;
+        window.location.href = `/api/frontier/export/works.csv?${params({ limit: 25000 })}`;
       });
       $("frontier-export-bib")?.addEventListener("click", () => {
         if (state.vipLocked) return notifyVipRequired("BibTeX 导出");
-        window.location.href = `/api/frontier/export/bibtex?${params()}`;
+        window.location.href = `/api/frontier/export/bibtex?${params({ sort: "recent", limit: 25000 })}`;
       });
       $("frontier-export-prisma")?.addEventListener("click", () => {
         if (state.vipLocked) return notifyVipRequired("PRISMA 审计表导出");

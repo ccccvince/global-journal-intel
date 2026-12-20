@@ -28,9 +28,12 @@ _C_RE = re.compile("|".join(f"(?:{p})" for p in RULE_C_PATTERNS), re.IGNORECASE)
 # 0. Placeholder / paratext garbage titles that OpenAlex mislabels as type='article'
 _PLACEHOLDER_TITLE_RE = re.compile(
     r"^(?:title\s+pending\b|\(untitled\)|untitled\b|front\s+matter\b|back\s+matter\b|"
-    r"issue\s+information\b|table\s+of\s+contents\b|editorial\s+board\b|cover\s+image\b|"
+    r"issue\s+information\b|journal\s+information\b|table\s+of\s+contents\b|editorial\s+board\b|cover\s+image\b|"
     r"masthead\b|erratum\b|corrigendum\b|books\s+received\b|acknowledg?ments?\s+of\s+reviewers\b|"
-    r"list\s+of\s+reviewers\b|index\s+to\s+volume\b)",
+    r"list\s+of\s+reviewers\b|index\s+to\s+volume\b|"
+    r"award(?:s)?\s*$|author\s+guidelines\s*$|instructions?\s+for\s+authors?\s*$|"
+    r"information\s+for\s+authors?\s*$|notes?\s+for\s+contributors?\s*$|call\s+for\s+papers\b|"
+    r"forthcoming\s+(?:articles|papers)\s*$)",
     re.IGNORECASE,
 )
 

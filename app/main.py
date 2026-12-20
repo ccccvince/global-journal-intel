@@ -3022,6 +3022,7 @@ async def api_search_papers(
     oa_only: bool = False,
     work_type: str = "",
     sort: str = "relevance_score:desc",
+    page: int = Query(default=1, ge=1, le=500),
     per_page: int = Query(default=18, ge=1, le=50),
     translate_to_en: bool = False,
 ):
@@ -3036,6 +3037,7 @@ async def api_search_papers(
             oa_only=oa_only,
             work_type=work_type,
             sort=sort,
+            page=page,
             per_page=per_page,
             translate_to_en=translate_to_en,
         )
