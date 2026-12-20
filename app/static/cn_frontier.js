@@ -26,18 +26,12 @@
     kgHotCap: 24,
     kgHotList: "latest",
     kgHotData: null,
-    kgInstMode: "universe",
+    kgInstMode: "topic",
     kgInstType: "university",
-    kgInstCap: 30,
+    kgInstCap: "50",
+    kgInstOffset: 0,
     kgInstRankFilter: "",
     kgInstData: null,
-    kgUniData: null,
-    kgUniPage: 1,
-    kgUniQ: "",
-    kgUniProv: "",
-    kgUniTopic: "",
-    kgUniMinW: 1,
-    kgUniSort: "works",
     kgPubMode: "flow",
     kgPubCap: 20,
     kgPubData: null,
@@ -1044,10 +1038,7 @@
 
   function getActiveKgPayload() {
     if (state.kgMode === "hotspots") return { data: state.kgHotData, name: `hotspots_${state.kgHotWin}y` };
-    if (state.kgMode === "institution") {
-      if (state.kgInstMode === "universe") return { data: state.kgUniData, name: `universities_universe_${state.kgInstType || "all"}` };
-      return { data: state.kgInstData, name: `institutions_${state.kgInstMode}` };
-    }
+    if (state.kgMode === "institution") return { data: state.kgInstData, name: `institutions_${state.kgInstMode}` };
     if (state.kgMode === "publishing") return { data: state.kgPubData, name: `publishing_${state.kgPubMode}` };
     if (state.kgMode === "method") return { data: state.kgMethData, name: `methods_${state.kgMethMode}` };
     return {
@@ -1522,6 +1513,7 @@
   function kgMountLayeredColumns(domId, cols, links, opts = {}) {
     const el = $(domId);
     if (el && opts.heightPx) {
+      disposeChart(domId);
       el.style.height = `${opts.heightPx}px`;
     }
     const nodes = [];
@@ -1840,7 +1832,7 @@
       ? filtered
           .map(
             (r) => {
-              const rankIdx = ranking.indexOf(r) + 1;
+              const rankIdx = r.rank || (ranking.indexOf(r) + 1);
               return `<button type="button" data-kg-inst-pick="${esc(r.institution)}" class="w-full py-1.5 text-left hover:bg-stone-50 flex items-start justify-between gap-2">
                 <div class="min-w-0">
                   <div class="truncate font-medium text-[#111827]"><span class="font-mono text-stone-400 mr-1">${rankIdx}.</span>${esc(r.institution)}</div>
@@ -1858,99 +1850,13 @@
         if (hit && selectInst) selectInst(hit);
         else if (selectInst) {
           const rk = ranking.find((x) => x.institution === btn.dataset.kgInstPick);
-          if (rk) selectInst({ label: rk.institution, node_type: "institution", inst_type_label: rk.inst_type_label, province: rk.province, works: rk.works, recent_works: rk.recent_works, collab_peers: rk.collab_peers, top_topic: rk.top_topic_name, color: tc[rk.inst_type] || "#1d4ed8", drill_params: { institution: rk.institution }, pivot: { entity_type: "institution", entity_value: rk.institution, label: rk.institution } });
+          if (rk) selectInst({ label: rk.institution, node_type: "institution", inst_type_label: rk.inst_type_label, province: rk.province, works: rk.works, recent_works: rk.recent_works, collab_peers: rk.collab_peers, top_topic: rk.top_topic_name, color: tc[rk.inst_type] || "#1d4ed8", drill_params: { institution: rk.drill_name || rk.institution }, pivot: { entity_type: "institution", entity_value: rk.drill_name || rk.institution, label: rk.institution } });
         }
       });
     });
   }
 
   let _instSelectFn = null;
-
-  function renderKgUniDirectory() {
-    const data = state.kgUniData;
-    const tbl = $("cn-kg-uni-table");
-    const pager = $("cn-kg-uni-pager");
-    if (!tbl || !pager || !data) return;
-
-    const all = data.items || [];
-    const q = (state.kgUniQ || "").trim().toLowerCase();
-    const prov = state.kgUniProv || "";
-    const tc = state.kgUniTopic || "";
-    const minW = Number(state.kgUniMinW || 1);
-    const sortBy = state.kgUniSort || "works";
-
-    const filtered = all.filter((it) => {
-      if (it.works < minW) return false;
-      if (prov && it.province !== prov) return false;
-      if (tc && it.top_topic_code !== tc) return false;
-      if (q) {
-        const hay = `${it.name} ${it.province} ${it.top_topic_name} ${it.inst_type_label}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-    filtered.sort((a, b) => {
-      if (sortBy === "recent_works") return (b.recent_works - a.recent_works) || (b.works - a.works);
-      if (sortBy === "collab_peers") return (b.collab_peers - a.collab_peers) || (b.works - a.works);
-      return (b.works - a.works) || (b.recent_works - a.recent_works);
-    });
-
-    const perPage = 50;
-    const total = filtered.length;
-    const pages = Math.max(1, Math.ceil(total / perPage));
-    const page = Math.max(1, Math.min(pages, Number(state.kgUniPage || 1)));
-    state.kgUniPage = page;
-    const slice = filtered.slice((page - 1) * perPage, page * perPage);
-
-    if ($("cn-kg-uni-dir-title")) {
-      const unitLbl = state.kgInstType === "university" ? "高校" : "机构";
-      $("cn-kg-uni-dir-title").textContent = `全国${unitLbl}全量名录（匹配 ${fmt(total)} / 总计 ${fmt(all.length)}）`;
-    }
-
-    tbl.innerHTML = tableShell(
-      ["#", "高校 / 机构名称", "省份", "总发文", "近两年", "合作数", "主攻议题", "操作"],
-      slice.map((it) => `<tr class="border-t border-stone-200 hover:bg-stone-50">
-        <td class="px-2.5 py-2 font-mono text-stone-400">${it.rank}</td>
-        <td class="px-2.5 py-2 font-medium text-[#111827]">
-          <button type="button" data-uni-pick="${esc(it.name)}" class="text-left hover:text-[#002147] hover:underline">${esc(it.name)}</button>
-          ${it.variants > 1 ? `<span class="ml-1 text-[10px] text-stone-400" title="已自动归并编号/异常前缀变体">(${it.variants}变体归并)</span>` : ""}
-        </td>
-        <td class="px-2.5 py-2 text-stone-600 whitespace-nowrap">${esc(it.province)}</td>
-        <td class="px-2.5 py-2 font-mono font-bold text-[#002147]">${fmt(it.works)}</td>
-        <td class="px-2.5 py-2 font-mono text-stone-600">${fmt(it.recent_works)}</td>
-        <td class="px-2.5 py-2 font-mono text-stone-600">${fmt(it.collab_peers)}</td>
-        <td class="px-2.5 py-2 text-[11px] text-stone-600">${esc(it.top_topic_name || "—")}</td>
-        <td class="px-2.5 py-2 whitespace-nowrap text-[11px]">
-          <button type="button" data-uni-drill="${esc(it.drill_name)}" data-uni-label="${esc(it.name)}" class="text-[#002147] hover:underline mr-2">下钻</button>
-          <button type="button" data-uni-pivot="${esc(it.drill_name)}" data-uni-label="${esc(it.name)}" class="text-[#1d4ed8] hover:underline">漫游</button>
-        </td>
-      </tr>`)
-    );
-
-    pager.innerHTML = `<span class="text-stone-500">显示第 ${total ? (page - 1) * perPage + 1 : 0}–${Math.min(page * perPage, total)} 条，共 ${fmt(total)} 条</span>` +
-      (pages > 1
-        ? `<div class="flex items-center gap-2">
-            <button type="button" id="cn-kg-uni-prev" ${page <= 1 ? "disabled" : ""} class="px-2.5 py-1 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">上一页</button>
-            <span class="font-mono text-stone-600">${page} / ${pages}</span>
-            <button type="button" id="cn-kg-uni-next" ${page >= pages ? "disabled" : ""} class="px-2.5 py-1 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">下一页</button>
-          </div>`
-        : "");
-
-    $("cn-kg-uni-prev")?.addEventListener("click", () => { state.kgUniPage = Math.max(1, page - 1); renderKgUniDirectory(); });
-    $("cn-kg-uni-next")?.addEventListener("click", () => { state.kgUniPage = Math.min(pages, page + 1); renderKgUniDirectory(); });
-    tbl.querySelectorAll("[data-uni-pick]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const hit = all.find((x) => x.name === btn.dataset.uniPick);
-        if (hit && _instSelectFn) _instSelectFn(hit);
-      });
-    });
-    tbl.querySelectorAll("[data-uni-drill]").forEach((btn) => {
-      btn.addEventListener("click", () => openWorksDrawer(`机构论文：${btn.dataset.uniLabel}`, { institution: btn.dataset.uniDrill }));
-    });
-    tbl.querySelectorAll("[data-uni-pivot]").forEach((btn) => {
-      btn.addEventListener("click", () => { setKgMode("ego", false); pivotKg("institution", btn.dataset.uniPivot, btn.dataset.uniLabel); });
-    });
-  }
 
   function renderInstSecondaryCharts(data) {
     const provs = data.province_top || [];
@@ -1981,203 +1887,63 @@
     }
   }
 
-  async function loadKgInstUniverse() {
-    return runViewLoad("kg", async ({ signal, isStale }) => {
-      const p = params({ inst_type: state.kgInstType });
-      const data = await api(`/api/cn-frontier/kg/institutions/universe?${p}`, { signal });
-      if (isStale()) return;
-      state.kgUniData = data;
-      state.kgUniPage = 1;
-
-      const cov = data.coverage || {};
-      const sum = data.summary || {};
-      const isUni = state.kgInstType === "university";
-      const unit = isUni ? "所高校" : "家机构";
-      const titleWord = isUni ? "全国高校全貌" : "全国机构全貌";
-
-      if ($("cn-kg-inst-title")) $("cn-kg-inst-title").textContent = `${titleWord}矩形树图（省市 × 全部 ${fmt(sum.total_insts)} ${unit}）`;
-      if ($("cn-kg-inst-sub")) $("cn-kg-inst-sub").textContent = `一图纳入全部 ${fmt(sum.total_insts)} ${unit}（已自动归并 ${fmt(sum.merged_variants)} 条编号/异常前缀变体），点击省份色块缩放钻取。`;
-      if ($("cn-kg-inst-hint")) $("cn-kg-inst-hint").textContent = "提示：点击省份放大查看该省全部高校（顶部面包屑返回全国）· 点击高校查看详情并下钻论文";
-      if ($("cn-kg-inst-banner")) {
-        $("cn-kg-inst-banner").innerHTML =
-          `<b>机构元数据口径：</b>当前切片共有 <b>${fmt(cov.inst_covered)} / ${fmt(cov.total_works)}</b> 篇（<b>${pct(cov.inst_rate)}</b>）含规范署名机构；` +
-          `本页完整呈现全部 <b>${fmt(sum.total_insts)}</b> ${unit}（覆盖 <b>${fmt(sum.provinces_count)}</b> 个省市，去重论文 <b>${fmt(sum.unique_works)}</b> 篇）。`;
-      }
-      if ($("cn-kg-inst-legend")) {
-        $("cn-kg-inst-legend").innerHTML =
-          `<span class="text-stone-500">色块按省市区分，面积按发文篇数比例映射；点击任意省份放大即可查看 1 篇长尾${isUni ? "高校" : "机构"}。</span>`;
-      }
-      if ($("cn-kg-uni-kpis")) {
-        const cards = [
-          [isUni ? "覆盖高校总数" : "覆盖机构总数", `${fmt(sum.total_insts)} ${unit}`, `已归并 ${fmt(sum.merged_variants)} 条前缀变体`],
-          ["覆盖省市 / 去重论文", `${fmt(sum.provinces_count)} 省市`, `关联论文 ${fmt(sum.unique_works)} 篇`],
-          ["头部集中度 (Top 10 / 30)", `${pct(sum.top10_share)} / ${pct(sum.top30_share)}`, `Top 50 占 ${pct(sum.top50_share)}`],
-          ["高产核心 vs 长尾", `${fmt(sum.ge10_count)} / ${fmt(sum.single_count)}`, "≥10 篇核心 / 仅 1 篇长尾"],
-        ];
-        $("cn-kg-uni-kpis").innerHTML = cards
-          .map(([lbl, val, note]) => `<div class="bg-white border border-[#cbd5e1] p-3">
-            <div class="text-[11px] text-stone-500">${esc(lbl)}</div>
-            <div class="font-editorial text-lg font-bold text-[#002147] mt-0.5">${val}</div>
-            <div class="text-[10px] text-stone-500 font-mono mt-0.5">${esc(note)}</div>
-          </div>`)
-          .join("");
-      }
-
-      // Populate province & topic filter dropdowns
-      const provSel = $("cn-kg-uni-prov");
-      if (provSel) {
-        const prevP = state.kgUniProv;
-        provSel.innerHTML = `<option value="">全部省市 (${fmt((data.provinces || []).length)})</option>` +
-          (data.provinces || []).map((x) => `<option value="${esc(x.province)}">${esc(x.province)}（${fmt(x.inst_count)}）</option>`).join("");
-        provSel.value = (data.provinces || []).some((x) => x.province === prevP) ? prevP : "";
-        state.kgUniProv = provSel.value;
-      }
-      const topicSel = $("cn-kg-uni-topic");
-      if (topicSel) {
-        const prevT = state.kgUniTopic;
-        topicSel.innerHTML = `<option value="">全部主攻议题</option>` +
-          (data.topics || []).map((x) => `<option value="${esc(x.code)}">${esc(x.name)}（${fmt(x.inst_count)}）</option>`).join("");
-        topicSel.value = (data.topics || []).some((x) => x.code === prevT) ? prevT : "";
-        state.kgUniTopic = topicSel.value;
-      }
-
-      const selectUni = (it) => {
-        kgRenderSubInspector(
-          "cn-kg-inst-inspector",
-          {
-            label: it.name,
-            color: "#1d4ed8",
-            drill_params: { institution: it.drill_name || it.name },
-            pivot: { entity_type: "institution", entity_value: it.drill_name || it.name, label: it.name },
-          },
-          {
-            badge: `#${it.rank || "-"} · ${it.inst_type_label || "高校"}`,
-            subtitle: `所属省市：${it.province || "其他/待核"}`,
-            rows: [
-              ["总发文数", `${fmt(it.works)} 篇`],
-              ["近两年发文", `${fmt(it.recent_works)} 篇`],
-              ["合作机构数", `${fmt(it.collab_peers)} 家`],
-              ["主攻议题", `<span class="text-[11px] font-normal">${esc(it.top_topic_name || "—")}</span>`],
-            ],
-          }
-        );
-      };
-      _instSelectFn = selectUni;
-      if ((data.items || []).length) selectUni(data.items[0]);
-      renderKgUniDirectory();
-
-      await ensureEcharts();
-      if (isStale()) return;
-
-      const tmap = data.treemap || [];
-      if ($("cn-kg-inst-stat")) $("cn-kg-inst-stat").textContent = `省市 ${fmt(tmap.length)} · 全部节点 ${fmt(sum.total_insts)}`;
-      const chartEl = $("cn-kg-inst-chart");
-      if (chartEl) chartEl.style.height = "600px";
-
-      if (!tmap.length) {
-        emptyChart("cn-kg-inst-chart", "当前筛选条件下暂无规范机构记录。");
-      } else {
-        const inst = mountChart(
-          "cn-kg-inst-chart",
-          {
-            tooltip: {
-              formatter: (p) => {
-                const d = p.data || {};
-                if (Array.isArray(d.children)) {
-                  return `<b>${esc(d.name)}</b><br/>包含 ${unit}：<b>${fmt(d.inst_count)}</b><br/>合计篇次：<b>${fmt(d.value)}</b><br/><span style="color:#64748b;font-size:11px">点击放大查看该省全部${isUni ? "高校" : "机构"}</span>`;
-                }
-                return `<b>#${d.rank || "-"} ${esc(d.name)}</b>（${esc(d.province)}）<br/>发文：<b>${fmt(d.value)}</b> 篇 · 近两年：${fmt(d.recent_works)} 篇<br/>合作机构：${fmt(d.collab_peers)} 家 · 主攻：${esc(d.top_topic_name || "—")}`;
-              },
-            },
-            series: [
-              {
-                name: "全国",
-                type: "treemap",
-                roam: false,
-                width: "100%",
-                height: "92%",
-                top: 8,
-                nodeClick: "zoomToNode",
-                breadcrumb: { show: true, bottom: 0, height: 22, itemStyle: { color: "#002147" }, textStyle: { color: "#ffffff", fontSize: 11 } },
-                levels: [
-                  { itemStyle: { borderColor: "#ffffff", borderWidth: 3, gapWidth: 3 }, upperLabel: { show: false } },
-                  {
-                    itemStyle: { borderColor: "#ffffff", borderWidth: 2, gapWidth: 1 },
-                    upperLabel: { show: true, height: 20, color: "#ffffff", backgroundColor: "rgba(15,23,42,0.52)", fontSize: 11, padding: [0, 5] },
-                  },
-                  {
-                    itemStyle: { borderColor: "rgba(255,255,255,0.65)", borderWidth: 0.7 },
-                    label: { show: true, fontSize: 10, color: "#ffffff", overflow: "truncate", formatter: (p) => (p.value >= 12 ? `${p.name}\n${p.value}` : p.name) },
-                  },
-                ],
-                data: tmap,
-              },
-            ],
-          },
-          (p) => {
-            const d = p.data || {};
-            if (!Array.isArray(d.children) && d.name && d.province) {
-              selectUni(d);
-            }
-          }
-        );
-        if (inst) requestAnimationFrame(() => { try { inst.resize(); } catch (_) {} });
-      }
-
-      const th = data.tier_hist || [];
-      if (!th.length) emptyChart("cn-kg-inst-tier-chart");
-      else {
-        mountChart("cn-kg-inst-tier-chart", {
-          tooltip: {
-            trigger: "axis",
-            axisPointer: { type: "shadow" },
-            formatter: (arr) => {
-              const r = th[arr[0].dataIndex];
-              return `<b>${esc(r.label)}</b><br/>${unit}：<b>${fmt(r.insts)}</b>（${pct(r.inst_share)}）<br/>合计篇次：${fmt(r.works)}`;
-            },
-          },
-          grid: { left: 78, right: 20, top: 10, bottom: 22 },
-          xAxis: { type: "value", axisLabel: { fontSize: 10 } },
-          yAxis: { type: "category", inverse: true, data: th.map((x) => x.label), axisLabel: { fontSize: 10 } },
-          series: [{ type: "bar", itemStyle: { color: "#1d4ed8" }, data: th.map((x) => x.insts) }],
-        });
-      }
-
-      renderInstSecondaryCharts(data);
-    });
-  }
-
   async function loadKgInstitutions() {
-    const isUniv = state.kgInstMode === "universe";
-    $("cn-kg-uni-kpis")?.classList.toggle("hidden", !isUniv);
-    $("cn-kg-uni-tier-box")?.classList.toggle("hidden", !isUniv);
-    $("cn-kg-uni-dir-box")?.classList.toggle("hidden", !isUniv);
-    $("cn-kg-inst-cap")?.classList.toggle("hidden", isUniv);
-    $("cn-kg-inst-rank-box")?.classList.toggle("hidden", isUniv);
-    if (isUniv) return loadKgInstUniverse();
-
-    if ($("cn-kg-inst-title")) $("cn-kg-inst-title").textContent = "机构关联独立图谱（议题分工 · 跨机构合作）";
-    if ($("cn-kg-inst-sub")) $("cn-kg-inst-sub").textContent = "独立观测高校、科研院所/图书馆、出版社与期刊社的研究聚焦与合作网络。";
-    if ($("cn-kg-inst-hint")) $("cn-kg-inst-hint").textContent = "提示：单击节点看详情 · 双击机构或议题跳入「综合漫游」 · 切换「高校全貌」查看全部高校";
     return runViewLoad("kg", async ({ signal, isStale }) => {
-      const p = params({ sub_mode: state.kgInstMode, inst_type: state.kgInstType, max_insts: state.kgInstCap });
+      const isAllPaged = state.kgInstCap === "all";
+      const limit = isAllPaged ? 50 : Number(state.kgInstCap || 50);
+      const offset = isAllPaged ? Number(state.kgInstOffset || 0) : 0;
+      const p = params({ sub_mode: state.kgInstMode, inst_type: state.kgInstType, max_insts: limit, offset });
       const data = await api(`/api/cn-frontier/kg/institutions?${p}`, { signal });
       if (isStale()) return;
       state.kgInstData = data;
       const cov = data.coverage || {};
       const matchTot = Number(cov.total_matching_insts || 0);
       const shownCnt = Number(cov.shown_insts || 0);
+      const effOff = Number(cov.offset || 0);
+      const mergedCnt = Number(cov.merged_variants || 0);
       const unitLbl = state.kgInstType === "university" ? "所高校" : "家机构";
+      const rangeTxt = isAllPaged && matchTot
+        ? `第 <b>${fmt(effOff + 1)}–${fmt(Math.min(effOff + shownCnt, matchTot))}</b> / 共 <b>${fmt(matchTot)}</b> ${unitLbl}`
+        : `<b>Top ${fmt(shownCnt)}</b> / 共 <b>${fmt(matchTot)}</b> ${unitLbl}`;
+
       if ($("cn-kg-inst-banner")) {
         $("cn-kg-inst-banner").innerHTML =
           `<b>机构元数据口径：</b>当前切片共有 <b>${fmt(cov.inst_covered)} / ${fmt(cov.total_works)}</b> 篇（<b>${pct(cov.inst_rate)}</b>）含规范署名机构；` +
-          `符合条件的共 <b>${fmt(matchTot)}</b> ${unitLbl}，当前图谱展示 <b>Top ${fmt(shownCnt)}</b>（目录补采无机构字段，如需全量检索某校请使用「综合漫游」）。`;
+          `当前展示 ${rangeTxt}${mergedCnt ? `（已自动归并 ${fmt(mergedCnt)} 条编号/异常前缀变体）` : ""}。`;
       }
       if ($("cn-kg-inst-rank-title")) {
-        $("cn-kg-inst-rank-title").textContent = state.kgInstType === "university" ? `核心高校榜 Top ${(data.ranking || []).length}` : `核心机构榜 Top ${(data.ranking || []).length}`;
+        const prefix = state.kgInstType === "university" ? "核心高校榜" : "核心机构榜";
+        $("cn-kg-inst-rank-title").textContent = isAllPaged ? `${prefix}（#${effOff + 1}–${effOff + (data.ranking || []).length}）` : `${prefix} Top ${(data.ranking || []).length}`;
       }
       if ($("cn-kg-inst-rank-sub")) {
         $("cn-kg-inst-rank-sub").textContent = matchTot ? `共 ${fmt(matchTot)} ${unitLbl}` : "";
+      }
+
+      // Inline pager bar (shown when viewing "全部（分页 50/页）")
+      const pager = $("cn-kg-inst-pager");
+      if (pager) {
+        if (isAllPaged && matchTot > limit) {
+          const curPage = Math.floor(effOff / limit) + 1;
+          const totalPages = Math.max(1, Math.ceil(matchTot / limit));
+          pager.classList.remove("hidden");
+          pager.innerHTML =
+            `<span class="text-stone-600">当前页：第 <b>${curPage} / ${totalPages}</b> 页（${fmt(effOff + 1)}–${fmt(Math.min(effOff + limit, matchTot))} / 共 ${fmt(matchTot)} ${unitLbl}）</span>` +
+            `<div class="flex items-center gap-2">
+              <button type="button" id="cn-kg-inst-prev" ${curPage <= 1 ? "disabled" : ""} class="px-2.5 py-1 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">← 上一页</button>
+              <button type="button" id="cn-kg-inst-next" ${curPage >= totalPages ? "disabled" : ""} class="px-2.5 py-1 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">下一页 →</button>
+            </div>`;
+          $("cn-kg-inst-prev")?.addEventListener("click", () => {
+            state.kgInstOffset = Math.max(0, effOff - limit);
+            loadKgInstitutions();
+          });
+          $("cn-kg-inst-next")?.addEventListener("click", () => {
+            state.kgInstOffset = Math.min((totalPages - 1) * limit, effOff + limit);
+            loadKgInstitutions();
+          });
+        } else {
+          pager.classList.add("hidden");
+          pager.innerHTML = "";
+        }
       }
       const tc = data.type_colors || {};
       const tl = data.type_labels || {};
@@ -2221,19 +1987,19 @@
       } else if (state.kgInstMode === "topic") {
         const instNodes = nodes.filter((n) => n.node_type === "institution");
         const topicNodes = nodes.filter((n) => n.node_type === "topic");
-        const dynH = Math.max(580, Math.min(2200, instNodes.length * 22 + 90));
+        const dynH = Math.max(580, Math.min(3400, instNodes.length * 22 + 90));
         kgMountLayeredColumns(
           "cn-kg-inst-chart",
           [
-            { items: instNodes, symbol: "rect", maxChars: 14 },
-            { items: topicNodes, symbol: "circle", maxChars: 14, minSym: 14, maxSym: 28, fontSize: 11 },
+            { items: instNodes, symbol: "rect", maxChars: 13 },
+            { items: topicNodes, symbol: "circle", maxChars: 12, minSym: 16, maxSym: 28, fontSize: 11 },
           ],
           links,
           {
             heightPx: dynH,
             roam: false,
-            left: "24%",
-            right: "22%",
+            left: "21%",
+            right: "28%",
             onSelect: selectInst,
             onPivot: (pv) => { setKgMode("ego", false); pivotKg(pv.entity_type, pv.entity_value, pv.label); },
             tooltipFn: (r) => r.node_type === "topic"
@@ -2242,7 +2008,8 @@
           }
         );
       } else {
-        const collabH = Math.max(560, Math.min(840, 480 + nodes.length * 4));
+        disposeChart("cn-kg-inst-chart");
+        const collabH = Math.max(560, Math.min(860, 480 + nodes.length * 4));
         const chartEl = $("cn-kg-inst-chart");
         if (chartEl) chartEl.style.height = `${collabH}px`;
         const maxW = Math.max(1, ...nodes.map((n) => Number(n.works || 1)));
@@ -3806,42 +3573,19 @@
       });
       $("cn-kg-inst-type")?.addEventListener("change", () => {
         state.kgInstType = $("cn-kg-inst-type")?.value || "";
+        state.kgInstOffset = 0;
         loadKgInstitutions();
       });
       $("cn-kg-inst-cap")?.addEventListener("change", () => {
-        state.kgInstCap = Number($("cn-kg-inst-cap")?.value || 30);
+        state.kgInstCap = $("cn-kg-inst-cap")?.value || "50";
+        state.kgInstOffset = 0;
         loadKgInstitutions();
       });
       $("cn-kg-inst-rank-filter")?.addEventListener("input", (e) => {
         state.kgInstRankFilter = e.target.value || "";
         renderKgInstRanking(_instSelectFn);
       });
-      $("cn-kg-uni-q")?.addEventListener("input", (e) => {
-        state.kgUniQ = e.target.value || "";
-        state.kgUniPage = 1;
-        renderKgUniDirectory();
-      });
-      $("cn-kg-uni-prov")?.addEventListener("change", (e) => {
-        state.kgUniProv = e.target.value || "";
-        state.kgUniPage = 1;
-        renderKgUniDirectory();
-      });
-      $("cn-kg-uni-topic")?.addEventListener("change", (e) => {
-        state.kgUniTopic = e.target.value || "";
-        state.kgUniPage = 1;
-        renderKgUniDirectory();
-      });
-      $("cn-kg-uni-minw")?.addEventListener("change", (e) => {
-        state.kgUniMinW = Number(e.target.value || 1);
-        state.kgUniPage = 1;
-        renderKgUniDirectory();
-      });
-      $("cn-kg-uni-sort")?.addEventListener("change", (e) => {
-        state.kgUniSort = e.target.value || "works";
-        state.kgUniPage = 1;
-        renderKgUniDirectory();
-      });
-      $("cn-kg-uni-export-csv")?.addEventListener("click", () => {
+      $("cn-kg-inst-export-csv")?.addEventListener("click", () => {
         window.location.href = `/api/cn-frontier/kg/institutions/export.csv?${params({ inst_type: state.kgInstType })}`;
       });
       document.querySelectorAll(".cn-kg-pubmode-btn").forEach((btn) => {

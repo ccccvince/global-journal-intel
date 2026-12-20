@@ -366,7 +366,8 @@ def cn_frontier_kg_institutions(
     fund_level: str = Query(""),
     inst_type: str = Query(""),
     sub_mode: str = Query("topic", pattern="^(topic|collab)$"),
-    max_insts: int = Query(30, ge=10, le=120),
+    max_insts: int = Query(50, ge=10, le=160),
+    offset: int = Query(0, ge=0, le=5000),
 ) -> Dict[str, Any]:
     _enforce_frontier_rate_limit(request)
     _validate_cn_slice(scope_mode, from_year, to_year)
@@ -375,7 +376,7 @@ def cn_frontier_kg_institutions(
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         data_mode=data_mode, index_tier=index_tier, domain_code=domain_code,
         article_type=article_type, fund_level=fund_level,
-        inst_type=inst_type, sub_mode=sub_mode, max_insts=max_insts,
+        inst_type=inst_type, sub_mode=sub_mode, max_insts=max_insts, offset=offset,
     )
 
 

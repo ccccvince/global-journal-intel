@@ -613,14 +613,16 @@ def get_cn_kg_institutions(
     fund_level: str = "",
     inst_type: str = "",
     sub_mode: str = "topic",
-    max_insts: int = 30,
+    max_insts: int = 50,
+    offset: int = 0,
 ) -> Dict[str, Any]:
-    """Dedicated institution graph: either institution-topic bipartite map or institution co-authorship network."""
+    """Dedicated institution graph: either institution-topic bipartite map (with canonical dedup & pagination) or co-authorship network."""
     sm = "collab" if sub_mode == "collab" else "topic"
-    cap = max(10, min(120, int(max_insts or 30)))
+    cap = max(10, min(160, int(max_insts or 50)))
+    off = max(0, int(offset or 0))
     key = _slice_key(
-        "kg_inst_v2", scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
-        data_mode, index_tier, domain_code, article_type, fund_level, f"{inst_type}|{sm}|{cap}",
+        "kg_inst_v3", scope_mode, from_year, to_year, exclude_general, exclude_lis, exclude_comm,
+        data_mode, index_tier, domain_code, article_type, fund_level, f"{inst_type}|{sm}|{cap}|{off}",
     )
     cached = _cache_get(key)
     if cached:
@@ -668,137 +670,137 @@ def get_cn_kg_institutions(
                 type_params,
             ).fetchall()
 
-            # Total distinct institutions matching current slice & type filter
-            total_matching_insts = int(
-                conn.execute(
-                    f"""
-                    SELECT COUNT(DISTINCT i.institution_name)
-                    FROM cn_work_institutions i
-                    JOIN temp._kgi_works tw ON tw.id = i.work_id
-                    WHERE i.institution_name != '' AND LENGTH(i.institution_name) >= 2 {type_sql}
-                    """,
-                    type_params,
-                ).fetchone()[0] or 0
-            )
-
-            # Top institutions
-            inst_rows = conn.execute(
+            # Load raw institution rows for matching slice so canonical cleaning & pagination are exact (no '1）武汉大学' splits!)
+            raw_inst_rows = conn.execute(
                 f"""
-                SELECT i.institution_name,
-                       MAX(i.province) AS province,
-                       MAX(i.inst_type) AS inst_type,
-                       COUNT(DISTINCT i.work_id) AS works,
-                       COUNT(DISTINCT CASE WHEN w.pub_year BETWEEN ? AND ? THEN i.work_id END) AS recent_works
+                SELECT i.work_id, i.institution_name, i.province, i.inst_type, w.pub_year
                 FROM cn_work_institutions i
                 JOIN temp._kgi_works tw ON tw.id = i.work_id
                 JOIN cn_works w ON w.id = i.work_id
                 WHERE i.institution_name != '' AND LENGTH(i.institution_name) >= 2 {type_sql}
-                GROUP BY i.institution_name
-                ORDER BY works DESC
-                LIMIT ?
                 """,
-                [r_start, r_end] + type_params + [cap + (12 if sm == "collab" else 0)],
+                type_params,
             ).fetchall()
 
-            sel_insts = [r["institution_name"] for r in inst_rows]
-            inst_meta = {
-                r["institution_name"]: {
-                    "works": int(r["works"] or 0),
-                    "recent_works": int(r["recent_works"] or 0),
-                    "province": r["province"] or "",
-                    "inst_type": r["inst_type"] or "other",
-                    "inst_type_label": _INST_TYPE_LABELS.get(r["inst_type"] or "other", "其他/未详"),
+            inst_work_ids: Dict[str, set[int]] = defaultdict(set)
+            inst_recent_ids: Dict[str, set[int]] = defaultdict(set)
+            inst_raw_names: Dict[str, Counter] = defaultdict(Counter)
+            inst_prov_cnt: Dict[str, Counter] = defaultdict(Counter)
+            inst_type_cnt: Dict[str, Counter] = defaultdict(Counter)
+            work_to_canons: Dict[int, set[str]] = defaultdict(set)
+            raw_seen: set[str] = set()
+
+            for r in raw_inst_rows:
+                raw_nm = (r["institution_name"] or "").strip()
+                canon = _clean_inst_display(raw_nm)
+                if not canon or len(canon) < 2 or re.fullmatch(r"[\d\W_]+", canon):
+                    continue
+                raw_seen.add(raw_nm)
+                wid = int(r["work_id"])
+                yr = int(r["pub_year"] or 0)
+                prov = (r["province"] or "").strip() or infer_province(canon)
+                it_val = (r["inst_type"] or "other").strip()
+
+                inst_work_ids[canon].add(wid)
+                if r_start <= yr <= r_end:
+                    inst_recent_ids[canon].add(wid)
+                inst_raw_names[canon][raw_nm] += 1
+                if prov:
+                    inst_prov_cnt[canon][prov] += 1
+                inst_type_cnt[canon][it_val] += 1
+                work_to_canons[wid].add(canon)
+
+            all_canons_sorted = sorted(
+                inst_work_ids.keys(),
+                key=lambda nm: (-len(inst_work_ids[nm]), -len(inst_recent_ids.get(nm, ())), nm),
+            )
+            total_matching_insts = len(all_canons_sorted)
+            merged_variants = max(0, len(raw_seen) - total_matching_insts)
+            safe_off = min(off, max(0, total_matching_insts - 1)) if total_matching_insts else 0
+            page_canons = all_canons_sorted[safe_off : safe_off + cap]
+            page_set = set(page_canons)
+            canon_rank = {nm: idx + 1 for idx, nm in enumerate(all_canons_sorted)}
+
+            # Map raw_name -> canon only for selected page institutions so SQL topic/collab lookups are fast
+            inst_meta: Dict[str, Dict[str, Any]] = {}
+            raw_to_canon: Dict[str, str] = {}
+            for nm in page_canons:
+                it_val = inst_type_cnt[nm].most_common(1)[0][0] if inst_type_cnt[nm] else "other"
+                prov = inst_prov_cnt[nm].most_common(1)[0][0] if inst_prov_cnt[nm] else ""
+                drill_raw = inst_raw_names[nm].most_common(1)[0][0]
+                inst_meta[nm] = {
+                    "works": len(inst_work_ids[nm]),
+                    "recent_works": len(inst_recent_ids.get(nm, ())),
+                    "province": prov,
+                    "inst_type": it_val,
+                    "inst_type_label": _INST_TYPE_LABELS.get(it_val, "其他/未详"),
+                    "drill_name": drill_raw,
+                    "rank": canon_rank[nm],
+                    "variants": len(inst_raw_names[nm]),
                 }
-                for r in inst_rows
-            }
+                for rnm in inst_raw_names[nm]:
+                    raw_to_canon[rnm] = nm
+
+            # Compute collab edges strictly among selected page canonical institutions
+            pair_weights: Counter = Counter()
+            collab_peers_by_inst: Counter = Counter()
+            for w_canons in work_to_canons.values():
+                hit = sorted(c for c in w_canons if c in page_set)
+                if len(hit) < 2:
+                    continue
+                for i in range(len(hit)):
+                    for j in range(i + 1, len(hit)):
+                        pair_weights[(hit[i], hit[j])] += 1
+            col_limit = min(360, max(120, cap * 4))
+            top_pairs = pair_weights.most_common(col_limit)
+            for (a, b), _ in top_pairs:
+                collab_peers_by_inst[a] += 1
+                collab_peers_by_inst[b] += 1
+
+            # Also count global collab peers per page institution across ALL institutions (not just page peers)
+            global_peers: Dict[str, set[str]] = defaultdict(set)
+            for w_canons in work_to_canons.values():
+                if len(w_canons) < 2:
+                    continue
+                hit = [c for c in w_canons if c in page_set]
+                if not hit:
+                    continue
+                for c in hit:
+                    for other in w_canons:
+                        if other != c:
+                            global_peers[c].add(other)
 
             top_topic_by_inst: Dict[str, Tuple[str, int]] = {}
-            collab_peers_by_inst: Counter = Counter()
             nodes: List[Dict[str, Any]] = []
             links: List[Dict[str, Any]] = []
 
-            if sel_insts:
-                ph_i = ",".join("?" for _ in sel_insts)
-                # Always compute top topic per institution for ranking cards
-                it_rows = conn.execute(
-                    f"""
-                    SELECT i.institution_name, wt.topic_code, COUNT(DISTINCT i.work_id) AS cnt
-                    FROM cn_work_institutions i
-                    JOIN temp._kgi_works tw ON tw.id = i.work_id
-                    JOIN cn_work_topics wt ON wt.work_id = i.work_id
-                    WHERE i.institution_name IN ({ph_i})
-                    GROUP BY i.institution_name, wt.topic_code
-                    ORDER BY cnt DESC
-                    """,
-                    sel_insts,
-                ).fetchall()
-                topic_totals: Counter = Counter()
-                inst_topic_edges: List[Tuple[str, str, int]] = []
-                for r in it_rows:
-                    nm, tc, cnt = r["institution_name"], r["topic_code"], int(r["cnt"] or 0)
-                    if nm not in top_topic_by_inst:
-                        top_topic_by_inst[nm] = (tc, cnt)
-                    topic_totals[tc] += cnt
-                    inst_topic_edges.append((nm, tc, cnt))
+            if page_canons:
+                # Topic associations per canonical institution (deduped by work_id)
+                work_ids_needed: set[int] = set()
+                for nm in page_canons:
+                    work_ids_needed.update(inst_work_ids[nm])
+                w_topics: Dict[int, List[str]] = defaultdict(list)
+                for tr in conn.execute(
+                    "SELECT DISTINCT wt.work_id, wt.topic_code FROM cn_work_topics wt JOIN temp._kgi_works tw ON tw.id = wt.work_id"
+                ).fetchall():
+                    wid = int(tr["work_id"])
+                    if wid in work_ids_needed:
+                        w_topics[wid].append(tr["topic_code"])
 
-                # Collaboration pairs among selected institutions
-                col_limit = min(360, max(120, cap * 4))
-                col_rows = conn.execute(
-                    f"""
-                    SELECT i1.institution_name AS a, i2.institution_name AS b, COUNT(DISTINCT i1.work_id) AS cnt
-                    FROM cn_work_institutions i1
-                    JOIN temp._kgi_works tw ON tw.id = i1.work_id
-                    JOIN cn_work_institutions i2 ON i2.work_id = i1.work_id AND i1.institution_name < i2.institution_name
-                    WHERE i1.institution_name IN ({ph_i}) AND i2.institution_name IN ({ph_i})
-                    GROUP BY i1.institution_name, i2.institution_name
-                    ORDER BY cnt DESC LIMIT ?
-                    """,
-                    sel_insts + sel_insts + [col_limit],
-                ).fetchall()
-                for r in col_rows:
-                    collab_peers_by_inst[r["a"]] += 1
-                    collab_peers_by_inst[r["b"]] += 1
+                inst_topic_cnt: Dict[str, Counter] = defaultdict(Counter)
+                topic_totals: Counter = Counter()
+                for nm in page_canons:
+                    for wid in inst_work_ids[nm]:
+                        for tc in w_topics.get(wid, ()):
+                            inst_topic_cnt[nm][tc] += 1
+                            topic_totals[tc] += 1
+                    if inst_topic_cnt[nm]:
+                        top_topic_by_inst[nm] = inst_topic_cnt[nm].most_common(1)[0]
 
                 if sm == "collab":
-                    active_insts = {r["a"] for r in col_rows} | {r["b"] for r in col_rows}
-                    chosen = [nm for nm in sel_insts if nm in active_insts] if active_insts else sel_insts[:cap]
-                    chosen_set = set(chosen[:cap])
-                    for nm in chosen[:cap]:
-                        m = inst_meta[nm]
-                        tc_top = top_topic_by_inst.get(nm, ("", 0))[0]
-                        nodes.append(
-                            {
-                                "id": f"inst:{nm}",
-                                "node_type": "institution",
-                                "inst_type": m["inst_type"],
-                                "label": nm,
-                                "works": m["works"],
-                                "recent_works": m["recent_works"],
-                                "province": m["province"],
-                                "inst_type_label": m["inst_type_label"],
-                                "top_topic": _TOPIC_NAME.get(tc_top, ""),
-                                "collab_peers": collab_peers_by_inst[nm],
-                                "color": _INST_TYPE_COLORS.get(m["inst_type"], "#64748b"),
-                                "drill_params": {"institution": nm},
-                                "pivot": {"entity_type": "institution", "entity_value": nm, "label": nm},
-                            }
-                        )
-                    for r in col_rows:
-                        if r["a"] in chosen_set and r["b"] in chosen_set:
-                            links.append(
-                                {
-                                    "source": f"inst:{r['a']}",
-                                    "target": f"inst:{r['b']}",
-                                    "weight": int(r["cnt"]),
-                                    "relation": "跨机构合著",
-                                }
-                            )
-                else:
-                    # Bipartite: top `cap` institutions ↔ top 14 shared topics
-                    chosen = sel_insts[:cap]
+                    active_insts = {a for (a, _), _ in top_pairs} | {b for (_, b), _ in top_pairs}
+                    chosen = [nm for nm in page_canons if nm in active_insts] if active_insts else page_canons
                     chosen_set = set(chosen)
-                    top_tcs = [tc for tc, _ in topic_totals.most_common(14)]
-                    top_tc_set = set(top_tcs)
                     for nm in chosen:
                         m = inst_meta[nm]
                         tc_top = top_topic_by_inst.get(nm, ("", 0))[0]
@@ -813,10 +815,46 @@ def get_cn_kg_institutions(
                                 "province": m["province"],
                                 "inst_type_label": m["inst_type_label"],
                                 "top_topic": _TOPIC_NAME.get(tc_top, ""),
-                                "collab_peers": collab_peers_by_inst[nm],
+                                "collab_peers": len(global_peers.get(nm, ())),
                                 "color": _INST_TYPE_COLORS.get(m["inst_type"], "#64748b"),
-                                "drill_params": {"institution": nm},
-                                "pivot": {"entity_type": "institution", "entity_value": nm, "label": nm},
+                                "drill_params": {"institution": m["drill_name"]},
+                                "pivot": {"entity_type": "institution", "entity_value": m["drill_name"], "label": nm},
+                            }
+                        )
+                    for (a, b), wcnt in top_pairs:
+                        if a in chosen_set and b in chosen_set:
+                            links.append(
+                                {
+                                    "source": f"inst:{a}",
+                                    "target": f"inst:{b}",
+                                    "weight": int(wcnt),
+                                    "relation": "跨机构合著",
+                                }
+                            )
+                else:
+                    # Bipartite: selected canonical institutions ↔ active topics (up to 16 so long-tail colleges connect cleanly!)
+                    topic_cap = 16 if (cap >= 40 or safe_off > 0) else 14
+                    top_tcs = [tc for tc, _ in topic_totals.most_common(topic_cap)]
+                    top_tc_set = set(top_tcs)
+                    for nm in page_canons:
+                        m = inst_meta[nm]
+                        tc_top = top_topic_by_inst.get(nm, ("", 0))[0]
+                        nodes.append(
+                            {
+                                "id": f"inst:{nm}",
+                                "node_type": "institution",
+                                "inst_type": m["inst_type"],
+                                "label": nm,
+                                "rank": m["rank"],
+                                "works": m["works"],
+                                "recent_works": m["recent_works"],
+                                "province": m["province"],
+                                "inst_type_label": m["inst_type_label"],
+                                "top_topic": _TOPIC_NAME.get(tc_top, ""),
+                                "collab_peers": len(global_peers.get(nm, ())),
+                                "color": _INST_TYPE_COLORS.get(m["inst_type"], "#64748b"),
+                                "drill_params": {"institution": m["drill_name"]},
+                                "pivot": {"entity_type": "institution", "entity_value": m["drill_name"], "label": nm},
                             }
                         )
                     for tc in top_tcs:
@@ -831,23 +869,27 @@ def get_cn_kg_institutions(
                                 "pivot": {"entity_type": "concept", "entity_value": tc, "label": _TOPIC_NAME.get(tc, tc)},
                             }
                         )
-                    per_inst: Counter = Counter()
                     edge_cap = 3 if cap > 36 else 4
-                    for nm, tc, cnt in inst_topic_edges:
-                        if nm in chosen_set and tc in top_tc_set and per_inst[nm] < edge_cap:
-                            links.append(
-                                {
-                                    "source": f"inst:{nm}",
-                                    "target": f"topic:{tc}",
-                                    "weight": cnt,
-                                    "relation": "主攻议题",
-                                }
-                            )
-                            per_inst[nm] += 1
+                    for nm in page_canons:
+                        kept = 0
+                        for tc, cnt in inst_topic_cnt[nm].most_common(6):
+                            if tc in top_tc_set and kept < edge_cap:
+                                links.append(
+                                    {
+                                        "source": f"inst:{nm}",
+                                        "target": f"topic:{tc}",
+                                        "weight": int(cnt),
+                                        "relation": "主攻议题",
+                                    }
+                                )
+                                kept += 1
 
             ranking = [
                 {
                     "institution": nm,
+                    "drill_name": inst_meta[nm]["drill_name"],
+                    "rank": inst_meta[nm]["rank"],
+                    "variants": inst_meta[nm]["variants"],
                     "works": inst_meta[nm]["works"],
                     "recent_works": inst_meta[nm]["recent_works"],
                     "province": inst_meta[nm]["province"],
@@ -855,9 +897,9 @@ def get_cn_kg_institutions(
                     "inst_type_label": inst_meta[nm]["inst_type_label"],
                     "top_topic_code": top_topic_by_inst.get(nm, ("", 0))[0],
                     "top_topic_name": _TOPIC_NAME.get(top_topic_by_inst.get(nm, ("", 0))[0], ""),
-                    "collab_peers": collab_peers_by_inst[nm],
+                    "collab_peers": len(global_peers.get(nm, ())),
                 }
-                for nm in sel_insts[:cap]
+                for nm in page_canons
             ]
         finally:
             conn.execute("DROP TABLE IF EXISTS temp._kgi_works")
@@ -870,7 +912,10 @@ def get_cn_kg_institutions(
             "inst_covered": inst_covered,
             "inst_rate": round(inst_covered / max(total_works, 1), 4),
             "total_matching_insts": total_matching_insts,
+            "merged_variants": merged_variants,
             "shown_insts": len([n for n in nodes if n.get("node_type") == "institution"]),
+            "offset": safe_off,
+            "limit": cap,
         },
         "type_colors": _INST_TYPE_COLORS,
         "type_labels": _INST_TYPE_LABELS,
