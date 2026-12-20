@@ -23,6 +23,7 @@ from .config import (
     CN_THEORIES,
     CN_THEORY_LABELS,
     CN_TOPICS,
+    canonical_institution,
 )
 from .db import get_cn_frontier_db
 from .importer import normalize_journal_name
@@ -132,7 +133,6 @@ def _resolve_center_filter(
                 "entity_value": code,
                 "label": lbl,
                 "subtitle": f"理论框架 · {code}",
-                "drill_base": {"theory_code": code},
             },
         )
 
@@ -153,7 +153,6 @@ def _resolve_center_filter(
                 "entity_value": code,
                 "label": lbl,
                 "subtitle": f"研究方法 · {code}",
-                "drill_base": {"method_code": code},
             },
         )
 
@@ -167,13 +166,13 @@ def _resolve_center_filter(
                 "entity_value": val,
                 "label": val,
                 "subtitle": "核心学者",
-                "drill_base": {"author_name": val},
             },
         )
 
     if et == "institution":
+        val = canonical_institution(val)
         return (
-            "EXISTS (SELECT 1 FROM cn_work_institutions wi WHERE wi.work_id = w.id AND wi.institution_name = ?)",
+            "w.id IN (SELECT wi.work_id FROM cn_work_institutions wi WHERE cn_inst(wi.institution_name) = ?)",
             [val],
             {
                 "id": f"institution:{val}",
@@ -181,7 +180,6 @@ def _resolve_center_filter(
                 "entity_value": val,
                 "label": val,
                 "subtitle": "研究/出版机构",
-                "drill_base": {"institution": val},
             },
         )
 
@@ -201,7 +199,6 @@ def _resolve_center_filter(
                 "label": f"《{jn}》",
                 "raw_label": jn,
                 "subtitle": sub,
-                "drill_base": {"q": jn},
             },
         )
 
@@ -218,7 +215,6 @@ def _resolve_center_filter(
                 "entity_value": uval,
                 "label": tname,
                 "subtitle": f"前沿议题 · {uval}",
-                "drill_base": {"topic_code": uval},
             },
         )
 
@@ -240,7 +236,6 @@ def _resolve_center_filter(
                 "entity_value": cname,
                 "label": cname,
                 "subtitle": f"本土核心概念 · {ccode}",
-                "drill_base": {"q": " ".join(kws[:4])},
             },
         )
 
@@ -259,7 +254,6 @@ def _resolve_center_filter(
                 "entity_value": "AIGC",
                 "label": "AIGC / 生成式AI",
                 "subtitle": "概念与议题（含大模型/生成式AI同义词簇）",
-                "drill_base": {"q": "AIGC 大模型 生成式人工智能"},
             },
         )
 
@@ -273,7 +267,6 @@ def _resolve_center_filter(
             "entity_value": val,
             "label": val,
             "subtitle": "概念与主题词（关键词 + 题名联合匹配）",
-            "drill_base": {"q": val},
         },
     )
 
@@ -303,6 +296,9 @@ def get_cn_kg_ego(
     data_mode: str = "all",
     index_tier: str = "",
     max_per_dim: int = 6,
+    article_type: str = "",
+    domain_code: str = "",
+    fund_level: str = "",
 ) -> Dict[str, Any]:
     """Build a 5-dimension ego-centric heterogeneous knowledge graph centered on any CN academic entity."""
     max_k = max(4, min(12, int(max_per_dim or 6)))
@@ -311,7 +307,7 @@ def get_cn_kg_ego(
 
     key = (
         f"kg_ego_v2|{et_norm}|{ev_norm}|{scope_mode}|{from_year}|{to_year}|"
-        f"{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{data_mode}|{index_tier}|{max_k}"
+        f"{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{data_mode}|{index_tier}|{max_k}|{article_type}|{domain_code}|{fund_level}"
     )
     cached = _cache_get(key)
     if cached:
@@ -325,15 +321,14 @@ def get_cn_kg_ego(
         exclude_lis=exclude_lis,
         exclude_comm=exclude_comm,
         data_mode=data_mode,
-        index_tier=index_tier,
+        index_tier=index_tier, article_type=article_type, domain_code=domain_code, fund_level=fund_level,
     )
     center_sql, center_params, center_meta = _resolve_center_filter(et_norm, ev_norm)
-    # If center is journal, also resolve exact journal_id for clean drill_base
+    # Center and second node must remain distinct even for co-author intersections.
     with get_cn_frontier_db() as conn:
-        if center_meta["entity_type"] == "journal":
-            jrow = conn.execute("SELECT id FROM cn_journals WHERE name = ?", (center_meta["entity_value"],)).fetchone()
-            if jrow:
-                center_meta["drill_base"] = {"journal_id": int(jrow["id"])}
+        center_meta["drill_base"] = {
+            "center_type": center_meta["entity_type"], "center_value": center_meta["entity_value"],
+        }
 
         slice_total = int(conn.execute(f"SELECT COUNT(*) {_base_from()} WHERE {where}", base_params).fetchone()[0] or 0)
 
@@ -428,10 +423,10 @@ def get_cn_kg_ego(
             # 5. Core institutions
             in_rows = conn.execute(
                 """
-                SELECT i.institution_name, MAX(i.province) AS province, MAX(i.inst_type) AS inst_type, COUNT(*) AS cnt
+                SELECT cn_inst(i.institution_name) AS institution_name, MAX(i.province) AS province, MAX(i.inst_type) AS inst_type, COUNT(DISTINCT i.work_id) AS cnt
                 FROM cn_work_institutions i
                 JOIN temp._kg_works kw ON kw.id = i.work_id
-                GROUP BY i.institution_name
+                GROUP BY cn_inst(i.institution_name)
                 ORDER BY cnt DESC LIMIT ?
                 """,
                 (max_k + 8,),
@@ -800,12 +795,12 @@ def get_cn_kg_ego(
                 ph_i = ",".join("?" for _ in sel_insts)
                 ai_rows = conn.execute(
                     f"""
-                    SELECT a.author_name, i.institution_name, COUNT(DISTINCT a.work_id) AS cnt
+                    SELECT a.author_name, cn_inst(i.institution_name) AS institution_name, COUNT(DISTINCT a.work_id) AS cnt
                     FROM cn_work_authors a
                     JOIN temp._kg_works kw ON kw.id = a.work_id
                     JOIN cn_work_institutions i ON i.work_id = a.work_id
-                    WHERE a.author_name IN ({ph_a}) AND i.institution_name IN ({ph_i})
-                    GROUP BY a.author_name, i.institution_name
+                    WHERE a.author_name IN ({ph_a}) AND cn_inst(i.institution_name) IN ({ph_i})
+                    GROUP BY a.author_name, cn_inst(i.institution_name)
                     ORDER BY cnt DESC
                     """,
                     sel_authors + sel_insts,
@@ -1055,11 +1050,11 @@ def suggest_cn_kg_entities(
         if not et or et == "institution":
             rows = conn.execute(
                 """
-                SELECT institution_name, COUNT(*) AS cnt
+                SELECT cn_inst(institution_name) AS institution_name, COUNT(DISTINCT work_id) AS cnt
                 FROM cn_work_institutions
                 WHERE institution_name LIKE ?
-                GROUP BY institution_name
-                ORDER BY (CASE WHEN institution_name LIKE ? THEN 0 ELSE 1 END), cnt DESC
+                GROUP BY cn_inst(institution_name)
+                ORDER BY (CASE WHEN cn_inst(institution_name) LIKE ? THEN 0 ELSE 1 END), cnt DESC
                 LIMIT 10
                 """,
                 (like_pat, prefix_pat),

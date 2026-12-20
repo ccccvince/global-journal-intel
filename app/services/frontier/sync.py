@@ -900,9 +900,9 @@ async def sample_knowledge_outflow(sample_size: int = 60) -> Dict[str, Any]:
                         params=page_params,
                     )
                     payload = resp.json()
-                    rows = payload.get("results") or []
-                    if not isinstance(rows, list):
-                        raise ValueError("Expected OpenAlex results list")
+                    rows = payload.get("results") if isinstance(payload, dict) else None
+                    if not isinstance(rows, list) or any(not isinstance(row, dict) or not row.get("id") for row in rows):
+                        raise ValueError("Expected OpenAlex results with work IDs")
                     citing_work_rows.extend(rows)
                     if use_cursor:
                         next_position = (payload.get("meta") or {}).get("next_cursor")

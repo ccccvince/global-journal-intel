@@ -40,11 +40,12 @@ from .config import (
     HYBRID_FILTER_JOURNALS,
     INST_TYPE_RULES,
     SINO_FOREIGN_COMPARE_BUCKETS,
+    canonical_institution,
     classify_index_tier,
 )
 from .db import get_cn_frontier_db
 
-CACHE_NS = "cn_v29:"
+CACHE_NS = "cn_v212:"
 
 _EFFECTIVE_SCOPE_SQL = """
 CASE
@@ -151,6 +152,11 @@ def _filters(
     q_mode: str = "or",
     exact_year: Optional[int] = None,
     data_mode: str = "all",
+    center_type: str = "",
+    center_value: str = "",
+    hot_concept: str = "",
+    tracked_concept: str = "",
+    affiliation_type: str = "",
 ) -> Tuple[str, List[Any]]:
     clauses = ["(j.id IS NULL OR j.enabled = 1)"]
     params: List[Any] = []
@@ -158,12 +164,26 @@ def _filters(
         clauses.append("w.data_tier = 'full_meta'")
     elif data_mode == "toc_catalog":
         clauses.append("w.data_tier = 'toc_catalog'")
+    if center_type and center_value:
+        # Use the same predicate as the graph, including synonyms and exact keywords.
+        from .kg import _resolve_center_filter
+        sql, values, _ = _resolve_center_filter(center_type, center_value)
+        clauses.append(f"({sql})")
+        params.extend(values)
+    if tracked_concept:
+        words = next((kws for code, _, kws in CN_CONCEPTS if code == tracked_concept), ())
+        text = "lower(w.title || ' ' || w.keywords_json || ' ' || COALESCE(w.abstract, ''))"
+        clauses.append("(" + (" OR ".join(f"instr({text}, ?) > 0" for _ in words) or "0") + ")")
+        params.extend(word.lower() for word in words)
+    if hot_concept:
+        words = next((kws for code, _, kws in CN_CONCEPTS if code == hot_concept), ())
+        clauses.append("(" + (" OR ".join("instr(w.title || ' ' || w.keywords_json, ?) > 0" for _ in words) or "0") + ")")
+        params.extend(words)
+    clauses.append("w.pub_year BETWEEN ? AND ?")
+    params.extend([from_year, to_year])
     if exact_year is not None:
         clauses.append("w.pub_year = ?")
         params.append(int(exact_year))
-    else:
-        clauses.append("(w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?)")
-        params.extend([from_year, to_year])
 
     if scope_mode == "core_only":
         clauses.append("w.layer = 'cn_l1_core'")
@@ -248,8 +268,9 @@ def _filters(
         clauses.append("w.fund_level = ?")
         params.append(fund_level)
     if province:
-        clauses.append("(w.province = ? OR EXISTS (SELECT 1 FROM cn_work_institutions wi WHERE wi.work_id = w.id AND wi.province = ?))")
-        params.extend([province, province])
+        # The province chart counts first affiliations, not every co-author.
+        clauses.append("w.province = ?")
+        params.append(province)
     if inst_type:
         clauses.append("w.inst_type = ?")
         params.append(inst_type)
@@ -257,8 +278,11 @@ def _filters(
         clauses.append("w.journal_id = ?")
         params.append(int(journal_id))
     if institution:
-        clauses.append("EXISTS (SELECT 1 FROM cn_work_institutions wi WHERE wi.work_id = w.id AND wi.institution_name = ?)")
-        params.append(institution)
+        type_clause = " AND wi.inst_type = ?" if affiliation_type else ""
+        clauses.append(f"w.id IN (SELECT wi.work_id FROM cn_work_institutions wi WHERE cn_inst(wi.institution_name) = ?{type_clause})")
+        params.append(canonical_institution(institution))
+        if affiliation_type:
+            params.append(affiliation_type)
     if author_name:
         clauses.append("EXISTS (SELECT 1 FROM cn_work_authors wa WHERE wa.work_id = w.id AND wa.author_name = ?)")
         params.append(author_name)
@@ -280,7 +304,7 @@ def _filters(
 
 
 def _base_from() -> str:
-    return "FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id"
+    return "FROM cn_visible_works w LEFT JOIN cn_journals j ON j.id = w.journal_id"
 
 
 def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str, Any]:
@@ -302,7 +326,7 @@ def _compute_metadata_coverage(conn, where: str, params: List[Any]) -> Dict[str,
                SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_identifiable,
                SUM(CASE WHEN w.fund_level = 'unknown' THEN 1 ELSE 0 END) AS fund_unknown,
                SUM(CASE WHEN w.fund_level = 'unknown' AND (w.data_tier = 'toc_catalog' OR length(w.abstract) < 15) THEN 1 ELSE 0 END) AS fund_unknown_no_abs,
-               COUNT(DISTINCT CASE WHEN w.pub_year >= 2024 THEN w.journal_name END) AS recent_2024_2026_journals
+               COUNT(DISTINCT CASE WHEN w.pub_year BETWEEN 2024 AND 2026 THEN w.journal_name END) AS recent_2024_2026_journals
         {_base_from()}
         WHERE {where}
         """,
@@ -410,10 +434,10 @@ def _build_diagnostics(
             "signal": f"完整题录摘要 {cov.get('full_meta_abstract_rate', 0)*100:.0f}% / 基金有效率 {cov.get('fund_rate', 0)*100:.0f}%（缺摘要及未采基金字段已单独剥离分母）",
         },
         {
-            "dim": "近三年覆盖",
+            "dim": "近期覆盖",
             "metric": f"2024–2026 活跃 {rec_j} 刊",
-            "level": "ok" if rec_j >= 35 else "warn",
-            "signal": "50 种现刊近三年目录已覆盖（含 6 刊传媒综合刊逐篇过滤）" if rec_j >= 35 else "部分期刊近三年待补录，请查看「数据覆盖」",
+            "level": "ok" if rec_j else "warn",
+            "signal": "仅统计当前筛选内有记录的刊物，逐刊缺口见「数据覆盖」",
         },
     ]
 
@@ -424,19 +448,19 @@ def get_cn_meta() -> Dict[str, Any]:
             conn.execute(
                 f"""
                 SELECT
-                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE j.id IS NULL OR j.enabled = 1) AS total_works,
-                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND ({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing') AS core_works,
-                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_relevance = 'direct') AS direct_works,
-                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_relevance != 'noise') AS research_works,
-                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.data_tier = 'full_meta') AS full_meta_works,
-                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.data_tier = 'toc_catalog') AS toc_catalog_works,
-                    (SELECT COUNT(*) FROM cn_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.references_parsed = 1) AS parsed_citation_works,
+                    (SELECT COUNT(*) FROM cn_visible_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE j.id IS NULL OR j.enabled = 1) AS total_works,
+                    (SELECT COUNT(*) FROM cn_visible_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND ({_EFFECTIVE_SCOPE_SQL}) = 'core_publishing') AS core_works,
+                    (SELECT COUNT(*) FROM cn_visible_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_relevance = 'direct') AS direct_works,
+                    (SELECT COUNT(*) FROM cn_visible_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_relevance != 'noise') AS research_works,
+                    (SELECT COUNT(*) FROM cn_visible_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.data_tier = 'full_meta') AS full_meta_works,
+                    (SELECT COUNT(*) FROM cn_visible_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.data_tier = 'toc_catalog') AS toc_catalog_works,
+                    (SELECT COUNT(*) FROM cn_visible_works w LEFT JOIN cn_journals j ON j.id = w.journal_id WHERE (j.id IS NULL OR j.enabled = 1) AND w.references_parsed = 1) AS parsed_citation_works,
                     (SELECT COUNT(*) FROM cn_citation_edges) AS citation_edges_total,
                     (SELECT COUNT(*) FROM cn_citation_edges WHERE cited_work_id IS NOT NULL) AS citation_internal_links,
                     (SELECT COUNT(*) FROM cn_journals WHERE enabled = 1) AS enabled_journals,
                     (SELECT COUNT(*) FROM cn_import_batches) AS batch_count,
-                    (SELECT MIN(pub_year) FROM cn_works WHERE pub_year > 0) AS min_year,
-                    (SELECT MAX(pub_year) FROM cn_works WHERE pub_year > 0) AS max_year
+                    (SELECT MIN(pub_year) FROM cn_visible_works WHERE pub_year > 0) AS min_year,
+                    (SELECT MAX(pub_year) FROM cn_visible_works WHERE pub_year > 0) AS max_year
                 """
             ).fetchone()
         )
@@ -449,7 +473,7 @@ def get_cn_meta() -> Dict[str, Any]:
             SELECT j.id, j.name, j.issn, j.cn_number, j.layer, j.core_tier,
                    j.supervisor, j.sponsor, j.publisher, j.host_organization, j.founded_year,
                    j.enabled, j.note,
-                   (SELECT COUNT(*) FROM cn_works w WHERE w.journal_id = j.id) AS works_count
+                   (SELECT COUNT(*) FROM cn_visible_works w WHERE w.journal_id = j.id) AS works_count
             FROM cn_journals j WHERE j.enabled = 1 ORDER BY j.layer, j.name
             """
         ).fetchall()
@@ -508,7 +532,7 @@ def _compute_cn_prisma(conn, from_year: int, to_year: int, data_mode: str = "all
         f"""
         SELECT w.layer, w.pub_relevance, ({_EFFECTIVE_SCOPE_SQL}) AS eff, COUNT(*) AS cnt
         {_base_from()}
-        WHERE (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?) AND (j.id IS NULL OR j.enabled = 1){tier_sql}
+        WHERE w.pub_year BETWEEN ? AND ? AND (j.id IS NULL OR j.enabled = 1){tier_sql}
         GROUP BY w.layer, w.pub_relevance, eff
         """,
         [from_year, to_year],
@@ -611,7 +635,7 @@ def get_cn_overview(
             params,
         ).fetchone()[0]
         totals["institutions"] = conn.execute(
-            f"SELECT COUNT(DISTINCT wi.institution_name) {_base_from()} JOIN cn_work_institutions wi ON wi.work_id = w.id WHERE {where}",
+            f"SELECT COUNT(DISTINCT cn_inst(wi.institution_name)) {_base_from()} JOIN cn_work_institutions wi ON wi.work_id = w.id WHERE {where}",
             params,
         ).fetchone()[0]
         w_cnt = int(totals["works"] or 0)
@@ -724,7 +748,7 @@ def get_cn_positioning(
     pub_where, pub_params = _filters(
         scope_mode="filtered", from_year=from_year, to_year=to_year, exclude_general=exclude_general, data_mode=data_mode
     )
-    yr_clause = f"(w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?) AND (j.id IS NULL OR j.enabled = 1){tier_sql}"
+    yr_clause = f"w.pub_year BETWEEN ? AND ? AND (j.id IS NULL OR j.enabled = 1){tier_sql}"
 
     with get_cn_frontier_db() as conn:
         all_pub_total = int(conn.execute(f"SELECT COUNT(*) {_base_from()} WHERE {pub_where}", pub_params).fetchone()[0])
@@ -945,13 +969,15 @@ def get_cn_journals_and_topics(
     fund_level: str = "",
     data_mode: str = "all",
     index_tier: str = "",
+    article_type: str = "",
 ) -> Dict[str, Any]:
-    key = f"jt|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}|{index_tier}"
+    key = f"jt|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}|{index_tier}|{article_type}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
+        article_type=article_type,
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
@@ -963,7 +989,7 @@ def get_cn_journals_and_topics(
         raw_by_j = {
             r["journal_name"]: int(r["cnt"])
             for r in conn.execute(
-                f"SELECT w.journal_name, COUNT(*) AS cnt {_base_from()} WHERE (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?) AND (j.id IS NULL OR j.enabled = 1) GROUP BY w.journal_name",
+                f"SELECT w.journal_name, COUNT(*) AS cnt {_base_from()} WHERE w.pub_year BETWEEN ? AND ? AND (j.id IS NULL OR j.enabled = 1) GROUP BY w.journal_name",
                 [from_year, to_year],
             ).fetchall()
         }
@@ -1181,13 +1207,15 @@ def get_cn_regions_and_insts(
     inst_type: str = "",
     data_mode: str = "all",
     index_tier: str = "",
+    article_type: str = "",
 ) -> Dict[str, Any]:
-    key = f"ri|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{inst_type}|{data_mode}|{index_tier}"
+    key = f"ri|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{inst_type}|{data_mode}|{index_tier}|{article_type}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
+        article_type=article_type,
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
@@ -1253,7 +1281,11 @@ def get_cn_regions_and_insts(
                    SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_checked_works,
                    SUM(CASE WHEN w.layer = 'cn_l1_core' THEN 1 ELSE 0 END) AS l1_works
             {_base_from()}
-            JOIN cn_work_institutions wi ON wi.work_id = w.id
+            JOIN (
+                SELECT work_id, cn_inst(institution_name) AS institution_name,
+                       MAX(province) AS province, MAX(inst_type) AS inst_type
+                FROM cn_work_institutions GROUP BY work_id, cn_inst(institution_name)
+            ) wi ON wi.work_id = w.id
             WHERE {where}
             GROUP BY wi.institution_name
             ORDER BY works DESC, mean_citations DESC
@@ -1292,7 +1324,7 @@ def get_cn_regions_and_insts(
         top_inst_set = {x["name"] for x in institutions[:35]}
         co_rows = conn.execute(
             f"""
-            SELECT wi.work_id, wi.institution_name
+            SELECT wi.work_id, cn_inst(wi.institution_name) AS institution_name
             {_base_from()}
             JOIN cn_work_institutions wi ON wi.work_id = w.id
             WHERE {where}
@@ -1343,13 +1375,15 @@ def get_cn_authors(
     sort_by: str = "works",
     data_mode: str = "all",
     index_tier: str = "",
+    article_type: str = "",
 ) -> Dict[str, Any]:
-    key = f"au|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{sort_by}|{data_mode}|{index_tier}"
+    key = f"au|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{sort_by}|{data_mode}|{index_tier}|{article_type}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
+        article_type=article_type,
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
@@ -1453,16 +1487,19 @@ def get_cn_tier_coauth(
     fund_level: str = "",
     data_mode: str = "all",
     compare_mode: str = "exclusive",
+    index_tier: str = "",
+    article_type: str = "",
 ) -> Dict[str, Any]:
     """Compare scholar co-authorship network structures across CSSCI / 北核 / 普刊 in a single SQL pass."""
     if compare_mode not in ("exclusive", "inclusive"):
         compare_mode = "exclusive"
-    key = f"tco|{compare_mode}|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}"
+    key = f"tco|{compare_mode}|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}|{article_type}|{index_tier}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
+        article_type=article_type, index_tier=index_tier,
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
         domain_code=domain_code, method_code=method_code, fund_level=fund_level, data_mode=data_mode,
@@ -1472,13 +1509,13 @@ def get_cn_tier_coauth(
         [
             ("cssci", "CSSCI 来源刊", "南大核心正刊（含双核心，31 刊）", "#002147", "cssci"),
             ("pkucore_only", "仅北核 / CSSCI 扩", "非 C 正刊之北核及 C 扩（4 刊，互斥对照）", "#2a6f68", "pkucore_only"),
-            ("general", "其他（非 CSSCI / 非北核）", "含 AMI/RCCSE/CACJ 及专业普刊（15 刊）", "#9a5b13", "general"),
+            ("general", "其他（非 CSSCI / 非北核）", "含 AMI/RCCSE/CACJ 及专业普刊", "#9a5b13", "general"),
         ]
         if compare_mode == "exclusive"
         else [
             ("cssci", "CSSCI 来源刊", "南大核心正刊（含双核心，31 刊）", "#002147", "cssci"),
             ("pkucore", "北大中文核心（全量）", "含双核心 + 北核/C扩（32 刊，与 CSSCI 存在重叠）", "#2a6f68", "pkucore"),
-            ("general", "其他（非 CSSCI / 非北核）", "含 AMI/RCCSE/CACJ 及专业普刊（15 刊）", "#9a5b13", "general"),
+            ("general", "其他（非 CSSCI / 非北核）", "含 AMI/RCCSE/CACJ 及专业普刊", "#9a5b13", "general"),
         ]
     )
     tier_keys = [t[0] for t in tier_defs]
@@ -1746,13 +1783,15 @@ def get_cn_funds_and_cited(
     metric: str = "citations",
     data_mode: str = "all",
     index_tier: str = "",
+    article_type: str = "",
 ) -> Dict[str, Any]:
-    key = f"fc|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{metric}|{data_mode}|{index_tier}"
+    key = f"fc|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{metric}|{data_mode}|{index_tier}|{article_type}"
     cached = _cache_get(key)
     if cached:
         return cached
 
     where, params = _filters(
+        article_type=article_type,
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
@@ -1886,18 +1925,20 @@ def get_cn_compare_intl(
     fund_level: str = "",
     data_mode: str = "all",
     index_tier: str = "",
+    article_type: str = "",
 ) -> Dict[str, Any]:
     """Verified Sino-Foreign comparison using single-pass distinct work_id counting on verified T01–T28 codes + 4-orientation profile."""
     from ..frontier.analytics import _filters as intl_filters
     from ..frontier.analytics import _base_joins as intl_base_joins
     from ..frontier.db import get_frontier_db
 
-    ckey = f"cmp|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}|{index_tier}"
+    ckey = f"cmp|{scope_mode}|{from_year}|{to_year}|{int(exclude_general)}|{int(exclude_lis)}|{int(exclude_comm)}|{domain_code}|{method_code}|{fund_level}|{data_mode}|{index_tier}|{article_type}"
     cached = _cache_get(ckey)
     if cached:
         return cached
 
     where, params = _filters(
+        article_type=article_type,
         scope_mode=scope_mode, from_year=from_year, to_year=to_year,
         index_tier=index_tier,
         exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
@@ -1998,7 +2039,8 @@ def get_cn_compare_intl(
         for ocode, olabel, _ in CN_ORIENTATIONS
     ]
 
-    filter_applied = bool(domain_code or method_code or fund_level or data_mode == "full_meta")
+    filter_applied = bool(domain_code or method_code or fund_level or article_type or index_tier
+                          or exclude_general or exclude_lis or exclude_comm or scope_mode != "filtered" or data_mode != "all")
     filter_note = (
         "已同步应用国内筛选条件（研究取向按已判定题录分母计算，国际侧保持 L1+L2 同年份参照）"
         if filter_applied
@@ -2062,14 +2104,14 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode:
                    SUM(CASE WHEN {_FUNDED_SQL} THEN 1 ELSE 0 END) AS fund_cnt,
                    SUM(CASE WHEN {_FUND_CHECKED_SQL} THEN 1 ELSE 0 END) AS fund_chk_cnt
             {_base_from()}
-            WHERE (j.id IS NULL OR j.enabled = 1) AND (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?){tier_sql}
+            WHERE (j.id IS NULL OR j.enabled = 1) AND w.pub_year BETWEEN ? AND ?{tier_sql}
             GROUP BY w.journal_name
             """,
             [from_year, to_year, from_year, to_year],
         ).fetchall()
         global_cov = _compute_metadata_coverage(
             conn,
-            f"(j.id IS NULL OR j.enabled = 1) AND (w.pub_year = 0 OR w.pub_year BETWEEN ? AND ?){tier_sql}",
+            f"(j.id IS NULL OR j.enabled = 1) AND w.pub_year BETWEEN ? AND ?{tier_sql}",
             [from_year, to_year],
         )
 
@@ -2101,7 +2143,7 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode:
             year_totals[y]["all"] += c["all"]
             year_totals[y]["in"] += c["in"]
             year_totals[y]["out"] += c["out"]
-            if y >= 2024 and c["all"] > 0:
+            if 2024 <= y <= 2026 and c["all"] > 0:
                 has_recent = True
         if has_recent:
             recent_active_count += 1
@@ -2156,98 +2198,68 @@ def get_cn_quality_matrix(from_year: int = 2016, to_year: int = 2026, data_mode:
     return payload
 
 
-def list_cn_works(
-    scope_mode: str = "filtered",
-    from_year: int = 2016,
-    to_year: int = 2026,
-    layer: str = "",
-    journal_group: str = "",
-    index_tier: str = "",
-    exclude_general: bool = False,
-    exclude_lis: bool = False,
-    exclude_comm: bool = False,
-    pub_relevance: str = "",
-    article_type: str = "",
-    research_object: str = "",
-    research_orientation: str = "",
-    discipline_code: str = "",
-    theory_code: str = "",
-    domain_code: str = "",
-    topic_code: str = "",
-    method_code: str = "",
-    fund_level: str = "",
-    province: str = "",
-    inst_type: str = "",
-    journal_id: Optional[int] = None,
-    institution: str = "",
-    author_name: str = "",
-    keyword: str = "",
-    q: str = "",
-    q_mode: str = "or",
-    exact_year: Optional[int] = None,
-    data_mode: str = "all",
-    sort_by: str = "year_desc",
-    page: int = 1,
-    per_page: int = 25,
-) -> Dict[str, Any]:
-    layers = [layer] if layer else None
-    where, params = _filters(
-        scope_mode=scope_mode, from_year=from_year, to_year=to_year, layers=layers,
-        journal_group=journal_group, index_tier=index_tier,
-        exclude_general=exclude_general, exclude_lis=exclude_lis, exclude_comm=exclude_comm,
-        pub_relevance=pub_relevance, article_type=article_type, research_object=research_object,
-        research_orientation=research_orientation, discipline_code=discipline_code, theory_code=theory_code,
-        domain_code=domain_code, topic_code=topic_code, method_code=method_code,
-        fund_level=fund_level, province=province, inst_type=inst_type,
-        journal_id=journal_id, institution=institution, author_name=author_name,
-        keyword=keyword, q=q, q_mode=q_mode, exact_year=exact_year, data_mode=data_mode,
-    )
+def _works_query(layer: str = "", sort_by: str = "year_desc", **filters):
+    where, params = _filters(layers=[layer] if layer else None, **filters)
     order_sql = (
-        "w.citations DESC, w.downloads DESC, w.pub_year DESC"
+        "w.citations DESC, w.downloads DESC, w.pub_year DESC, w.id DESC"
         if sort_by == "citations"
-        else ("w.downloads DESC, w.citations DESC, w.pub_year DESC" if sort_by == "downloads" else "w.pub_year DESC, w.citations DESC, w.downloads DESC, w.id DESC")
+        else ("w.downloads DESC, w.citations DESC, w.pub_year DESC, w.id DESC" if sort_by == "downloads" else "w.pub_year DESC, w.citations DESC, w.downloads DESC, w.id DESC")
     )
+    sql = f"""
+        SELECT w.id, w.title, w.journal_name, w.layer, {_CORE_TIER_EXPR} AS core_tier, w.pub_year, w.pub_date,
+               w.issue, w.pages, w.column_name, w.data_tier,
+               w.authors_json, w.institutions_json, w.first_institution, w.province, w.inst_type,
+               w.keywords_json, w.abstract, w.fund_raw, w.fund_level, w.citations, w.downloads,
+               w.doi, w.cnki_url, w.pub_relevance, w.article_type, w.research_object, w.research_orientation,
+               w.disciplines_json, w.theories_json,
+               ({_EFFECTIVE_SCOPE_SQL}) AS effective_scope, w.scope_reason
+        {_base_from()}
+        WHERE {where}
+        ORDER BY {order_sql}
+    """
+    return sql, where, params
+
+
+def _work_item(r) -> Dict[str, Any]:
+    d = dict(r)
+    d["authors"] = json.loads(d.pop("authors_json") or "[]")
+    d["institutions"] = json.loads(d.pop("institutions_json") or "[]")
+    d["keywords"] = json.loads(d.pop("keywords_json") or "[]")
+    d["disciplines"] = json.loads(d.pop("disciplines_json") or "[]")
+    d["theories"] = json.loads(d.pop("theories_json") or "[]")
+    d["layer_code"] = CN_LAYERS.get(d["layer"], {}).get("code", d["layer"])
+    d["layer_label"] = CN_LAYERS.get(d["layer"], {}).get("short", d["layer"])
+    itier = classify_index_tier(d.get("core_tier") or "")
+    d["index_tier"] = itier
+    d["index_tier_label"] = CN_INDEX_TIERS[itier]["short"]
+    d["fund_label"] = CN_FUND_LEVELS.get(d["fund_level"], d["fund_level"])
+    d["relevance_label"] = CN_RELEVANCE_LEVELS.get(d.get("pub_relevance") or "", "")
+    d["article_type_label"] = CN_ARTICLE_TYPE_LABELS.get(d.get("article_type") or "", "")
+    d["object_label"] = CN_RESEARCH_OBJECT_LABELS.get(d.get("research_object") or "", "")
+    d["orientation_label"] = CN_ORIENTATION_LABELS.get(d.get("research_orientation") or "", "")
+    d["discipline_labels"] = [CN_DISCIPLINE_LABELS.get(c, c) for c in d["disciplines"]]
+    return d
+
+
+def list_cn_works(
+    scope_mode: str = "filtered", from_year: int = 2016, to_year: int = 2026,
+    *, page: int = 1, per_page: int = 25, **filters,
+) -> Dict[str, Any]:
+    sql, where, params = _works_query(scope_mode=scope_mode, from_year=from_year, to_year=to_year, **filters)
     offset = (max(page, 1) - 1) * per_page
     with get_cn_frontier_db() as conn:
-        total = int(conn.execute(f"SELECT COUNT(*) {_base_from()} WHERE {where}", params).fetchone()[0])
-        rows = conn.execute(
-            f"""
-            SELECT w.id, w.title, w.journal_name, w.layer, w.core_tier, w.pub_year, w.pub_date,
-                   w.issue, w.pages, w.column_name, w.data_tier,
-                   w.authors_json, w.institutions_json, w.first_institution, w.province, w.inst_type,
-                   w.keywords_json, w.abstract, w.fund_raw, w.fund_level, w.citations, w.downloads,
-                   w.doi, w.cnki_url, w.pub_relevance, w.article_type, w.research_object, w.research_orientation,
-                   w.disciplines_json, w.theories_json,
-                   ({_EFFECTIVE_SCOPE_SQL}) AS effective_scope, w.scope_reason
-            {_base_from()}
-            WHERE {where}
-            ORDER BY {order_sql}
-            LIMIT ? OFFSET ?
-            """,
-            params + [per_page, offset],
-        ).fetchall()
+        conn.execute("BEGIN")
+        total = conn.execute(f"SELECT COUNT(*) {_base_from()} WHERE {where}", params).fetchone()[0]
+        rows = conn.execute(sql + " LIMIT ? OFFSET ?", params + [per_page, offset]).fetchall()
+    return {"total": total, "page": page, "per_page": per_page, "items": [_work_item(r) for r in rows]}
 
-    items = []
-    for r in rows:
-        d = dict(r)
-        d["authors"] = json.loads(d.pop("authors_json") or "[]")
-        d["institutions"] = json.loads(d.pop("institutions_json") or "[]")
-        d["keywords"] = json.loads(d.pop("keywords_json") or "[]")
-        d["disciplines"] = json.loads(d.pop("disciplines_json") or "[]")
-        d["theories"] = json.loads(d.pop("theories_json") or "[]")
-        d["layer_code"] = CN_LAYERS.get(d["layer"], {}).get("code", d["layer"])
-        d["layer_label"] = CN_LAYERS.get(d["layer"], {}).get("short", d["layer"])
-        itier = classify_index_tier(d.get("core_tier") or "")
-        d["index_tier"] = itier
-        d["index_tier_label"] = CN_INDEX_TIERS[itier]["short"]
-        d["fund_label"] = CN_FUND_LEVELS.get(d["fund_level"], d["fund_level"])
-        d["relevance_label"] = CN_RELEVANCE_LEVELS.get(d.get("pub_relevance") or "", "")
-        d["article_type_label"] = CN_ARTICLE_TYPE_LABELS.get(d.get("article_type") or "", "")
-        d["object_label"] = CN_RESEARCH_OBJECT_LABELS.get(d.get("research_object") or "", "")
-        d["orientation_label"] = CN_ORIENTATION_LABELS.get(d.get("research_orientation") or "", "")
-        d["discipline_labels"] = [CN_DISCIPLINE_LABELS.get(c, c) for c in d["disciplines"]]
-        items.append(d)
-    return {"total": total, "page": page, "per_page": per_page, "items": items}
+
+def iter_cn_works(**filters):
+    """Export the same ordered query from one SQLite snapshot without a row cap."""
+    sql, _, params = _works_query(**filters)
+    with get_cn_frontier_db() as conn:
+        for row in conn.execute(sql, params):
+            yield _work_item(row)
 
 
 _REF_TYPE_LABELS_ZH = {

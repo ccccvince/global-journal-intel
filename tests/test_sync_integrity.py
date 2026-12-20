@@ -122,16 +122,18 @@ async def check_outflow():
         with get_frontier_db() as conn:
             return [tuple(r) for r in conn.execute("SELECT target_field, citing_works_count, sampled_source_works FROM frontier_outflow_stats")]
 
-    groups = httpx.Response(200, json={"group_by": [{"key_display_name": "Education", "count": 4}]})
-    for replies in [[httpx.ReadTimeout("offline")], [groups, httpx.ReadTimeout("offline")], [httpx.Response(200, json={})]]:
+    groups = httpx.Response(200, json={"results": [
+        {"id": f"W{5000+i}", "primary_topic": {"field": {"display_name": "Education"}}} for i in range(4)
+    ]})
+    for replies in [[httpx.ReadTimeout("offline")], [groups, httpx.ReadTimeout("offline")], [httpx.Response(200, json={})], [httpx.Response(200, json={"results": None})]]:
         with patch.object(sync, "_get_with_retry", AsyncMock(side_effect=replies)):
             result = await sync.sample_knowledge_outflow()
         assert result["error"] and result["sampled_works"] == 0
         assert published() == [("Medicine", 8, 1)]
     with patch.object(sync, "_get_with_retry", AsyncMock(return_value=groups)):
         result = await sync.sample_knowledge_outflow()
-    assert result == {"sampled_works": 21, "fields": 1}
-    assert published() == [("Education", 8, 21)]
+    assert result == {"sampled_works": 21, "fields": 1, "unique_citing_works": 4, "social_sciences_subfields": 0}
+    assert published() == [("Education", 4, 21)]
 
 
 def run_all_tests():

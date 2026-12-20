@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Tuple
 
-CN_WORKSPACE_VERSION = "2.9.0"
+CN_WORKSPACE_VERSION = "2.12.0"
 
 CN_INDEX_TIERS: Dict[str, Dict[str, str]] = {
     "cssci": {
@@ -52,7 +52,7 @@ def classify_index_tier(core_tier: str) -> str:
 
 CN_DATA_MODES: Dict[str, str] = {
     "all": "全部数据（含目录补采）",
-    "full_meta": "仅完整题录（含摘要/机构）",
+    "full_meta": "仅详情题录（字段可能缺失）",
 }
 
 CN_LAYERS: Dict[str, Dict[str, str]] = {
@@ -388,7 +388,7 @@ CN_NOISE_TITLE_RE = re.compile(
     r"^(?:卷首语|编者按|专题序|卷首|本刊声明|征稿启事|征稿简则|投稿须知|投稿指南|征订启事|书讯|新书推荐|新书速递|"
     r"目录|总目录|年度总目录|要目|勘误|更正声明|撤稿声明|致谢审稿专家|审稿专家名单|本刊讯|会议纪要|"
     r"会议综述|论坛综述|广告|封底|封面说明|读者来信|获奖名单|启事|声明)\b|"
-    r"(?:征稿启事|征订启事|投稿须知|年度总目录|审稿专家致谢|新书推介|阅读书单|阅读推荐)$",
+    r"(?:征文启事|编委会会议通知|征稿启事|征订启事|投稿须知|年度总目录|审稿专家致谢|新书推介|阅读书单|阅读推荐)$",
     re.IGNORECASE,
 )
 
@@ -568,3 +568,16 @@ def guess_journal_layer(journal_name: str) -> Tuple[str, str]:
     if re.search(r"(?:新闻|传播|传媒|记者|媒介|广播|电视|影视)", j):
         return "cn_l4_comm", "交叉刊/待核"
     return "cn_l2_general", "普刊/待核"
+
+
+_INST_PREFIX_RE = re.compile(
+    r"^(?:[\s\ue000-\uf8ff\(\)（）\[\]【】①-⑩\.．、,，;；:：]+|\d+[\)）\]】\.．、\s\ue000-\uf8ff]+)+"
+)
+_INST_PUA_RE = re.compile(r"[\ue000-\uf8ff]+")
+
+
+def canonical_institution(raw: str) -> str:
+    """Non-destructively strip OCR/PDF PUA chars and leading numbering prefixes (e.g. '1）武汉大学', '2\\ue010武汉大学')."""
+    s = _INST_PREFIX_RE.sub("", (raw or "").strip())
+    s = _INST_PUA_RE.sub("", s).strip()
+    return _INST_PREFIX_RE.sub("", s).strip()

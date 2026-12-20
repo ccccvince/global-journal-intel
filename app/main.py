@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections import Counter
 import hashlib
 import hmac
@@ -420,7 +421,7 @@ async def _warmup_cn_frontier_if_empty() -> None:
         if cnt == 0:
             await _scheduled_cn_frontier_sync()
     except Exception:
-        pass
+        logging.getLogger(__name__).exception("CN frontier startup import or cache warmup failed")
 
 
 async def _scheduled_rss_fetch() -> None:

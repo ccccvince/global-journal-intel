@@ -1701,6 +1701,7 @@
                   <option value="reference">全库 50 刊（研究）</option>
                   <option value="publishing_only">仅出版刊（L1+L2）</option>
                   <option value="core_only">仅 L1 核心刊</option>
+                  <option value="all_raw">原始全库（含非研究条目）</option>
                 </select>
                 <select id="cn-frontier-index-tier" aria-label="评价层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
                   <option value="">全部层级（C刊/北核/其他）</option>
@@ -1711,7 +1712,7 @@
                 </select>
                 <select id="cn-frontier-data-mode" aria-label="数据层级" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
                   <option value="all">全部数据（含目录补采）</option>
-                  <option value="full_meta">仅完整题录（含摘要/机构）</option>
+                  <option value="full_meta">仅详情题录（字段可能缺失）</option>
                 </select>
                 <div class="inline-flex items-center border border-[#cbd5e1] bg-white">
                   <input id="cn-frontier-from" aria-label="起始年" type="number" min="1980" max="2100" value="2016" style="width:4rem" class="px-2 py-1.5 text-xs text-center text-[#111827] focus:outline-none" />
@@ -1719,9 +1720,9 @@
                   <input id="cn-frontier-to" aria-label="结束年" type="number" min="1980" max="2100" value="2026" style="width:4rem" class="px-2 py-1.5 text-xs text-center text-[#111827] focus:outline-none" />
                 </div>
                 <div class="hidden md:inline-flex items-center gap-1">
-                  <button type="button" data-cn-year-preset="2016-2026" class="cn-year-preset px-2 py-1.5 border border-[#002147] bg-[#002147] text-white text-[11px] font-medium transition">近十年</button>
-                  <button type="button" data-cn-year-preset="2021-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-[11px] transition">近五年</button>
-                  <button type="button" data-cn-year-preset="2006-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-[11px] transition">全历史</button>
+                  <button type="button" data-cn-year-preset="2016-2026" class="cn-year-preset px-2 py-1.5 border border-[#002147] bg-[#002147] text-white text-[11px] font-medium transition">2016–2026</button>
+                  <button type="button" data-cn-year-preset="2021-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-[11px] transition">2021–2026</button>
+                  <button type="button" data-cn-year-preset="2006-2026" class="cn-year-preset px-2 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] text-[11px] transition">2006–2026</button>
                 </div>
                 <button type="button" id="cn-filter-more-btn" aria-expanded="false" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">更多筛选 ▾</button>
                 <button type="button" id="cn-frontier-apply" class="px-3 py-1.5 bg-[#111827] hover:bg-[#002147] text-white font-semibold transition">应用</button>
@@ -1780,7 +1781,7 @@
           </div>
         </div>
 
-        <!-- 7 Concise Single-Line Tabs -->
+        <div id="cn-scope-note" class="hidden max-w-7xl mx-auto px-3 sm:px-6 py-2 text-xs text-[#4b5563]" role="status"></div>
         <div class="sticky top-0 lg:top-[48px] z-20 bg-white border-b border-[#d1d5db]">
           <div class="max-w-7xl mx-auto px-3 sm:px-6">
             <div class="py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
@@ -1897,12 +1898,14 @@
               <div class="grid sm:grid-cols-12 gap-2 text-xs items-center">
                 <input id="cn-s-q" type="search" placeholder="检索题名、摘要、关键词、栏目或作者（空格隔开多词）…" class="sm:col-span-5 w-full px-3 py-2 border border-[#cbd5e1] bg-white text-xs" />
                 <select id="cn-s-rel" class="sm:col-span-3 w-full px-2.5 py-2 border border-[#cbd5e1] bg-white text-xs">
+                  <option value="inherit">沿用上方语料范围</option>
                   <option value="all_research">全库研究（出版 + 新传 + 图情）</option>
                   <option value="publishing_all">出版学全景（直接 + 交叉）</option>
                   <option value="direct">仅出版学直接研究</option>
                   <option value="cross">仅出版学跨学科交叉</option>
                   <option value="reference">仅新传/图情参照</option>
                   <option value="all_raw">原始全库</option>
+                  <option value="excluded">未纳入出版学（含非研究）</option>
                 </select>
                 <div class="sm:col-span-4 flex flex-wrap items-center gap-1.5">
                   <button type="button" id="cn-s-run" class="px-4 py-2 bg-[#002147] hover:bg-[#111827] text-white font-semibold transition">检索</button>
@@ -1947,6 +1950,7 @@
                   <option value="industry">行业与实务</option>
                   <option value="education">教学与人才</option>
                   <option value="toc_pending">目录待补摘要</option>
+                  <option value="editorial_misc">序言/综述/书评</option>
                 </select>
                 <select id="cn-s-object" class="px-2 py-1.5 border border-[#cbd5e1] bg-white text-xs">
                   <option value="">全部对象</option>
@@ -2234,7 +2238,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 id="cn-quality-heatmap-title" class="font-editorial text-sm font-bold text-[#111827]">50 种现刊 × 年度（2006–2026）覆盖热力矩阵</h3>
-                  <p class="text-[11px] text-stone-500 mt-0.5">点击任意单元格直达对应文献；浅灰“未创刊”为早于该刊公开创刊年份；顶部可一键切换“全历史”或“仅完整题录”。</p>
+                  <p class="text-[11px] text-stone-500 mt-0.5">点击任意单元格直达对应文献；浅灰“未创刊”为早于该刊公开创刊年份；顶部可一键切换“2006–2026”或“仅详情题录”。</p>
                 </div>
                 <select id="cn-quality-heat-mode" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs">
                   <option value="all">全量题录</option>
@@ -2270,8 +2274,8 @@
 
               <div class="lg:col-span-6 bg-white border border-[#cbd5e1] p-4 space-y-2">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 class="font-editorial text-sm font-bold text-[#111827]">跨学科知识流入结构（50 刊外外部引用）</h3>
-                  <span class="text-[11px] text-stone-500">按外部来源学科与文献类型拆分</span>
+                  <h3 class="font-editorial text-sm font-bold text-[#111827]">外部引文学科分布与全部引文类型</h3>
+                  <span class="text-[11px] text-stone-500">学科分布仅计库外引文，文献类型统计包含库内互引</span>
                 </div>
                 <div id="cn-cit-reftypes" class="flex flex-wrap gap-1.5 text-[11px]"></div>
                 <div id="cn-cit-ext-chart" class="h-64 w-full" style="height:260px;"></div>
@@ -3212,6 +3216,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261220_16"></script>
+  <script src="/static/app.js?v=20261220_17"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from .config import CN_JOURNALS, CN_WORKSPACE_VERSION
+from .config import CN_JOURNALS, CN_WORKSPACE_VERSION, canonical_institution
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = Path(os.getenv("GPI_DATA_DIR", str(BASE_DIR / "data")))
@@ -28,6 +28,7 @@ def get_cn_frontier_connection() -> sqlite3.Connection:
     ensure_cn_frontier_dirs()
     conn = sqlite3.connect(CN_FRONTIER_DB_PATH, timeout=25.0)
     conn.row_factory = sqlite3.Row
+    conn.create_function("cn_inst", 1, canonical_institution, deterministic=True)
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA synchronous = NORMAL;")
@@ -320,10 +321,35 @@ def init_cn_frontier_db() -> None:
             if any("\u3040" <= ch <= "\u30ff" for ch in t_jp):
                 conn.execute("DELETE FROM cn_works WHERE id = ?", (jr["id"],))
 
+        # Preserve both source records. Suppress a verified wrong-year duplicate only
+        # when its matching issue record exists, even after a batch rollback.
+        conn.execute("""
+            CREATE VIEW IF NOT EXISTS cn_visible_works AS
+            SELECT w.* FROM cn_works w
+            WHERE CASE WHEN w.pub_year = 2005
+                AND w.journal_name = '情报理论与实践'
+                AND w.title = '数智赋能的创新生态系统构成及运行机制研究'
+                AND w.cnki_url LIKE '%/10.16353/j.cnki.1000-7490.2023.03.001'
+                THEN NOT EXISTS (
+                    SELECT 1 FROM cn_works verified
+                    WHERE verified.journal_name = w.journal_name AND verified.title = w.title
+                      AND verified.authors_json = w.authors_json AND verified.pub_year = 2023
+                      AND verified.issue = '3' AND verified.pages = '1-8'
+                ) ELSE 1 END
+        """)
+
         prev_ver_row = conn.execute("SELECT value FROM cn_meta WHERE key = 'workspace_version'").fetchone()
         prev_ver = prev_ver_row[0] if prev_ver_row else ""
         if prev_ver != CN_WORKSPACE_VERSION:
-            if prev_ver < "2.1.0":
+            # Compare numeric versions so 2.12 does not re-run the 2.6 migration.
+            version = tuple(int(n) for n in prev_ver.split(".") if n.isdigit())
+            conn.execute("""
+                UPDATE cn_works SET pub_relevance='noise', scope_class='exclude_noise',
+                       scope_reason='非研究条目（征文启事或编委会会议通知）', article_type='editorial_misc'
+                WHERE (title LIKE '%征文启事' OR title LIKE '%编委会会议通知')
+                  AND COALESCE(human_final_scope, '') = ''
+            """)
+            if version < (2, 1, 0):
                 conn.execute(
                     "INSERT INTO cn_meta (key, value) VALUES ('needs_reclassify_v2', '1') ON CONFLICT(key) DO UPDATE SET value = '1'"
                 )
@@ -332,11 +358,12 @@ def init_cn_frontier_db() -> None:
                 """
                 UPDATE cn_works
                 SET core_tier = (SELECT core_tier FROM cn_journals WHERE cn_journals.id = cn_works.journal_id)
-                WHERE journal_id IS NOT NULL
+                WHERE journal_id IS NOT NULL AND core_tier IS NOT
+                    (SELECT core_tier FROM cn_journals WHERE cn_journals.id = cn_works.journal_id)
                 """
             )
             # v2.6.0: separate unidentifiable (missing abstract / TOC / unparsed foreign source) from verified unfunded
-            if prev_ver < "2.6.0":
+            if version < (2, 6, 0):
                 conn.execute(
                     """
                     UPDATE cn_works

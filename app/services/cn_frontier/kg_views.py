@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .analytics import _annualized_growth, _base_from, _cache_get, _cache_set, _filters
+from .config import canonical_institution as _clean_inst_display
 from .config import (
     CN_CONCEPTS,
     CN_DOMAINS,
@@ -419,7 +420,7 @@ def get_cn_kg_hotspots(
                         "status_label": _HOT_STATUS_META[st]["label"],
                         "color": _HOT_STATUS_META[st]["color"],
                         "recent_downloads": 0,
-                        "drill_params": {"q": _concept_kws[ccode][0], "from_year": r_start, "to_year": r_end},
+                        "drill_params": {"hot_concept": ccode, "from_year": r_start, "to_year": r_end},
                         "pivot": {"entity_type": "concept", "entity_value": ccode, "label": cname},
                     }
                 )
@@ -727,7 +728,7 @@ def get_cn_kg_institutions(
             for nm in page_canons:
                 it_val = inst_type_cnt[nm].most_common(1)[0][0] if inst_type_cnt[nm] else "other"
                 prov = inst_prov_cnt[nm].most_common(1)[0][0] if inst_prov_cnt[nm] else ""
-                drill_raw = inst_raw_names[nm].most_common(1)[0][0]
+                drill_raw = nm
                 inst_meta[nm] = {
                     "works": len(inst_work_ids[nm]),
                     "recent_works": len(inst_recent_ids.get(nm, ())),
@@ -817,7 +818,7 @@ def get_cn_kg_institutions(
                                 "top_topic": _TOPIC_NAME.get(tc_top, ""),
                                 "collab_peers": len(global_peers.get(nm, ())),
                                 "color": _INST_TYPE_COLORS.get(m["inst_type"], "#64748b"),
-                                "drill_params": {"institution": m["drill_name"]},
+                                "drill_params": {"institution": m["drill_name"], "affiliation_type": inst_type},
                                 "pivot": {"entity_type": "institution", "entity_value": m["drill_name"], "label": nm},
                             }
                         )
@@ -853,7 +854,7 @@ def get_cn_kg_institutions(
                                 "top_topic": _TOPIC_NAME.get(tc_top, ""),
                                 "collab_peers": len(global_peers.get(nm, ())),
                                 "color": _INST_TYPE_COLORS.get(m["inst_type"], "#64748b"),
-                                "drill_params": {"institution": m["drill_name"]},
+                                "drill_params": {"institution": m["drill_name"], "affiliation_type": inst_type},
                                 "pivot": {"entity_type": "institution", "entity_value": m["drill_name"], "label": nm},
                             }
                         )
@@ -936,19 +937,6 @@ def get_cn_kg_institutions(
     }
     _cache_set(key, payload)
     return payload
-
-
-_INST_PREFIX_RE = re.compile(
-    r"^(?:[\s\ue000-\uf8ff\(\)（）\[\]【】①-⑩\.．、,，;；:：]+|\d+[\)）\]】\.．、\s\ue000-\uf8ff]+)+"
-)
-_INST_PUA_RE = re.compile(r"[\ue000-\uf8ff]+")
-
-
-def _clean_inst_display(raw: str) -> str:
-    """Non-destructively strip OCR/PDF PUA chars and leading numbering prefixes (e.g. '1）武汉大学', '2\\ue010武汉大学')."""
-    s = _INST_PREFIX_RE.sub("", (raw or "").strip())
-    s = _INST_PUA_RE.sub("", s).strip()
-    return _INST_PREFIX_RE.sub("", s).strip()
 
 
 _PROV_PALETTE: List[str] = [
@@ -1093,7 +1081,7 @@ def get_cn_kg_inst_universe(
         rcnt = len(inst_recent_ids.get(canon, ()))
         prov = inst_prov_counts[canon].most_common(1)[0][0] if inst_prov_counts[canon] else "其他/待核"
         it_val = inst_type_counts[canon].most_common(1)[0][0] if inst_type_counts[canon] else "other"
-        drill_raw = inst_raw_counts[canon].most_common(1)[0][0]
+        drill_raw = canon
         raw_variants = len(inst_raw_counts[canon])
 
         tc_counter: Counter = Counter()
