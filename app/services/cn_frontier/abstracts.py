@@ -53,13 +53,23 @@ def matches(row, paper):
             row["pub_year"] != paper.get("pub_year") or not row["pub_year"]):
         return False
     title = _norm_title_for_dedup(row["title"])
-    if len(title) < 5 or title != _norm_title_for_dedup(paper.get("title", "")):
+    actual = _norm_title_for_dedup(paper.get("title", ""))
+    if len(actual) < 5:
         return False
     for field, norm in (("issue", _issue), ("pages", _page), ("doi", doi)):
         if row[field] and paper.get(field) and norm(row[field]) != norm(paper[field]):
             return False
     old = json.loads(row["authors_json"] or "[]")
     new = paper.get("authors") or []
+    if title != actual:
+        # Some publisher pages omit the subtitle. Require the full author list and both pages.
+        main = re.split(r"——|—{1,2}|--", row["title"], maxsplit=1)[0]
+        pages = paper.get("pages", "")
+        if not (paper.get("verified_print_issue") and len(actual) >= 10 and
+                _norm_title_for_dedup(main) == actual and _issue(row["issue"]) and
+                re.fullmatch(r"\d+-\d+", pages) and row["pages"] == pages and old and
+                list(map(_author, old)) == list(map(_author, new))):
+            return False
     if old and new and _author(old[0]) != _author(new[0]):
         return False
     return bool((doi(row["doi"]) and doi(row["doi"]) == doi(paper.get("doi"))) or

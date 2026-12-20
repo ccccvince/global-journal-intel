@@ -2123,7 +2123,8 @@
           external_redirect:"站外跳转",unrecognized_issue:"目录格式变化",internal_error:"处理异常",http_429:"请求过于频繁"};
         document.getElementById("cn-abstract-sources").innerHTML = Object.entries(s.sources).map(([name,v]) => {
           const retry = v.retry_at ? new Date(v.retry_at * 1000).toLocaleString() : "";
-          return `<p><b>${esc(name)}</b>　核对 ${v.attempted || 0}　补入 ${v.updated || 0}　题录冲突 ${v.mismatch || 0}　缺有效摘要 ${v.no_abstract || 0}　${esc(v.checked_at || "")}
+          const missed = (v.attempted || 0) - (v.updated || 0) - (v.mismatch || 0) - (v.no_abstract || 0);
+          return `<p><b>${esc(name)}</b>　核对 ${v.attempted || 0}　补入 ${v.updated || 0}　题录冲突 ${v.mismatch || 0}　缺有效摘要 ${v.no_abstract || 0}　其他未匹配 ${missed}　${esc(v.checked_at || "")}
             ${v.error ? `<span class="text-amber-800">${esc(reasons[v.error] || v.error)}，${esc(retry)} 后重试</span>` : ""}</p>`;
         }).join("");
         document.getElementById("cn-abstract-batches").innerHTML = s.batches.map(b =>

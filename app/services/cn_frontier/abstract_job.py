@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx
 
-from .abstract_sources import CROSSREF, HOSTS, PauseSource, Reader
+from .abstract_sources import CROSSREF, HOSTS, MAGTECH, PauseSource, Reader
 from .abstracts import apply_candidates, apply_records, batch_id
 from .db import _now, get_cn_frontier_db
 
@@ -76,7 +76,9 @@ def _queue(source):
     if source == CROSSREF:
         extra, params = "j.layer='cn_l1_core' AND w.doi LIKE '10.%/%'", []
     else:
-        extra, params = "w.journal_name=? AND w.issue<>''", [source]
+        extra, params = "w.journal_name=? AND CAST(w.issue AS INTEGER) BETWEEN 1 AND 12", [source]
+        if source in MAGTECH:
+            extra += " AND w.pages GLOB '[0-9]*'"
     with get_cn_frontier_db() as conn:
         return [dict(r) for r in conn.execute(f"""
             SELECT w.id,w.title,w.journal_name,w.pub_year,coalesce(w.issue,'') AS issue,
@@ -87,7 +89,8 @@ def _queue(source):
               AND w.pub_relevance<>'noise'
               AND NOT EXISTS(SELECT 1 FROM cn_abstract_attempts a WHERE a.work_id=w.id
                              AND a.source IN (?, '*') AND a.retry_at>?)
-            ORDER BY (w.title LIKE '%AIGC%' OR w.title LIKE '%ChatGPT%' OR w.title LIKE '%生成式人工智能%') DESC,
+            ORDER BY (w.title LIKE '%AIGC%' OR w.title LIKE '%ChatGPT%' OR w.title LIKE '%生成式人工智能%'
+                      OR w.title LIKE '%大模型%' OR w.title LIKE '%DeepSeek%') DESC,
                      w.pub_year DESC,cast(w.issue AS INTEGER) DESC,w.id
             LIMIT ?""", (*params, source, int(time.time()), LIMIT))]
 

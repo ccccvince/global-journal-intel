@@ -19,7 +19,7 @@ def run_all_tests():
         from app.main import app
         from app.services.cn_frontier import abstract_job as job
         from app.services.cn_frontier.abstract_sources import (
-            PRINT, JOURNALS, parse_article, parse_crossref, parse_print_issue, Reader, PauseSource,
+            PRINT, JOURNALS, SCIENCE, EDITOR, TECH, parse_article, parse_crossref, parse_print_issue, Reader, PauseSource,
         )
         from app.services.cn_frontier.abstracts import apply_records, matches, rollback
         from app.services.cn_frontier.db import get_cn_frontier_db
@@ -41,6 +41,17 @@ def run_all_tests():
         assert parse_article(detail, JOURNALS, 2026, 2)["abstract"] == ""
         detail += '<meta name="dc.description" content="' + abstract + '">'
         assert parse_article(detail, JOURNALS, 2026, 2)["abstract"] == abstract
+        for journal, body in [
+            (SCIENCE, "<p><strong>摘要： </strong><div>" + abstract[:25] + "</div><div>" + abstract[25:] + "</div></p>"),
+            (TECH, '<td class="J_zhaiyao"><b>摘要:</b>&nbsp;<span><p>' + abstract + '</p></span></td>'),
+            (EDITOR, '<span id="Abstract">' + abstract + '</span>'),
+        ]:
+            assert parse_article(body, journal, 2026, 2)["abstract"] == abstract
+        assert not parse_article('<td class="J_zhaiyao">' + abstract + '</td>', SCIENCE, 2026, 2)["abstract"]
+        subtitle = dict(example, title=title + "——以医学期刊为例", authors_json='["测试作者"]', doi="")
+        assert not matches(subtitle, example)
+        assert matches(subtitle, dict(example, verified_print_issue=True))
+        assert not matches(subtitle, dict(example, verified_print_issue=True, pages="181-191"))
         cr = dict(DOI=seed["doi"], ISSN=["1007-1938"], title=[seed["title"]],
                   published={"date-parts": [[2023]]}, abstract=abstract)
         target = dict(seed, issn="1007-1938")
@@ -64,6 +75,21 @@ def run_all_tests():
                     except PauseSource as exc:
                         assert str(exc) == reason
         asyncio.run(restricted())
+
+        async def test_reader():
+            def publisher(req):
+                if req.url.path == "/robots.txt":
+                    return httpx.Response(200, text="<html><title>HTTP404 无法找到页面</title></html>")
+                assert req.url.path == "/CN/Y2026/V45/I2/181"
+                return httpx.Response(200, text=detail)
+            async with httpx.AsyncClient(transport=httpx.MockTransport(publisher)) as client:
+                reader = Reader(client, TECH)
+                await reader.start()
+                paper, url, reason = await reader.find(example)
+                assert paper["abstract"] == abstract and not reason and not paper["license_url"]
+
+        with patch("app.services.cn_frontier.abstract_sources.asyncio.sleep", new=AsyncMock()):
+            asyncio.run(test_reader())
 
         def server(req):
             if req.url.path == "/robots.txt":
