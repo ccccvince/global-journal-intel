@@ -123,6 +123,13 @@
     inst.setOption(opt);
     if (typeof onClick === "function") inst.on("click", onClick);
     state.charts[domId] = inst;
+    if (el.clientHeight < 20 || el.clientWidth < 20) {
+      requestAnimationFrame(() => {
+        if (state.charts[domId] === inst) {
+          try { inst.resize(); } catch (_) {}
+        }
+      });
+    }
     if (window.ResizeObserver) {
       let raf = 0;
       const ro = new ResizeObserver(() => {
@@ -788,7 +795,7 @@
             非开放期刊虽暂不提供出引列表，但已作为<b>被引目标</b>进入本地互引与跨刊吸收统计（已匹配库内文献 <b>${fmt(cov.linked_local_works)}</b> 次）。
             <div class="mt-1 text-[11px] font-mono text-[#92400e]">分层解析覆盖：${layerCovParts || "暂无"} · 后台支持上传 CSSCI【参考文献】导出文本持续增补</div>
           </div>
-          <button type="button" data-cn-jump-view="quality" class="px-2.5 py-1 bg-white border border-[#d97706] text-[#92400e] hover:bg-[#fef3c7] text-[11px] shrink-0">查看年度覆盖 →</button>
+          <button type="button" data-cn-jump-view="quality" class="px-2.5 py-1 bg-white border text-[#92400e] hover:bg-amber-50 text-[11px] shrink-0" style="border-color:#d97706;">查看年度覆盖 →</button>
         </div>
       `;
 
@@ -821,21 +828,21 @@
             <th class="text-right py-2 px-2">外部引文</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-stone-100">
+        <tbody class="divide-y divide-stone-200">
           ${lm
             .map((row) => {
               const denom = Math.max(1, row.total_edges);
-              return `<tr class="hover:bg-[#f8fafc]">
+              return `<tr class="hover:bg-stone-50">
                 <td class="py-2 px-2 font-medium text-[#111827] whitespace-nowrap">${layerBadge(row.layer)} <span class="text-[10px] text-stone-400 font-mono">(${fmt(row.parsed_works)}篇)</span></td>
                 ${colCodes
                   .map((c) => {
                     const v = Number((row.cells || {})[c.layer] || 0);
                     const isSelf = c.layer === row.layer;
-                    return `<td class="py-2 px-2 text-right font-mono ${isSelf ? "bg-[#fffbeb] font-semibold text-[#92400e]" : v > 0 ? "text-[#002147] font-semibold" : "text-stone-300"}">${fmt(v)}<div class="text-[9px] text-stone-400">${v > 0 ? pct(v / denom) : "-"}</div></td>`;
+                    return `<td class="py-2 px-2 text-right font-mono ${isSelf ? "bg-[#fffbeb] font-semibold text-[#92400e]" : v > 0 ? "text-[#002147] font-semibold" : "text-stone-300"}">${fmt(v)}<div class="text-[10px] text-stone-400">${v > 0 ? pct(v / denom) : "-"}</div></td>`;
                   })
                   .join("")}
-                <td class="py-2 px-2 text-right font-mono font-bold text-[#111827]">${fmt(row.internal_edges)}<div class="text-[9px] text-stone-400">${pct(row.internal_edges / denom)}</div></td>
-                <td class="py-2 px-2 text-right font-mono text-stone-600">${fmt(row.external_edges)}<div class="text-[9px] text-stone-400">${pct(row.external_edges / denom)}</div></td>
+                <td class="py-2 px-2 text-right font-mono font-bold text-[#111827]">${fmt(row.internal_edges)}<div class="text-[10px] text-stone-400">${pct(row.internal_edges / denom)}</div></td>
+                <td class="py-2 px-2 text-right font-mono text-stone-600">${fmt(row.external_edges)}<div class="text-[10px] text-stone-400">${pct(row.external_edges / denom)}</div></td>
               </tr>`;
             })
             .join("")}
@@ -886,16 +893,16 @@
         $("cn-cit-journal-matrix").innerHTML = `
           <thead>
             <tr class="bg-[#f8fafc] border-b border-[#cbd5e1] text-[#374151]">
-              <th class="sticky left-0 z-10 bg-[#f8fafc] text-left py-2 px-2 border-r border-[#cbd5e1] min-w-[155px]">施引刊 \\ 被引刊</th>
-              ${cols.map((c) => `<th class="py-1.5 px-1.5 text-center font-medium min-w-[54px] max-w-[78px] truncate" title="${esc(c.journal_name)} (${esc(c.layer_code)})">${esc(c.journal_name)}</th>`).join("")}
-              <th class="py-1.5 px-2 text-right font-semibold bg-[#f1f5f9]">自引率</th>
+              <th class="sticky z-10 bg-[#f8fafc] text-left py-2 px-2 border-r border-[#cbd5e1]" style="left:0;min-width:155px;">施引刊 \\ 被引刊</th>
+              ${cols.map((c) => `<th class="py-1.5 px-1.5 text-center font-medium truncate" style="min-width:54px;max-width:78px;" title="${esc(c.journal_name)} (${esc(c.layer_code)})">${esc(c.journal_name)}</th>`).join("")}
+              <th class="py-1.5 px-2 text-right font-semibold bg-stone-100">自引率</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-stone-100">
+          <tbody class="divide-y divide-stone-200">
             ${mrows
               .map(
                 (r) => `<tr>
-                  <td class="sticky left-0 z-10 bg-white border-r border-[#cbd5e1] py-1.5 px-2 font-medium text-[#111827] whitespace-nowrap">${layerBadge(r.layer)} ${esc(r.journal_name)}</td>
+                  <td class="sticky z-10 bg-white border-r border-[#cbd5e1] py-1.5 px-2 font-medium text-[#111827] whitespace-nowrap" style="left:0;">${layerBadge(r.layer)} ${esc(r.journal_name)}</td>
                   ${(r.cells || [])
                     .map((v, idx) => {
                       const targetName = cols[idx]?.journal_name;
@@ -1089,7 +1096,7 @@
           const isLast = idx === state.kgTrail.length - 1;
           const col = cats[step.entity_type]?.color || "#002147";
           const sep = idx > 0 ? `<span class="text-stone-300">→</span>` : "";
-          return `${sep}<button type="button" data-cn-kg-trail-idx="${idx}" class="px-2 py-0.5 border ${isLast ? "border-[#002147] bg-[#eef3f8] font-semibold text-[#002147]" : "border-[#cbd5e1] bg-white text-[#374151] hover:border-[#002147]"} transition"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:${col}"></span>${esc(step.label)}</button>`;
+          return `${sep}<button type="button" data-cn-kg-trail-idx="${idx}" class="px-2 py-0.5 border ${isLast ? "border-[#002147] bg-[#eef3f8] font-semibold text-[#002147]" : "border-[#cbd5e1] bg-white text-[#374151] hover:border-[#002147]"} transition"><span class="inline-block rounded-full mr-1 align-middle" style="width:7px;height:7px;background:${col}"></span>${esc(step.label)}</button>`;
         })
         .join("") +
       (state.kgTrail.length > 1
@@ -1200,7 +1207,7 @@
               .slice(0, 8)
               .map((nb) => {
                 const nCol = cats[nb.node.entity_type]?.color || "#475569";
-                return `<button type="button" data-cn-kg-select="${esc(nb.node.id)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[11px] text-[#374151] transition"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1" style="background:${nCol}"></span>${esc(nb.node.label)} <span class="text-stone-400 font-mono">(${nb.w})</span></button>`;
+                return `<button type="button" data-cn-kg-select="${esc(nb.node.id)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[11px] text-[#374151] transition"><span class="inline-block rounded-full mr-1 align-middle" style="width:7px;height:7px;background:${nCol}"></span>${esc(nb.node.label)} <span class="text-stone-400 font-mono">(${nb.w})</span></button>`;
               })
               .join("")}
           </div>
@@ -1382,6 +1389,10 @@
           {
             type: "graph",
             layout: state.kgLayout === "radial" ? "none" : "force",
+            left: "13%",
+            right: "13%",
+            top: "9%",
+            bottom: "9%",
             roam: true,
             draggable: true,
             categories: catList,
@@ -1459,7 +1470,7 @@
         .map((s) => {
           const on = s.entity_type === c.entity_type && s.entity_value === c.entity_value;
           const col = cats[s.entity_type]?.color || "#002147";
-          return `<button type="button" data-cn-kg-pivot="1" data-cn-kg-type="${esc(s.entity_type)}" data-cn-kg-val="${esc(s.entity_value)}" data-cn-kg-label="${esc(s.label)}" class="px-2 py-0.5 border ${on ? "border-[#002147] bg-[#002147] text-white font-semibold" : "border-[#cbd5e1] bg-[#f8fafc] text-[#374151] hover:border-[#002147]"} transition"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:${on ? "#fbbf24" : col}"></span>${esc(s.label)}</button>`;
+          return `<button type="button" data-cn-kg-pivot="1" data-cn-kg-type="${esc(s.entity_type)}" data-cn-kg-val="${esc(s.entity_value)}" data-cn-kg-label="${esc(s.label)}" class="px-2 py-0.5 border ${on ? "border-[#002147] bg-[#002147] text-white font-semibold" : "border-[#cbd5e1] bg-[#f8fafc] text-[#374151] hover:border-[#002147]"} transition"><span class="inline-block rounded-full mr-1 align-middle" style="width:7px;height:7px;background:${on ? "#fbbf24" : col}"></span>${esc(s.label)}</button>`;
         })
         .join("");
 
