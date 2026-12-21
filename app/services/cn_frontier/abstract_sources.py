@@ -11,6 +11,7 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
+from .abstract_feeds import DAILY, OPENALEX, PORTALS, PauseSource, find_portal
 from .abstracts import doi, valid_abstract
 from .importer import _norm_title_for_dedup, _split_keywords, sanitize_keywords
 from .sync import (
@@ -25,7 +26,7 @@ CROSSREF = "Crossref"
 TECH = "科技与出版"
 SCIENCE = "出版科学"
 EDITOR = "编辑学报"
-HOSTS = {PRINT: "https://cbyys.sppc.edu.cn", JOURNALS: "https://www.cjstp.cn",
+HOSTS = {**PORTALS, **DAILY, PRINT: "https://cbyys.sppc.edu.cn", JOURNALS: "https://www.cjstp.cn",
          TECH: "http://kjycb.tsinghuajournals.com", SCIENCE: "https://cbkx.whu.edu.cn",
          EDITOR: "http://bjxb.cessp.org.cn",
          CROSSREF: "https://api.crossref.org"}
@@ -33,10 +34,6 @@ AGENT = "JournalIntelMetadata/1.0 (+https://qikanpublishing.bond/)"
 ISSNS = {PRINT: "1007-1938", JOURNALS: "1001-7143", TECH: "1005-0590",
          SCIENCE: "1009-5853", EDITOR: "1001-4314"}
 MAGTECH = {JOURNALS: ("", 1989), TECH: ("", 1981), SCIENCE: ("/jwk3/cbkx", 1992)}
-
-
-class PauseSource(Exception):
-    """A network issue or access restriction affects the entire source."""
 
 
 def _license(value):
@@ -188,7 +185,7 @@ class Reader:
         raise PauseSource("redirect_limit")
 
     async def start(self):
-        if self.source == CROSSREF:
+        if self.source in (CROSSREF, OPENALEX):
             return
         raw = await self.get("/robots.txt", robots=True)
         self.rules = RobotFileParser()
@@ -209,6 +206,8 @@ class Reader:
             return paper, "https://doi.org/" + key, "" if paper else "no_open_record"
         if not re.fullmatch(r"[1-9]|1[0-2]", issue):
             return {}, "", "no_issue"
+        if self.source in PORTALS:
+            return await find_portal(self, row)
         if self.source == PRINT:
             index = f"/article/{year}/{issue}"
             if index not in self.cache:

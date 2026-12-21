@@ -100,7 +100,7 @@ def _write(conn, wid, values, links):
 def valid_abstract(value):
     return (40 <= len(value) <= 6000 and len(re.findall(r"[\u4e00-\u9fff]", value)) >= 15
             and not re.search(r"本刊创刊于|本刊是由|期刊简介|暂无摘要|无摘要|安全验证|<[^>]+>|\{\{|\ufffd", value)
-            and not value.endswith(("…", "...")))
+            and not value.endswith(("…", "...", "…更多", "...更多")))
 
 
 def _apply(conn, row, paper, batch, source, url="", license_url=""):
@@ -142,7 +142,9 @@ def apply_candidates(batch, candidates):
         conn.execute("BEGIN IMMEDIATE")
         for wid, source, paper, url, license_url, reason in candidates:
             row = conn.execute("""SELECT w.* FROM cn_visible_works w JOIN cn_journals j ON j.id=w.journal_id
-                                  WHERE w.id=? AND j.enabled=1""", (wid,)).fetchone()
+                                  WHERE w.id=? AND j.enabled=1 AND NOT EXISTS (
+                                      SELECT 1 FROM cn_abstract_attempts a WHERE a.work_id=w.id
+                                      AND a.source='*' AND a.retry_at>?)""", (wid, int(time.time()))).fetchone()
             if not row:
                 continue
             result = reason or _apply(conn, row, paper, batch, source, url, license_url)
