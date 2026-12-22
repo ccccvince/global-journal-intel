@@ -65,6 +65,7 @@ def run_all_tests() -> None:
         from app.services.frontier.db import get_frontier_db, init_frontier_db
         from app.services.frontier.jstage import (
             JSTAGE_JOURNALS,
+            _clean_text,
             classify_jstage_work,
             parse_jstage_atom_xml,
         )
@@ -72,6 +73,10 @@ def run_all_tests() -> None:
         # 1. Verify no credentials or tokens exist in jstage module
         src = (PROJECT_ROOT / "app" / "services" / "frontier" / "jstage.py").read_text(encoding="utf-8")
         assert "chanderaskhar" not in src and "NjByQ2iJir" not in src and "authToken" not in src
+
+        # 1b. Verify inline formatting tags are stripped cleanly from J-STAGE titles
+        assert _clean_text("<i>The Art and Science</i> of Book<br/>Publishing") == "The Art and Science of Book Publishing"
+        assert _clean_text("x < y and y > z") == "x < y and y > z"
 
         # 2. Verify Atom XML parser + DTD/ENTITY rejection
         parsed = parse_jstage_atom_xml(SAMPLE_ATOM)
@@ -141,6 +146,19 @@ def run_all_tests() -> None:
             # Admin endpoints reject guests (401)
             assert client.get("/api/admin/frontier/jstage-status").status_code == 401
             assert client.post("/api/admin/frontier/sync-jstage").status_code == 401
+
+        # 5. Verify _warmup_jstage_if_empty imports cleanly and triggers sync when empty
+        import asyncio
+        import app.main as main_mod
+
+        with get_frontier_db() as conn:
+            conn.execute("DELETE FROM jstage_works")
+        mock_sync = AsyncMock(return_value={"status": "done"})
+        with patch.object(main_mod, "_is_active_slot", return_value=True), \
+             patch("asyncio.sleep", new=AsyncMock()), \
+             patch("app.services.frontier.jstage.sync_jstage_corpus", new=mock_sync):
+            asyncio.run(main_mod._warmup_jstage_if_empty())
+        mock_sync.assert_awaited_once_with(from_year=2016, to_year=2026)
 
         print("[PASS] All J-STAGE Japan database integration tests passed!")
     finally:

@@ -434,6 +434,7 @@ async def _warmup_jstage_if_empty() -> None:
                 break
         if not _is_active_slot():
             return
+        from .services.frontier.db import get_frontier_db
         from .services.frontier.jstage import sync_jstage_corpus
 
         with get_frontier_db() as conn:

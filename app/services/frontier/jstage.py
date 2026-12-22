@@ -358,7 +358,9 @@ def classify_jstage_work(title_ja: str, title_en: str, group_code: str) -> Dict[
 
 
 def _clean_text(val: Optional[str]) -> str:
-    return re.sub(r"\s+", " ", (val or "").strip())
+    cleaned = re.sub(r"<br\s*/?>", " ", val or "", flags=re.IGNORECASE)
+    cleaned = re.sub(r"</?(?:i|em|b|strong|sub|sup|u|small|italic)>", "", cleaned, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", cleaned.strip())
 
 
 def parse_jstage_atom_xml(xml_bytes: bytes) -> Dict[str, Any]:
