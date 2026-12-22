@@ -403,7 +403,7 @@ def run_all_tests() -> None:
             assert home.status_code == 200 and 'id="frontier-workspace-cn"' in home.text and 'id="cn-diagnostic-board"' in home.text and 'id="cn-quality-heatmap"' in home.text and 'id="cn-frontier-index-tier"' in home.text and 'id="cn-tier-coauth-grid"' in home.text
             assert 'id="cn-fund-cov-note"' in home.text and 'value="unknown"' in home.text
             assert "出版学研究工作区" in home.text and "全球出版学研究工作区" not in home.text
-            assert "国际出版学研究工作区（L1+L2 · 16 刊）" in home.text and "中国出版学研究工作区（CN-L1～L4 · 50 刊）" in home.text
+            assert "国际出版学研究工作区" in home.text and "中国出版学研究工作区（CN-L1～L4 · 50 刊）" in home.text and 'id="frontier-view-jstage"' in home.text
             assert client.get("/static/cn_frontier.js").status_code == 200
             adm = client.get("/admin")
             assert adm.status_code == 200 and 'id="sec-cn-frontier"' in adm.text and 'id="form-cn-import"' in adm.text and 'id="btn-cn-auto-sync"' in adm.text

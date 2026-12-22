@@ -425,6 +425,25 @@ async def _warmup_cn_frontier_if_empty() -> None:
         logging.getLogger(__name__).exception("CN frontier startup import or cache warmup failed")
 
 
+async def _warmup_jstage_if_empty() -> None:
+    """In the active slot, populate J-STAGE Japan publishing/LIS/media corpus on first run."""
+    try:
+        for _ in range(18):
+            await asyncio.sleep(5)
+            if _is_active_slot():
+                break
+        if not _is_active_slot():
+            return
+        from .services.frontier.jstage import sync_jstage_corpus
+
+        with get_frontier_db() as conn:
+            cnt = conn.execute("SELECT COUNT(*) FROM jstage_works").fetchone()[0]
+        if cnt == 0:
+            await sync_jstage_corpus(from_year=2016, to_year=2026)
+    except Exception:
+        logging.getLogger(__name__).exception("J-STAGE startup sync failed")
+
+
 async def _scheduled_rss_fetch() -> None:
     """Single-active guarded RSS fetch: checks active slot + cross-container POSIX flock."""
     if not _is_active_slot():
@@ -535,6 +554,7 @@ async def lifespan(_: FastAPI):
             _run_guarded_db_backup()
         asyncio.create_task(_warmup_unfetched_rss())
         asyncio.create_task(_warmup_cn_frontier_if_empty())
+        asyncio.create_task(_warmup_jstage_if_empty())
     try:
         yield
     finally:

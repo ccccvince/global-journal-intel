@@ -63,6 +63,14 @@ from .sync import (
     sample_knowledge_outflow,
     sync_frontier,
 )
+from .jstage import (
+    build_jstage_bibtex,
+    build_jstage_csv,
+    get_jstage_overview,
+    get_jstage_runtime_status,
+    search_jstage_live,
+    sync_jstage_corpus,
+)
 
 DEFAULT_FRONTIER_ALLOWED_EMAILS = "vinceyuan@gmail.com"
 PREVIEW_TOP_LIMIT = 3
@@ -1010,6 +1018,107 @@ def export_bibtex(
         media_type="application/x-bibtex; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="frontier_{scope_mode}_{from_year}_{to_year}.bib"'},
     )
+
+
+@router.get("/jstage/overview", dependencies=[Depends(require_frontier_access)])
+def frontier_jstage_overview(
+    from_year: int = Query(2016, ge=1950, le=2100),
+    to_year: int = Query(2026, ge=1950, le=2100),
+    group_code: str = Query(""),
+    jstage_code: str = Query(""),
+    pub_only: bool = Query(False),
+    q: str = Query(""),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(25, ge=1, le=100),
+) -> Dict[str, Any]:
+    if from_year > to_year:
+        raise HTTPException(status_code=400, detail="起始年份不能大于结束年份")
+    return get_jstage_overview(
+        from_year=from_year,
+        to_year=to_year,
+        group_code=group_code,
+        jstage_code=jstage_code,
+        pub_only=pub_only,
+        q=q,
+        page=page,
+        per_page=per_page,
+    )
+
+
+@router.get("/jstage/search", dependencies=[Depends(require_frontier_access)])
+async def frontier_jstage_live_search(
+    q: str = Query(""),
+    cdjournal: str = Query(""),
+    from_year: Optional[int] = Query(None, ge=1900, le=2100),
+    to_year: Optional[int] = Query(None, ge=1900, le=2100),
+    page: int = Query(1, ge=1, le=50),
+    per_page: int = Query(20, ge=1, le=50),
+) -> Dict[str, Any]:
+    if from_year and to_year and from_year > to_year:
+        raise HTTPException(status_code=400, detail="起始年份不能大于结束年份")
+    try:
+        return await search_jstage_live(
+            q=q, cdjournal=cdjournal, from_year=from_year, to_year=to_year, page=page, per_page=per_page
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"J-STAGE 官方检索暂时不可用：{exc}")
+
+
+@router.get("/jstage/export/works.csv", dependencies=[Depends(require_frontier_access)])
+def frontier_jstage_export_csv(
+    from_year: int = Query(2016, ge=1950, le=2100),
+    to_year: int = Query(2026, ge=1950, le=2100),
+    group_code: str = Query(""),
+    jstage_code: str = Query(""),
+    pub_only: bool = Query(False),
+    q: str = Query(""),
+) -> Response:
+    if from_year > to_year:
+        raise HTTPException(status_code=400, detail="起始年份不能大于结束年份")
+    return Response(
+        content=build_jstage_csv(from_year, to_year, group_code, jstage_code, pub_only, q),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="jstage_jp_{from_year}_{to_year}.csv"'},
+    )
+
+
+@router.get("/jstage/export/bibtex", dependencies=[Depends(require_frontier_access)])
+def frontier_jstage_export_bibtex(
+    from_year: int = Query(2016, ge=1950, le=2100),
+    to_year: int = Query(2026, ge=1950, le=2100),
+    group_code: str = Query(""),
+    jstage_code: str = Query(""),
+    pub_only: bool = Query(False),
+    q: str = Query(""),
+) -> Response:
+    if from_year > to_year:
+        raise HTTPException(status_code=400, detail="起始年份不能大于结束年份")
+    return Response(
+        content=build_jstage_bibtex(from_year, to_year, group_code, jstage_code, pub_only, q),
+        media_type="application/x-bibtex; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="jstage_jp_{from_year}_{to_year}.bib"'},
+    )
+
+
+@admin_router.get("/jstage-status", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_jstage_status() -> Dict[str, Any]:
+    ov = get_jstage_overview(from_year=1950, to_year=2026, page=1, per_page=1)
+    return {"totals": ov["totals"], "journals": ov["journals"], "runtime": get_jstage_runtime_status()}
+
+
+@admin_router.post("/sync-jstage", dependencies=[Depends(require_frontier_admin)])
+async def frontier_admin_sync_jstage(
+    background_tasks: BackgroundTasks,
+    from_year: int = Query(2016, ge=1950, le=2100),
+    to_year: int = Query(2026, ge=1950, le=2100),
+    codes: str = Query(""),
+) -> Dict[str, Any]:
+    rt = get_jstage_runtime_status()
+    if rt.get("running"):
+        raise HTTPException(status_code=409, detail="J-STAGE 同步任务正在运行中，请勿重复启动")
+    code_list = [x.strip() for x in codes.split(",") if x.strip()] or None
+    background_tasks.add_task(sync_jstage_corpus, from_year, to_year, code_list)
+    return {"status": "scheduled", "from_year": from_year, "to_year": to_year, "codes": code_list}
 
 
 # ---------------------------------------------------------------------------

@@ -449,6 +449,11 @@ def init_frontier_db() -> None:
                 (key, value),
             )
 
+        # Initialize J-STAGE Japan tables & seed the 10 verified Japanese journals inside frontier.db
+        from .jstage import init_jstage_schema_and_seed
+
+        init_jstage_schema_and_seed(conn)
+
 
 def create_frontier_snapshot(record_count: int = 0) -> int:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")

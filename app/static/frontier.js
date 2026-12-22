@@ -25,6 +25,9 @@
     aiDrawerScrollLocked: false,
     viewReqSeq: {},
     viewControllers: {},
+    jstageMode: "corpus",
+    jstagePage: 1,
+    jstageCache: {},
   };
 
   const $ = (id) => document.getElementById(id);
@@ -2505,6 +2508,284 @@
     if (view === "flow") loadFlow();
     if (view === "north_south") loadNorthSouth();
     if (view === "methods") loadMethods();
+    if (view === "jstage") loadJstage(state.jstagePage || 1);
+  }
+
+  // ==================== View 9: Japan J-STAGE Database ====================
+  function jstageParams(extra = {}) {
+    const p = new URLSearchParams({
+      from_year: $("frontier-from")?.value || "2016",
+      to_year: $("frontier-to")?.value || "2026",
+    });
+    const grp = $("jstage-group")?.value || "";
+    const code = $("jstage-journal-select")?.value || "";
+    const q = ($("jstage-q")?.value || "").trim();
+    if (grp) p.set("group_code", grp);
+    if (code) p.set("jstage_code", code);
+    if ($("jstage-pub-only")?.checked) p.set("pub_only", "true");
+    if (q) p.set("q", q);
+    Object.entries(extra).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+    });
+    return p;
+  }
+
+  function jstageUrl(it) {
+    const u = it.article_url_en || it.article_url_ja || (it.doi ? `https://doi.org/${it.doi}` : "");
+    return /^https?:\/\//i.test(u) ? u : "";
+  }
+
+  function jstageCiteText(it) {
+    const auth = (it.authors_en || it.authors_ja || "Unknown").split("; ").slice(0, 3).join(", ");
+    const title = it.title_en || it.title_ja || "";
+    const jname = it.journal_name_en || it.journal_name_ja || "";
+    const vol = it.volume ? `, ${it.volume}` : "";
+    const num = it.number ? `(${it.number})` : "";
+    const pages = it.starting_page ? `:${it.starting_page}${it.ending_page ? `-${it.ending_page}` : ""}` : "";
+    const doi = it.doi ? ` DOI:${it.doi}.` : "";
+    return `${auth}. ${title}[J]. ${jname}, ${it.pub_year || ""}${vol}${num}${pages}.${doi}`;
+  }
+
+  function jstageBibText(it) {
+    const title = it.title_en || it.title_ja || "";
+    const auth = (it.authors_en || it.authors_ja || "Unknown").replace(/; /g, " and ");
+    const jname = it.journal_name_en || it.journal_name_ja || "";
+    const pages = it.starting_page && it.ending_page ? `${it.starting_page}--${it.ending_page}` : (it.starting_page || "");
+    const lines = [
+      `@article{jstage_${it.jstage_code || "jp"}_${(it.doi || it.entry_key || "item").replace(/[^A-Za-z0-9]/g, "").slice(-12)},`,
+      `  author = {${auth}},`,
+      `  title = {{${title}}},`,
+      `  journal = {${jname}},`,
+      `  year = {${it.pub_year || ""}},`,
+    ];
+    if (it.volume) lines.push(`  volume = {${it.volume}},`);
+    if (it.number) lines.push(`  number = {${it.number}},`);
+    if (pages) lines.push(`  pages = {${pages}},`);
+    if (it.doi) lines.push(`  doi = {${it.doi}},`);
+    const u = jstageUrl(it);
+    if (u) lines.push(`  url = {${u}},`);
+    lines.push("}");
+    return lines.join("\n");
+  }
+
+  function jstageSafeId(key) {
+    const clean = String(key || "").replace(/[^A-Za-z0-9._-]/g, "_").replace(/_+/g, "_").slice(0, 64);
+    return `jstage_${clean || "item"}`;
+  }
+
+  function renderJstageItems(items, isLive = false) {
+    const list = $("jstage-results-list");
+    if (!list) return;
+    if (!items.length) {
+      list.innerHTML = `<div class="py-10 text-center text-xs text-stone-400">${isLive ? "J-STAGE 官方库未检索到匹配记录，请尝试换用日文或英文关键词。" : "当前筛选条件下暂无已入库 J-STAGE 记录（可切换至「J-STAGE 全库实时检索」或放宽筛选）。"}</div>`;
+      return;
+    }
+    list.innerHTML = items.map((it) => {
+      const key = String(it.entry_key || it.id || "");
+      state.jstageCache[key] = it;
+      const url = jstageUrl(it);
+      const primaryTitle = it.title_ja || it.title_en || "";
+      const secondaryTitle = it.title_ja && it.title_en && it.title_ja !== it.title_en ? it.title_en : "";
+      const auth = it.authors_ja || it.authors_en || "";
+      const jname = it.journal_name_ja && it.journal_name_en ? `${it.journal_name_ja}（${it.journal_name_en}）` : (it.journal_name_ja || it.journal_name_en || it.jstage_code);
+      const saved = typeof window.isPaperSaved === "function" && window.isPaperSaved(jstageSafeId(key));
+      return `<article class="py-3 space-y-1.5 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="px-1.5 py-0.5 bg-[#002147] text-white text-[10px] font-semibold">J-STAGE</span>
+          ${it.group_label ? `<span class="px-1.5 py-0.5 bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] text-[10px]">${esc(it.group_label)}</span>` : ""}
+          ${it.pub_relevant === 1 ? `<span class="px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px]">出版相关</span>` : ""}
+          <span class="font-semibold text-[#111827]">${esc(jname)}</span>
+          <span class="font-mono text-stone-500">${esc(it.pub_year || "—")}${it.volume ? ` ${esc(it.volume)}` : ""}${it.number ? `(${esc(it.number)})` : ""}${it.starting_page ? `:${esc(it.starting_page)}${it.ending_page ? `-${esc(it.ending_page)}` : ""}` : ""}</span>
+        </div>
+        <div class="font-semibold text-sm text-[#111827] leading-snug">
+          ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="hover:text-[#002147] hover:underline">${esc(primaryTitle)}</a>` : esc(primaryTitle)}
+        </div>
+        ${secondaryTitle ? `<div class="text-xs text-stone-600 leading-snug">${esc(secondaryTitle)}</div>` : ""}
+        <div class="text-xs text-stone-500">${auth ? esc(auth) : "作者未详"}${it.doi ? ` · DOI: <span class="font-mono">${esc(it.doi)}</span>` : ""}</div>
+        <div class="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+          ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#002147] transition">J-STAGE 原文 ↗</a>` : ""}
+          <button type="button" data-jstage-act="save" data-jstage-key="${esc(key)}" class="btn-save-star ${saved ? "is-saved" : ""} px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#eab308] text-[#374151] transition"><span class="save-label">${saved ? "已收藏" : "收藏"}</span></button>
+          <button type="button" data-jstage-act="copy-cite" data-jstage-key="${esc(key)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">复制引用</button>
+          <button type="button" data-jstage-act="dl-bib" data-jstage-key="${esc(key)}" class="px-2 py-0.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#374151] transition">导出 BibTeX</button>
+        </div>
+      </article>`;
+    }).join("");
+  }
+
+  function renderJstagePager(curPage, totalPages, onPage) {
+    const pager = $("jstage-results-pager");
+    if (!pager) return;
+    if (totalPages <= 1) {
+      pager.innerHTML = "";
+      return;
+    }
+    pager.innerHTML = `
+      <button type="button" id="jstage-prev" ${curPage <= 1 ? "disabled" : ""} class="px-3 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">← 上一页</button>
+      <span class="font-mono text-stone-600">第 ${curPage} / ${totalPages} 页</span>
+      <button type="button" id="jstage-next" ${curPage >= totalPages ? "disabled" : ""} class="px-3 py-1.5 border border-[#cbd5e1] bg-white disabled:opacity-40 hover:border-[#002147]">下一页 →</button>
+    `;
+    $("jstage-prev")?.addEventListener("click", () => onPage(Math.max(1, curPage - 1)));
+    $("jstage-next")?.addEventListener("click", () => onPage(Math.min(totalPages, curPage + 1)));
+  }
+
+  async function loadJstageLive(page = 1, opts = {}) {
+    state.jstagePage = Math.max(1, Number(page) || 1);
+    return runViewLoad("jstage", async ({ signal, isStale }) => {
+      const sp = new URLSearchParams({
+        q: ($("jstage-q")?.value || "").trim(),
+        cdjournal: $("jstage-journal-select")?.value || "",
+        from_year: $("frontier-from")?.value || "2016",
+        to_year: $("frontier-to")?.value || "2026",
+        page: String(state.jstagePage),
+        per_page: "20",
+      });
+      const meta = $("jstage-results-meta");
+      if (meta) meta.textContent = "正在实时查询 J-STAGE 日本官方库…";
+      const data = await api(`/api/frontier/jstage/search?${sp}`, { signal });
+      if (isStale()) return;
+      const total = Number(data.total || 0);
+      const maxPages = Math.max(1, Number(data.max_pages || 1));
+      const capNote = data.capped_at_1000 ? "（J-STAGE 单次检索翻页上限前 1,000 条）" : "";
+      if (meta) meta.innerHTML = `J-STAGE 官方库实时命中 <b class="text-[#002147]">${fmt(total)}</b> 篇 · 第 ${data.page} / ${maxPages} 页${capNote}`;
+      renderJstageItems(data.items || [], true);
+      renderJstagePager(Number(data.page || 1), maxPages, (p) => loadJstageLive(p, { scrollTop: true }));
+      if (opts.scrollTop && meta) {
+        meta.scrollIntoView({ behavior: "smooth", block: "start" });
+        meta.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  async function loadJstage(page = 1, opts = {}) {
+    state.jstagePage = Math.max(1, Number(page) || 1);
+    if (state.jstageMode === "live") {
+      return loadJstageLive(state.jstagePage, opts);
+    }
+    return runViewLoad("jstage", async ({ signal, isStale }) => {
+      const data = await api(`/api/frontier/jstage/overview?${jstageParams({ page: state.jstagePage, per_page: 25 })}`, { signal });
+      if (isStale()) return;
+      const t = data.totals || {};
+      const st = data.sync_status || {};
+      const kpiCards = [
+        ["已入库日本文献", `${fmt(t.works)} 篇`, `全库累计 ${fmt(t.raw_stored)} 篇`],
+        ["出版相关文献", `${fmt(t.pub_relevant_works)} 篇`, `含核心与版权刊全量`],
+        ["覆盖期刊", `${fmt(t.active_journals)} / ${fmt(t.configured_journals)} 刊`, "日本学会官方 J-STAGE 刊"],
+        ["含 DOI / 双语题名", `${fmt(t.doi_works)} / ${fmt(t.bilingual_works)}`, "支持直链原文与导出"],
+      ];
+      if ($("jstage-kpis")) {
+        $("jstage-kpis").innerHTML = kpiCards.map(([lbl, val, note], i) => `
+          <button type="button" onclick="const d=document.getElementById('jstage-summary-details');if(d)d.open=!d.open;" title="${esc(note)}" class="text-left bg-white border border-[#cbd5e1] hover:border-[#002147] px-3.5 py-2.5 transition">
+            <div class="text-xs text-stone-500">${esc(lbl)}</div>
+            <div class="font-editorial text-xl sm:text-2xl font-bold ${i === 0 ? "text-[#002147]" : "text-[#111827]"} mt-0.5 leading-tight">${esc(val)}</div>
+          </button>`).join("");
+      }
+      if ($("jstage-summary-inline")) {
+        $("jstage-summary-inline").textContent = st.running
+          ? `后台同步中（${st.journals_done || 0}/${st.journals_total || 10} 刊）· 展开 ▾`
+          : `已入库 ${fmt(t.raw_stored)} 篇 · 展开 ▾`;
+      }
+      if ($("jstage-sync-note")) {
+        $("jstage-sync-note").textContent = st.running
+          ? `同步进度：${st.current_journal || ""}（${st.journals_done || 0}/${st.journals_total || 10} 刊，本次已抓取 ${fmt(st.fetched_total || 0)} 篇）`
+          : (st.finished_at ? `最近同步：${st.finished_at}` : (t.raw_stored > 0 ? "数据已就绪（可通过管理后台手动增量刷新）" : "首次同步准备中，可直接使用下方「J-STAGE 全库实时检索」"));
+      }
+      if ($("jstage-export-csv")) $("jstage-export-csv").textContent = `CSV（${fmt(t.works)}）`;
+      if ($("jstage-export-bib")) $("jstage-export-bib").textContent = `BibTeX（${fmt(t.works)}）`;
+
+      // Populate journal dropdown & catalog
+      const journals = data.journals || [];
+      const jSel = $("jstage-journal-select");
+      if (jSel) {
+        const cur = jSel.value;
+        jSel.innerHTML = `<option value="">全部期刊（${journals.length} 刊）</option>` + journals.map(
+          (j) => `<option value="${esc(j.jstage_code)}">${esc(j.name_ja)}（${fmt(j.works)} 篇）</option>`
+        ).join("");
+        if (cur) jSel.value = cur;
+      }
+      if ($("jstage-catalog-grid")) {
+        $("jstage-catalog-grid").innerHTML = journals.map((j) => `
+          <div class="border border-stone-200 bg-[#f8fafc] p-2.5 flex flex-col gap-1">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-semibold text-[#111827]">${esc(j.name_ja)}</div>
+                <div class="text-xs text-stone-500">${esc(j.name_en)}</div>
+              </div>
+              <span class="px-1.5 py-0.5 bg-white border border-[#cbd5e1] text-[10px] text-[#002147] shrink-0">${esc(j.group_label)}</span>
+            </div>
+            <div class="text-xs text-stone-500">${esc(j.note)}</div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 font-mono">
+              <span>ISSN ${esc(j.issn || "—")}${j.eissn ? ` / ${esc(j.eissn)}` : ""} · ${j.range_from || ""}–${j.range_to || ""}</span>
+              <div class="flex items-center gap-2 font-sans">
+                <button type="button" data-jstage-pick="${esc(j.jstage_code)}" class="text-[#002147] hover:underline font-medium">筛选（${fmt(j.works)} 篇）</button>
+                <a href="${esc(j.browse_url)}" target="_blank" rel="noopener" class="text-stone-600 hover:underline">官网 ↗</a>
+              </div>
+            </div>
+          </div>`).join("");
+      }
+
+      const meta = $("jstage-results-meta");
+      const total = Number(data.total || 0);
+      const maxPages = Math.max(1, Math.ceil(total / 25));
+      if (meta) meta.innerHTML = `共匹配 <b class="text-[#002147]">${fmt(total)}</b> 篇已入库 J-STAGE 文献 · 第 ${data.page} / ${maxPages} 页`;
+      renderJstageItems(data.items || [], false);
+      renderJstagePager(Number(data.page || 1), maxPages, (p) => loadJstage(p, { scrollTop: true }));
+
+      await ensureEcharts();
+      if (isStale()) return;
+
+      const annual = data.annual || [];
+      if (!annual.length) {
+        emptyChart("jstage-annual-chart", st.running ? "正在同步 J-STAGE 年度数据…" : "暂无已入库 J-STAGE 年度数据（可切至实时检索）。");
+      } else {
+        mountChart("jstage-annual-chart", {
+          tooltip: { trigger: "axis" },
+          legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+          grid: { left: 44, right: 16, top: 48, bottom: 26 },
+          xAxis: { type: "category", data: annual.map((r) => r.year) },
+          yAxis: { type: "value", name: "篇数", nameGap: 10 },
+          series: [
+            { name: "出版学核心", type: "bar", stack: "g", itemStyle: { color: "#002147" }, data: annual.map((r) => r.publishing_core) },
+            { name: "版权与法制", type: "bar", stack: "g", itemStyle: { color: "#5b3e7a" }, data: annual.map((r) => r.copyright_law) },
+            { name: "图情与学术信息", type: "bar", stack: "g", itemStyle: { color: "#2a6f68" }, data: annual.map((r) => r.lis_scholarly) },
+            { name: "传媒与新闻", type: "bar", stack: "g", itemStyle: { color: "#9a5b13" }, data: annual.map((r) => r.media_comm) },
+          ],
+        });
+      }
+      const jRows = journals.filter((j) => j.works > 0).sort((a, b) => b.works - a.works);
+      if (!jRows.length) {
+        emptyChart("jstage-journal-chart", "等待 J-STAGE 同步完成…");
+      } else {
+        mountChart("jstage-journal-chart", {
+          tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+          grid: { left: 132, right: 20, top: 12, bottom: 24 },
+          xAxis: { type: "value" },
+          yAxis: {
+            type: "category",
+            inverse: true,
+            data: jRows.map((j) => j.name_ja.length > 10 ? `${j.name_ja.slice(0, 9)}…` : j.name_ja),
+            axisLabel: { fontSize: 10 },
+          },
+          series: [
+            {
+              type: "bar",
+              data: jRows.map((j) => ({ value: j.works, jstage_code: j.jstage_code })),
+              itemStyle: { color: "#1f5a8a" },
+            },
+          ],
+        }, (p) => {
+          const code = p?.data?.jstage_code;
+          if (code && $("jstage-journal-select")) {
+            $("jstage-journal-select").value = code;
+            loadJstage(1);
+          }
+        });
+      }
+
+      if (opts.scrollTop && meta) {
+        meta.scrollIntoView({ behavior: "smooth", block: "start" });
+        meta.focus({ preventScroll: true });
+      }
+    });
   }
 
   // ==================== Evidence Paper & Author Drawer ====================
@@ -3505,6 +3786,88 @@
       $("frontier-export-prisma")?.addEventListener("click", () => {
         if (state.vipLocked) return notifyVipRequired("PRISMA 审计表导出");
         window.location.href = "/api/frontier/export/prisma.csv";
+      });
+      document.querySelectorAll(".jstage-mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.jstageMode = btn.dataset.jstageMode === "live" ? "live" : "corpus";
+          state.jstagePage = 1;
+          document.querySelectorAll(".jstage-mode-btn").forEach((b) => {
+            const on = b.dataset.jstageMode === state.jstageMode;
+            b.classList.toggle("bg-[#002147]", on);
+            b.classList.toggle("text-white", on);
+            b.classList.toggle("text-[#374151]", !on);
+            b.classList.toggle("hover:bg-white", !on);
+          });
+          $("jstage-pub-only-wrap")?.classList.toggle("hidden", state.jstageMode === "live");
+          $("jstage-group")?.classList.toggle("hidden", state.jstageMode === "live");
+          loadJstage(1);
+        });
+      });
+      $("jstage-search-btn")?.addEventListener("click", () => loadJstage(1));
+      $("jstage-q")?.addEventListener("keydown", (e) => { if (e.key === "Enter") loadJstage(1); });
+      ["jstage-group", "jstage-journal-select", "jstage-pub-only"].forEach((id) => {
+        $(id)?.addEventListener("change", () => loadJstage(1));
+      });
+      $("jstage-reset-btn")?.addEventListener("click", () => {
+        if ($("jstage-q")) $("jstage-q").value = "";
+        if ($("jstage-group")) $("jstage-group").value = "";
+        if ($("jstage-journal-select")) $("jstage-journal-select").value = "";
+        if ($("jstage-pub-only")) $("jstage-pub-only").checked = false;
+        loadJstage(1);
+      });
+      $("jstage-export-csv")?.addEventListener("click", () => {
+        window.location.href = `/api/frontier/jstage/export/works.csv?${jstageParams()}`;
+      });
+      $("jstage-export-bib")?.addEventListener("click", () => {
+        window.location.href = `/api/frontier/jstage/export/bibtex?${jstageParams()}`;
+      });
+      $("frontier-view-jstage")?.addEventListener("click", (e) => {
+        const pick = e.target.closest("[data-jstage-pick]");
+        if (pick) {
+          if ($("jstage-journal-select")) $("jstage-journal-select").value = pick.dataset.jstagePick;
+          loadJstage(1, { scrollTop: true });
+          return;
+        }
+        const actBtn = e.target.closest("[data-jstage-act]");
+        if (!actBtn) return;
+        const it = state.jstageCache[String(actBtn.dataset.jstageKey || "")];
+        if (!it) return;
+        const act = actBtn.dataset.jstageAct;
+        if (act === "copy-cite") {
+          const text = jstageCiteText(it);
+          const done = () => typeof showToast === "function" && showToast("已复制 J-STAGE 引用");
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(() => {});
+          }
+        } else if (act === "dl-bib") {
+          const blob = new Blob([jstageBibText(it)], { type: "application/x-bibtex;charset=utf-8" });
+          const u = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = u;
+          a.download = `jstage_${it.jstage_code || "jp"}.bib`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(u), 1000);
+        } else if (act === "save" && typeof window.saveExternalPaper === "function") {
+          const url = jstageUrl(it);
+          window.saveExternalPaper({
+            id: jstageSafeId(it.entry_key || it.id || ""),
+            doi: it.doi || "",
+            title: it.title_en || it.title_ja || "",
+            publication_year: it.pub_year ? Number(it.pub_year) : null,
+            publication_date: it.pub_year ? `${it.pub_year}` : "",
+            journal_name: it.journal_name_en || it.journal_name_ja || "",
+            publisher_name: "J-STAGE",
+            authors: (it.authors_en || it.authors_ja || "").replace(/; /g, ", "),
+            cited_by_count: 0,
+            is_oa: !!url,
+            oa_status: "jstage",
+            oa_url: url,
+            abstract: it.title_ja && it.title_en ? `${it.title_ja} / ${it.title_en}` : "",
+            user_tags: "J-STAGE日本",
+          }, actBtn);
+        }
       });
       document.querySelectorAll(".frontier-sub-btn").forEach((btn) => {
         btn.addEventListener("click", () => switchView(btn.dataset.frontierView));

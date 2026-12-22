@@ -426,7 +426,8 @@
             <span>出版学前沿</span><span class="text-[10px] opacity-75">▾</span>
           </button>
           <div class="inst-nav-dropdown">
-            <button type="button" onclick="openFrontierView('overview')">国际出版学研究工作区（L1+L2 · 16 刊）</button>
+            <button type="button" onclick="openFrontierView('overview')">国际出版学研究工作区（含日本 J-STAGE）</button>
+            <button type="button" onclick="openFrontierView('jstage')">　↳ 日本 J-STAGE 数据库（10 刊 + 实时检索）</button>
             <button type="button" onclick="openCnFrontierView('overview')">中国出版学研究工作区（CN-L1～L4 · 50 刊）</button>
           </div>
         </div>
@@ -945,7 +946,7 @@
           </div>
           <!-- Dual Workspace Switcher: International vs Chinese Domestic -->
           <div class="inline-flex max-w-full border border-[#cbd5e1] bg-[#f8fafc] text-xs font-semibold shrink-0">
-            <button type="button" data-frontier-region="intl" onclick="switchFrontierRegion('intl')" class="frontier-region-btn px-3 sm:px-4 py-1.5 bg-[#002147] text-white transition whitespace-nowrap"><span class="sm:hidden">国际</span><span class="hidden sm:inline">国际（16 刊）</span></button>
+            <button type="button" data-frontier-region="intl" onclick="switchFrontierRegion('intl')" class="frontier-region-btn px-3 sm:px-4 py-1.5 bg-[#002147] text-white transition whitespace-nowrap"><span class="sm:hidden">国际</span><span class="hidden sm:inline">国际（16 刊 + J-STAGE）</span></button>
             <button type="button" data-frontier-region="cn" onclick="switchFrontierRegion('cn')" class="frontier-region-btn px-3 sm:px-4 py-1.5 text-[#374151] transition whitespace-nowrap"><span class="sm:hidden">中国</span><span class="hidden sm:inline">中国（50 刊）</span></button>
           </div>
         </div>
@@ -1059,6 +1060,7 @@
             <button data-frontier-view="flow" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">理论与知识流动</button>
             <button data-frontier-view="north_south" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">全球南方 vs 北方</button>
             <button data-frontier-view="methods" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">研究方法</button>
+            <button data-frontier-view="jstage" class="frontier-sub-btn px-3.5 py-1.5 border border-[#cbd5e1] bg-white text-[#374151] whitespace-nowrap shrink-0">日本 J-STAGE</button>
           </div>
         </div>
       </div>
@@ -1688,6 +1690,85 @@
             <p class="text-xs text-stone-500 mt-0.5 mb-3">汇总篇数、占比、篇均被引、开放获取比例与近两年增幅，点击任意行查看代表论文。</p>
             <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[640px] text-xs" id="frontier-m-table"></table></div>
           </div>
+        </div>
+
+        <!-- View 9: Japan J-STAGE Database (merged into International workspace) -->
+        <div id="frontier-view-jstage" class="frontier-view hidden space-y-3">
+          <div id="jstage-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+
+          <details id="jstage-summary-details" class="bg-white border border-[#cbd5e1]">
+            <summary class="px-3.5 py-2 cursor-pointer flex flex-wrap items-center justify-between gap-2 text-xs text-[#111827] hover:bg-stone-50 select-none">
+              <span class="font-semibold">J-STAGE 日本数据库说明（公开 Web API · 免登录）</span>
+              <span id="jstage-summary-inline" class="text-xs text-[#4b5563]">展开查看口径与同步状态 ▾</span>
+            </summary>
+            <div class="px-3.5 pb-3 pt-2 border-t border-stone-200 text-xs text-[#374151] space-y-1.5 leading-relaxed">
+              <p>直连日本科学技术振兴机构（JST）官方公开接口 <code class="px-1 bg-[#f8fafc] border border-stone-200 font-mono">api.jstage.jst.go.jp/searchapi/do</code>，预置并定期采集 <strong>10 种日本出版学、著作权法、图情与传媒核心期刊</strong>（如《出版研究》《国際著作権法研究》《日本図書館情報学会誌》《情報の科学と技術》《情報管理》等），弥补 OpenAlex 对日本本土出版期刊收录不足的缺口。</p>
+              <p class="text-stone-500">注：J-STAGE 官方 XML 检索接口提供双语题名、作者、刊名、卷期页码、DOI 与原文直链，不含全局被引频次与完整摘要，故不混入上方 L1+L2（16 刊）的引文计数与双盲人工效度指标；「J-STAGE 实时检索」可直查全平台百万级文献。</p>
+              <div id="jstage-sync-note" class="text-xs font-mono text-[#002147]"></div>
+            </div>
+          </details>
+
+          <div class="grid lg:grid-cols-2 gap-3">
+            <div class="bg-white border border-[#cbd5e1] p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">年度文献分布（J-STAGE 日本 10 刊）</h3>
+                <span class="text-xs text-stone-400">按学科分组堆叠</span>
+              </div>
+              <div id="jstage-annual-chart" class="w-full mt-2" style="height:260px;"></div>
+            </div>
+            <div class="bg-white border border-[#cbd5e1] p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#111827]">10 种日本期刊收录量</h3>
+                <span class="text-xs text-stone-400">点击条形筛选期刊</span>
+              </div>
+              <div id="jstage-journal-chart" class="w-full mt-2" style="height:260px;"></div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#cbd5e1] p-3.5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="inline-flex border border-[#cbd5e1] bg-[#f8fafc] text-xs font-semibold">
+                <button type="button" data-jstage-mode="corpus" class="jstage-mode-btn px-3 py-1.5 bg-[#002147] text-white transition whitespace-nowrap">已入库题录（10 刊）</button>
+                <button type="button" data-jstage-mode="live" class="jstage-mode-btn px-3 py-1.5 text-[#374151] hover:bg-white transition whitespace-nowrap">J-STAGE 全库实时检索</button>
+              </div>
+              <div class="flex items-center gap-1.5 text-xs">
+                <button type="button" id="jstage-export-csv" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition whitespace-nowrap">CSV</button>
+                <button type="button" id="jstage-export-bib" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[#111827] transition whitespace-nowrap">BibTeX</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <input id="jstage-q" type="search" placeholder="输入日文或英文关键词（如 出版 / 著作権 / open access / peer review / 電子書籍）…" class="flex-1 min-w-0 px-3 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827] focus:border-[#002147] focus:outline-none" style="min-width:200px;" />
+              <select id="jstage-group" aria-label="日本期刊分组" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部分组（10 刊）</option>
+                <option value="publishing_core">出版学核心（1 刊）</option>
+                <option value="copyright_law">版权与法制（1 刊）</option>
+                <option value="lis_scholarly">图情与学术信息（5 刊）</option>
+                <option value="media_comm">传媒与新闻（3 刊）</option>
+              </select>
+              <select id="jstage-journal-select" aria-label="限定日本期刊" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white text-xs text-[#111827]">
+                <option value="">全部期刊</option>
+              </select>
+              <label id="jstage-pub-only-wrap" class="inline-flex items-center gap-1.5 text-[#374151] cursor-pointer select-none whitespace-nowrap">
+                <input id="jstage-pub-only" type="checkbox" class="accent-[#002147]" />
+                <span>仅看出版相关</span>
+              </label>
+              <button type="button" id="jstage-search-btn" class="px-3.5 py-1.5 bg-[#002147] hover:bg-[#111827] text-white font-semibold transition whitespace-nowrap">检索</button>
+              <button type="button" id="jstage-reset-btn" class="px-2.5 py-1.5 border border-[#cbd5e1] bg-white hover:border-[#002147] text-stone-600 transition whitespace-nowrap">重置</button>
+            </div>
+
+            <div id="jstage-results-meta" tabindex="-1" class="text-xs text-[#4b5563] border-t border-stone-200 pt-2 focus:outline-none">正在加载日本 J-STAGE 数据…</div>
+            <div id="jstage-results-list" class="divide-y divide-stone-200"></div>
+            <div id="jstage-results-pager" class="pt-2 flex flex-wrap items-center justify-center gap-2 text-xs"></div>
+          </div>
+
+          <details id="jstage-catalog-details" class="bg-white border border-[#cbd5e1]">
+            <summary class="px-3.5 py-2.5 cursor-pointer flex items-center justify-between gap-2 text-xs font-semibold text-[#111827] hover:bg-stone-50 select-none">
+              <span>查看预置日本 J-STAGE 期刊目录（10 种）</span>
+              <span class="font-mono text-[#4b5563]">展开 ▾</span>
+            </summary>
+            <div id="jstage-catalog-grid" class="p-3.5 pt-2 border-t border-stone-200 grid sm:grid-cols-2 gap-2.5 text-xs"></div>
+          </details>
         </div>
       </div>
       </div><!-- /#frontier-workspace-intl -->
@@ -3258,6 +3339,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261220_21"></script>
+  <script src="/static/app.js?v=20261222_21"></script>
 </body>
 </html>
