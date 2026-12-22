@@ -61,16 +61,16 @@
     </header>
 
     <nav class="bg-white border-b border-[#e5e2dc] sticky top-0 z-20">
-      <div class="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-xs">
-        <a href="#sec-health" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">监控与备份</a>
-        <a href="#sec-frontier" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">国际出版前沿</a>
-        <a href="#sec-cn-frontier" class="px-2.5 py-1 rounded bg-[#eef3f8] hover:bg-[#002147] hover:text-white border border-[#cbd5e1] text-[#002147] font-medium transition">中国出版学研究工作区</a>
-        <a href="#sec-intel" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">情报条目管理</a>
-        <a href="#sec-short-drama" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">短剧/网文/游戏矩阵</a>
-        <a href="#sec-pdf" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">年报 PDF 精洗</a>
-        <a href="#sec-fin" class="px-2.5 py-1 rounded bg-[#faf0ec] hover:bg-[#bf462b] hover:text-white border border-[#e6c8ba] text-[#bf462b] font-medium transition">财报与板块录入</a>
-        <a href="#sec-rss" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">RSS 信源管理</a>
-        <a href="#sec-users" class="px-2.5 py-1 rounded bg-[#f8f7f4] hover:bg-[#1c1917] hover:text-white border border-stone-200 text-stone-700 transition">用户与接口配置</a>
+      <div id="admin-module-nav" class="max-w-6xl mx-auto px-3.5 sm:px-6 py-2 flex flex-wrap items-center gap-2 text-xs">
+        <a href="#sec-health" data-admin-sec="sec-health" class="admin-sec-btn px-2.5 py-1 rounded bg-[#1c1917] text-white border border-[#1c1917] font-medium transition">监控与备份</a>
+        <a href="#sec-frontier" data-admin-sec="sec-frontier" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">国际出版前沿</a>
+        <a href="#sec-cn-frontier" data-admin-sec="sec-cn-frontier" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] font-medium transition">中国出版学研究工作区</a>
+        <a href="#sec-intel" data-admin-sec="sec-intel" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">情报条目管理</a>
+        <a href="#sec-short-drama" data-admin-sec="sec-short-drama" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">短剧/网文/游戏矩阵</a>
+        <a href="#sec-pdf" data-admin-sec="sec-pdf" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">年报 PDF 精洗</a>
+        <a href="#sec-fin" data-admin-sec="sec-fin" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">财报与板块录入</a>
+        <a href="#sec-rss" data-admin-sec="sec-rss" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#f8f7f4] border border-stone-200 text-stone-700 transition">RSS 信源管理</a>
+        <a href="#sec-users" data-admin-sec="sec-users" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#f8f7f4] border border-stone-200 text-stone-700 transition">用户与接口配置</a>
       </div>
     </nav>
 
@@ -1017,11 +1017,20 @@
     let userTrendChart = null;
     let cachedUsers = [];
     let cachedPublishers = [];
+    let publishersLoadPromise = null;
     let cachedIntel = [];
     let cachedShortDrama = [];
     let cachedFinancials = [];
     let currentAdmDocId = null;
     let currentAdmDocMeta = null;
+    const ADMIN_SECTIONS = ["sec-health", "sec-frontier", "sec-cn-frontier", "sec-intel", "sec-short-drama", "sec-pdf", "sec-fin", "sec-rss", "sec-users"];
+    const loadedAdminModules = new Set();
+    let activeAdminSection = "sec-health";
+    let frontierPollTimer = null;
+    let frontierWasRunning = false;
+    let jstageWasRunning = false;
+    let cnSyncPollTimer = null;
+    let cnSyncWasRunning = false;
 
     function esc(s) {
       return String(s ?? "")
@@ -1046,6 +1055,16 @@
           ? list.slice(0, 6).map(b => renderItem(b, false)).join("") + frontierList.slice(0, 4).map(b => renderItem(b, true)).join("")
           : `<span class="text-stone-400">暂无备份快照，点击右侧「立即备份数据库」创建首份备份。</span>`;
       } catch {}
+    }
+
+    async function ensureAdminPublishers() {
+      if (cachedPublishers.length) return cachedPublishers;
+      if (!publishersLoadPromise) {
+        publishersLoadPromise = loadAdminPublishers().finally(() => {
+          publishersLoadPromise = null;
+        });
+      }
+      return publishersLoadPromise;
     }
 
     async function loadAdminPublishers() {
@@ -1193,6 +1212,7 @@
       document.getElementById("adm-sd-ai").value = row.ai_usage || "";
       document.getElementById("adm-sd-financial").value = row.financial_note || "";
       document.getElementById("adm-sd-source").value = row.source_note || "";
+      switchAdminSection("sec-short-drama", false);
       document.getElementById("sec-short-drama").scrollIntoView({ behavior: "smooth" });
       toast(`已载入「${row.publisher_name_zh || row.publisher_name}」档案，修改后点击保存即可更新`);
     };
@@ -1283,6 +1303,7 @@
       document.getElementById("adm-in-page").value = pageNum;
       document.getElementById("adm-in-source").value = `${currentAdmDocMeta.title} (FY${currentAdmDocMeta.fiscal_year || ""})`;
       document.getElementById("adm-in-quote").value = excerpt || "";
+      switchAdminSection("sec-intel", false);
       document.getElementById("sec-intel").scrollIntoView({ behavior: "smooth" });
       document.getElementById("adm-in-title").focus();
       toast(`已带入第 ${pageNum} 页证据摘录，请补全标题与摘要后发布`);
@@ -1508,28 +1529,92 @@
       }
     };
 
+    function clearAdminPollsForOtherSections(secId) {
+      if (secId !== "sec-frontier") {
+        clearTimeout(frontierPollTimer);
+        frontierPollTimer = null;
+      }
+      if (secId !== "sec-cn-frontier") {
+        clearTimeout(cnSyncPollTimer);
+        cnSyncPollTimer = null;
+        if (typeof abstractPoll !== "undefined") {
+          clearTimeout(abstractPoll);
+          abstractPoll = null;
+        }
+      }
+      if (secId !== "sec-users" && userTrendChart) {
+        try { userTrendChart.destroy(); } catch (_) {}
+        userTrendChart = null;
+      }
+    }
+
+    async function loadAdminModule(secId, force = false) {
+      if (!force && loadedAdminModules.has(secId)) {
+        if (secId === "sec-frontier" && (frontierWasRunning || jstageWasRunning)) pollFrontierRuntime();
+        if (secId === "sec-cn-frontier" && cnSyncWasRunning) pollCnSyncStatus();
+        if (secId === "sec-cn-frontier" && abstractPanel?.open) loadAbstractPanel(false);
+        return;
+      }
+      loadedAdminModules.add(secId);
+      try {
+        if (secId === "sec-health") await Promise.all([loadSystemHealth(), loadBackups()]);
+        else if (secId === "sec-frontier") await loadFrontierAdmin();
+        else if (secId === "sec-cn-frontier") {
+          await loadCnFrontierAdmin();
+          if (abstractPanel?.open) loadAbstractPanel(true);
+        } else if (secId === "sec-intel") await Promise.all([ensureAdminPublishers(), loadAdminIntel()]);
+        else if (secId === "sec-short-drama") await Promise.all([ensureAdminPublishers(), loadAdminShortDrama()]);
+        else if (secId === "sec-pdf") await Promise.all([ensureAdminPublishers(), loadAdminDocs()]);
+        else if (secId === "sec-fin") await Promise.all([ensureAdminPublishers(), loadAdminFinancials()]);
+        else if (secId === "sec-rss") await Promise.all([loadAdminRss(), loadLogs()]);
+        else if (secId === "sec-users") await Promise.all([loadUserStats(), loadEmailCfg(), loadUsers(), loadLlmCfg(), loadTranslateCfg()]);
+      } catch (err) {
+        loadedAdminModules.delete(secId);
+        toast(err.message || "模块加载失败", true);
+      }
+    }
+
+    async function switchAdminSection(secId, updateHash = true) {
+      const target = ADMIN_SECTIONS.includes(secId) ? secId : "sec-health";
+      activeAdminSection = target;
+      clearAdminPollsForOtherSections(target);
+      ADMIN_SECTIONS.forEach((id) => {
+        document.getElementById(id)?.classList.toggle("hidden", id !== target);
+      });
+      document.querySelectorAll(".admin-sec-btn").forEach((btn) => {
+        const on = btn.dataset.adminSec === target;
+        btn.classList.toggle("bg-[#1c1917]", on);
+        btn.classList.toggle("text-white", on);
+        btn.classList.toggle("border-[#1c1917]", on);
+        btn.classList.toggle("bg-white", !on);
+      });
+      if (updateHash && window.history?.replaceState && window.location.hash !== `#${target}`) {
+        window.history.replaceState(null, "", `#${target}`);
+      }
+      await loadAdminModule(target, false);
+    }
+
     async function loadDashboard() {
       document.getElementById("login-view").classList.add("hidden");
       document.getElementById("dashboard-view").classList.remove("hidden");
-      await Promise.all([
-        loadSystemHealth(),
-        loadBackups(),
-        loadFrontierAdmin(),
-        loadCnFrontierAdmin(),
-        loadAdminPublishers(),
-        loadAdminIntel(),
-        loadAdminShortDrama(),
-        loadAdminDocs(),
-        loadAdminFinancials(),
-        loadAdminRss(),
-        loadUserStats(),
-        loadEmailCfg(),
-        loadUsers(),
-        loadLlmCfg(),
-        loadTranslateCfg(),
-        loadLogs(),
-      ]);
+      const hashId = (window.location.hash || "").replace(/^#/, "");
+      const initial = ADMIN_SECTIONS.includes(hashId) ? hashId : "sec-health";
+      await switchAdminSection(initial, false);
     }
+
+    document.querySelectorAll(".admin-sec-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        switchAdminSection(btn.dataset.adminSec, true);
+      });
+    });
+    window.addEventListener("hashchange", () => {
+      if (document.getElementById("dashboard-view")?.classList.contains("hidden")) return;
+      const hashId = (window.location.hash || "").replace(/^#/, "");
+      if (ADMIN_SECTIONS.includes(hashId) && hashId !== activeAdminSection) {
+        switchAdminSection(hashId, false);
+      }
+    });
 
     async function loadEmailCfg() {
       const c = await api("/api/admin/settings/email");
@@ -1994,12 +2079,68 @@
       } catch (err) { toast(err.message, true); }
     });
 
+    function renderFrontierRuntimeBox(rt, jrt) {
+      const rtBox = document.getElementById("frontier-admin-runtime");
+      if (!rtBox) return;
+      const parts = [];
+      if (rt && (rt.running || (rt.phase && rt.phase !== "idle"))) {
+        parts.push(
+          `OpenAlex 同步：<b>${esc(rt.running ? "运行中" : rt.phase)}</b>` +
+          (rt.current_source ? ` · 当前源 ${esc(rt.current_source)}` : "") +
+          ` · 进度 ${Number(rt.sources_done || 0)}/${Number(rt.sources_total || 0)} · 本轮拉取 ${Number(rt.fetched_total || 0).toLocaleString()} 篇` +
+          (rt.last_error ? ` · <span class="text-red-600">最近错误：${esc(rt.last_error)}</span>` : "")
+        );
+      }
+      if (jrt && (jrt.running || jrt.finished_at)) {
+        parts.push(
+          `J-STAGE 同步：<b>${esc(jrt.running ? "运行中" : "已完成")}</b>` +
+          (jrt.current_journal ? ` · 当前刊 ${esc(jrt.current_journal)}` : "") +
+          ` · 进度 ${Number(jrt.journals_done || 0)}/${Number(jrt.journals_total || 0)} · 本轮拉取 ${Number(jrt.fetched_total || 0).toLocaleString()} 篇` +
+          (jrt.last_error ? ` · <span class="text-red-600">错误：${esc(jrt.last_error)}</span>` : "")
+        );
+      }
+      if (parts.length) {
+        rtBox.classList.remove("hidden");
+        rtBox.innerHTML = parts.join("<div class='mt-1 border-t border-stone-200 pt-1'></div>");
+      } else {
+        rtBox.classList.add("hidden");
+      }
+    }
+
+    async function pollFrontierRuntime() {
+      clearTimeout(frontierPollTimer);
+      frontierPollTimer = null;
+      if (activeAdminSection !== "sec-frontier") return;
+      try {
+        const res = await api("/api/admin/frontier/sync-runtime");
+        const rt = res.runtime || {};
+        const jrt = res.jstage_runtime || {};
+        renderFrontierRuntimeBox(rt, jrt);
+        const stillRunning = !!rt.running || !!jrt.running;
+        if (!stillRunning && (frontierWasRunning || jstageWasRunning)) {
+          frontierWasRunning = false;
+          jstageWasRunning = false;
+          await loadFrontierAdmin();
+          return;
+        }
+        frontierWasRunning = !!rt.running;
+        jstageWasRunning = !!jrt.running;
+        if (stillRunning) {
+          frontierPollTimer = setTimeout(pollFrontierRuntime, 3500);
+        }
+      } catch {}
+    }
+
     // ---------- Frontier Workspace Admin Controls ----------
     async function loadFrontierAdmin() {
       try {
-        const res = await api("/api/admin/frontier/status");
+        const [res, rtRes] = await Promise.all([
+          api("/api/admin/frontier/status"),
+          api("/api/admin/frontier/sync-runtime").catch(() => null),
+        ]);
         const c = res.counts || {};
-        const rt = res.runtime || {};
+        const rt = rtRes?.runtime || res.runtime || {};
+        const jrt = rtRes?.jstage_runtime || {};
         document.getElementById("frontier-admin-status").innerHTML = `
           <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
             <div class="rounded bg-stone-50 border border-stone-200 p-2">启用总文献 <b class="text-[#1c1917]">${Number(c.total_works || 0).toLocaleString()}</b></div>
@@ -2010,15 +2151,12 @@
             <div class="rounded bg-stone-50 border border-stone-200 p-2">外溢学科 <b class="text-[#1c1917]">${Number(c.outflow_fields_sampled || 0).toLocaleString()}</b></div>
           </div>`;
 
-        const rtBox = document.getElementById("frontier-admin-runtime");
-        if (rt.running || rt.phase !== "idle") {
-          rtBox.classList.remove("hidden");
-          rtBox.innerHTML = `同步状态：<b>${esc(rt.running ? "运行中" : rt.phase)}</b>` +
-            (rt.current_source ? ` · 当前源 ${esc(rt.current_source)}` : "") +
-            ` · 进度 ${Number(rt.sources_done || 0)}/${Number(rt.sources_total || 0)} · 本轮拉取 ${Number(rt.fetched_total || 0).toLocaleString()} 篇` +
-            (rt.last_error ? ` · <span class="text-red-600">最近错误：${esc(rt.last_error)}</span>` : "");
-        } else {
-          rtBox.classList.add("hidden");
+        renderFrontierRuntimeBox(rt, jrt);
+        frontierWasRunning = !!rt.running;
+        jstageWasRunning = !!jrt.running;
+        if (activeAdminSection === "sec-frontier" && (frontierWasRunning || jstageWasRunning)) {
+          clearTimeout(frontierPollTimer);
+          frontierPollTimer = setTimeout(pollFrontierRuntime, 3500);
         }
 
         document.getElementById("frontier-admin-journals").innerHTML = (res.journals || []).map((j) => `
@@ -2087,21 +2225,28 @@
       if (!confirm("启动 OpenAlex 全历史同步（2000–2026，支持断点续传并自动补全外部参考文献）？")) return;
       try {
         await api("/api/admin/frontier/sync?from_year=2000&to_year=2026&max_per_source=50000", { method: "POST" });
-        toast("同步任务已在后台启动，可点「刷新状态」观察进度");
-        setTimeout(loadFrontierAdmin, 1200);
+        toast("同步任务已在后台启动，状态将轻量自动轮询");
+        frontierWasRunning = true;
+        clearTimeout(frontierPollTimer);
+        frontierPollTimer = setTimeout(pollFrontierRuntime, 1200);
       } catch (err) { toast(err.message, true); }
     });
     document.getElementById("btn-frontier-sync-jstage")?.addEventListener("click", async () => {
       try {
         await api("/api/admin/frontier/sync-jstage?from_year=2016&to_year=2026", { method: "POST" });
         toast("日本 J-STAGE 同步已在后台启动（10 种核心/交叉期刊）");
+        jstageWasRunning = true;
+        clearTimeout(frontierPollTimer);
+        frontierPollTimer = setTimeout(pollFrontierRuntime, 1200);
       } catch (err) { toast(err.message, true); }
     });
     document.getElementById("btn-frontier-enrich").addEventListener("click", async () => {
       try {
         await api("/api/admin/frontier/enrich-external", { method: "POST" });
         toast("外部文献学科补全与施引外溢采样已启动");
-        setTimeout(loadFrontierAdmin, 1500);
+        frontierWasRunning = true;
+        clearTimeout(frontierPollTimer);
+        frontierPollTimer = setTimeout(pollFrontierRuntime, 1500);
       } catch (err) { toast(err.message, true); }
     });
     document.getElementById("btn-frontier-reclassify").addEventListener("click", async () => {
@@ -2140,7 +2285,9 @@
           `<div class="border-t py-1">${esc(b.filled_at)}　${esc(b.sources)}　${b.total} 篇
             ${s.running ? "" : `<button type="button" data-batch="${esc(b.batch)}" class="underline text-[#bf462b]">撤回此批</button>`}</div>`
         ).join("");
-        if (s.running) abstractPoll = setTimeout(() => loadAbstractPanel(false), 8000);
+        if (s.running && activeAdminSection === "sec-cn-frontier" && abstractPanel.open) {
+          abstractPoll = setTimeout(() => loadAbstractPanel(false), 8000);
+        }
         if (refreshCoverage || !s.running) {
           const q = await api("/api/cn-frontier/quality-matrix?from_year=2016&to_year=2026");
           document.getElementById("cn-abstract-coverage").innerHTML = q.journals.map(j =>
@@ -2167,7 +2314,37 @@
       } catch (err) { toast(err.message, true); }
     };
 
-    let cnSyncPollTimer = null;
+    function renderCnSyncStatus(syncSt) {
+      const rtEl = document.getElementById("cn-admin-sync-runtime");
+      if (!rtEl || !syncSt || !(syncSt.running || syncSt.finished_at)) return;
+      rtEl.classList.remove("hidden");
+      const phaseLbl = syncSt.phase === "openalex_api" ? "OpenAlex 43刊公开接口"
+        : syncSt.phase === "official_oa_portals" ? "官方开放期刊网 12刊"
+        : syncSt.phase === "done" ? "同步完成" : esc(syncSt.phase || "");
+      rtEl.innerHTML = syncSt.running
+        ? `<b>自动同步运行中</b> · 阶段：${phaseLbl} · 当前：${esc(syncSt.current_journal || "—")} · 进度 <b>${syncSt.journals_done || 0}/${syncSt.journals_total || 0}</b> · 已新增 <b>+${syncSt.inserted || 0}</b> / 合并更新 ${syncSt.updated || 0}`
+        : `最近自动同步（${esc(syncSt.finished_at || "")}）：OpenAlex 拉取 ${syncSt.openalex_fetched || 0} 篇 + 官方开放网 ${syncSt.oa_fetched || 0} 篇 → 新增 <b>+${syncSt.inserted || 0}</b>，去重丰富 ${syncSt.updated || 0}${syncSt.errors && syncSt.errors.length ? ` · 跳过提示 ${syncSt.errors.length} 条` : ""}`;
+    }
+
+    async function pollCnSyncStatus() {
+      clearTimeout(cnSyncPollTimer);
+      cnSyncPollTimer = null;
+      if (activeAdminSection !== "sec-cn-frontier") return;
+      try {
+        const syncSt = await api("/api/admin/cn-frontier/sync-status");
+        renderCnSyncStatus(syncSt);
+        if (!syncSt?.running && cnSyncWasRunning) {
+          cnSyncWasRunning = false;
+          await loadCnFrontierAdmin();
+          return;
+        }
+        cnSyncWasRunning = !!syncSt?.running;
+        if (cnSyncWasRunning) {
+          cnSyncPollTimer = setTimeout(pollCnSyncStatus, 4000);
+        }
+      } catch {}
+    }
+
     async function loadCnFrontierAdmin() {
       try {
         const layerFilter = document.getElementById("cn-admin-jlayer-filter")?.value || "";
@@ -2183,19 +2360,11 @@
           `国内库入库 <b>${c.total_works || 0}</b> 篇 · 核心分析集 <b>${c.core_works || 0}</b> 篇 · 启用期刊 <b>${c.enabled_journals || 0}</b> 种 ` +
           `（CN-L1 核心 ${lc.cn_l1_core || 0} / CN-L2 专业/综合 ${lc.cn_l2_general || 0} / CN-L3 图情 ${lc.cn_l3_lis || 0} / CN-L4 新传 ${lc.cn_l4_comm || 0}） · 批次 ${c.batch_count || 0} 个`;
 
-        const rtEl = document.getElementById("cn-admin-sync-runtime");
-        if (rtEl && syncSt && (syncSt.running || syncSt.finished_at)) {
-          rtEl.classList.remove("hidden");
-          const phaseLbl = syncSt.phase === "openalex_api" ? "OpenAlex 43刊公开接口"
-            : syncSt.phase === "official_oa_portals" ? "官方开放期刊网 12刊"
-            : syncSt.phase === "done" ? "同步完成" : esc(syncSt.phase || "");
-          rtEl.innerHTML = syncSt.running
-            ? `<b>自动同步运行中</b> · 阶段：${phaseLbl} · 当前：${esc(syncSt.current_journal || "—")} · 进度 <b>${syncSt.journals_done || 0}/${syncSt.journals_total || 0}</b> · 已新增 <b>+${syncSt.inserted || 0}</b> / 合并更新 ${syncSt.updated || 0}`
-            : `最近自动同步（${esc(syncSt.finished_at || "")}）：OpenAlex 拉取 ${syncSt.openalex_fetched || 0} 篇 + 官方开放网 ${syncSt.oa_fetched || 0} 篇 → 新增 <b>+${syncSt.inserted || 0}</b>，去重丰富 ${syncSt.updated || 0}${syncSt.errors && syncSt.errors.length ? ` · 跳过提示 ${syncSt.errors.length} 条` : ""}`;
-          if (syncSt.running) {
-            clearTimeout(cnSyncPollTimer);
-            cnSyncPollTimer = setTimeout(loadCnFrontierAdmin, 4000);
-          }
+        renderCnSyncStatus(syncSt);
+        cnSyncWasRunning = !!syncSt?.running;
+        if (cnSyncWasRunning && activeAdminSection === "sec-cn-frontier") {
+          clearTimeout(cnSyncPollTimer);
+          cnSyncPollTimer = setTimeout(pollCnSyncStatus, 4000);
         }
 
         document.getElementById("cn-admin-batches-body").innerHTML = (batchesRes.items || []).map((b) => `
@@ -2261,8 +2430,10 @@
       if (!confirm("启动国内工作区双源自动同步（OpenAlex 43 刊 + 12 种官方开放获取期刊 2020–2026 实时过刊）？")) return;
       try {
         const res = await api("/api/admin/cn-frontier/sync?mode=all&from_year=2016&to_year=2026&oa_from_year=2020", { method: "POST" });
-        toast(res.already_running ? "自动同步已在后台运行中" : "已启动国内双源自动同步，进度将自动刷新");
-        setTimeout(loadCnFrontierAdmin, 1000);
+        toast(res.already_running ? "自动同步已在后台运行中" : "已启动国内双源自动同步，状态将轻量自动轮询");
+        cnSyncWasRunning = true;
+        clearTimeout(cnSyncPollTimer);
+        cnSyncPollTimer = setTimeout(pollCnSyncStatus, 1000);
       } catch (err) { toast(err.message, true); }
     });
     document.getElementById("cn-admin-jlayer-filter")?.addEventListener("change", loadCnFrontierAdmin);

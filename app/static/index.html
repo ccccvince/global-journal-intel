@@ -2403,7 +2403,9 @@
                   <h3 class="font-editorial text-sm font-bold text-[#111827]">国内出版与交叉期刊定向引文网络（点击节点下钻论文）</h3>
                   <p class="text-[11px] text-stone-500 mt-0.5">箭头方向表示“施引刊 → 被引刊”；节点大小反映跨刊引用度数；非 OA 期刊暂只作为被引目标出现。</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span id="cn-cit-graph-cap-note" class="text-[11px] text-stone-500"></span>
+                  <button type="button" id="cn-cit-show-all-btn" class="hidden px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[11px] text-[#374151] transition">显示全部节点</button>
                   <button type="button" id="cn-cit-cross-layer-btn" class="px-2.5 py-1 border border-[#cbd5e1] bg-white hover:border-[#002147] text-[11px] text-[#374151] transition">仅看跨层级互引：关</button>
                 </div>
               </div>
@@ -3339,6 +3341,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261222_22"></script>
+  <script src="/static/app.js?v=20261222_23"></script>
 </body>
 </html>

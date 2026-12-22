@@ -1125,6 +1125,15 @@ async def frontier_admin_sync_jstage(
 # Admin Control & Editorial Governance Endpoints
 # ---------------------------------------------------------------------------
 
+@admin_router.get("/sync-runtime", dependencies=[Depends(require_frontier_admin)])
+def frontier_admin_sync_runtime() -> Dict[str, Any]:
+    """Lightweight in-memory polling endpoint (zero SQL queries)."""
+    return {
+        "runtime": get_sync_runtime_status(),
+        "jstage_runtime": get_jstage_runtime_status(),
+    }
+
+
 @admin_router.get("/status", dependencies=[Depends(require_frontier_admin)])
 def frontier_admin_status() -> Dict[str, Any]:
     data = get_meta()

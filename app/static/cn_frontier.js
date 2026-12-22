@@ -303,6 +303,17 @@
     }
   }
 
+  function disposeAllCharts() {
+    Object.keys(state.chartObservers).forEach((domId) => {
+      try { state.chartObservers[domId].disconnect(); } catch (_) {}
+      delete state.chartObservers[domId];
+    });
+    Object.keys(state.charts).forEach((domId) => {
+      try { state.charts[domId].dispose(); } catch (_) {}
+      delete state.charts[domId];
+    });
+  }
+
   function mountChart(domId, option, onClick) {
     const el = $(domId);
     if (!el || !window.echarts) return null;
@@ -947,6 +958,9 @@
   }
 
   // ==================== View 8: 引文互引网络 ====================
+  const MAX_CIT_NODES = 40;
+  const MAX_CIT_LINKS = 160;
+
   function renderCitationGraph() {
     const data = state.citationsData;
     if (!data) return;
@@ -954,7 +968,11 @@
     const rawNodes = g.nodes || [];
     const rawLinks = g.links || [];
     const filteredLinks = state.citCrossLayerOnly ? rawLinks.filter((l) => l.is_cross_layer) : rawLinks;
+    const capNote = $("cn-cit-graph-cap-note");
+    const showAllBtn = $("cn-cit-show-all-btn");
     if (!rawNodes.length || !filteredLinks.length) {
+      if (capNote) capNote.textContent = "";
+      if (showAllBtn) showAllBtn.classList.add("hidden");
       emptyChart("cn-cit-graph-chart", state.citCrossLayerOnly ? "当前筛选范围内暂无跨层级定向互引边。" : "当前筛选范围内暂无已解析的 50 刊互引网络数据。");
       return;
     }
@@ -963,14 +981,41 @@
       activeIds.add(l.source);
       activeIds.add(l.target);
     });
-    const nodes = rawNodes.filter((n) => activeIds.has(n.id));
+    const activeNodes = rawNodes.filter((n) => activeIds.has(n.id));
+    const needsCap = activeNodes.length > MAX_CIT_NODES || filteredLinks.length > MAX_CIT_LINKS;
+    let nodes = activeNodes;
+    let links = filteredLinks;
+    if (needsCap && !state.citShowAllNodes) {
+      nodes = [...activeNodes]
+        .sort((a, b) => Number(b.degree_score || 0) - Number(a.degree_score || 0) || Number(b.in_cross || 0) - Number(a.in_cross || 0))
+        .slice(0, MAX_CIT_NODES);
+      const keepIds = new Set(nodes.map((n) => n.id));
+      links = filteredLinks
+        .filter((l) => keepIds.has(l.source) && keepIds.has(l.target))
+        .sort((a, b) => (b.is_cross_layer ? 1 : 0) - (a.is_cross_layer ? 1 : 0) || Number(b.value || 1) - Number(a.value || 1))
+        .slice(0, MAX_CIT_LINKS);
+      const linkedIds = new Set();
+      links.forEach((l) => { linkedIds.add(l.source); linkedIds.add(l.target); });
+      nodes = nodes.filter((n) => linkedIds.has(n.id));
+    }
+    if (capNote) {
+      capNote.textContent = needsCap
+        ? (state.citShowAllNodes
+          ? `当前全量 ${nodes.length} 节点 · ${links.length} 条连边`
+          : `精选核心 ${nodes.length}/${activeNodes.length} 节点 · ${links.length}/${filteredLinks.length} 条强连边`)
+        : `${nodes.length} 节点 · ${links.length} 条连边`;
+    }
+    if (showAllBtn) {
+      showAllBtn.classList.toggle("hidden", !needsCap);
+      showAllBtn.textContent = state.citShowAllNodes ? "收起至核心节点" : "显示全部节点";
+    }
     const cats = ["cn_l1_core", "cn_l2_general", "cn_l3_lis", "cn_l4_comm"].map((lc) => ({
       name: LAYER_STYLES[lc]?.label || lc,
       itemStyle: { color: LAYER_STYLES[lc]?.color || "#475569" },
     }));
     const catIdx = { cn_l1_core: 0, cn_l2_general: 1, cn_l3_lis: 2, cn_l4_comm: 3 };
     const maxScore = Math.max(1, ...nodes.map((n) => Number(n.degree_score || 0)));
-    const maxEdge = Math.max(1, ...filteredLinks.map((l) => Number(l.value || 1)));
+    const maxEdge = Math.max(1, ...links.map((l) => Number(l.value || 1)));
 
     mountChart(
       "cn-cit-graph-chart",
@@ -1009,7 +1054,7 @@
               itemStyle: { color: n.color, borderColor: n.parsed_works > 0 ? "#ffffff" : "#fbbf24", borderWidth: n.parsed_works > 0 ? 1.5 : 2 },
               _raw: n,
             })),
-            links: filteredLinks.map((l) => ({
+            links: links.map((l) => ({
               source: l.source,
               target: l.target,
               value: l.value,
@@ -1829,7 +1874,11 @@
 
   function setKgMode(mode, shouldLoad = true) {
     const valid = ["ego", "hotspots", "institution", "publishing", "method"];
-    state.kgMode = valid.includes(mode) ? mode : "ego";
+    const nextMode = valid.includes(mode) ? mode : "ego";
+    if (state.kgMode && state.kgMode !== nextMode) {
+      disposeAllCharts();
+    }
+    state.kgMode = nextMode;
     document.querySelectorAll(".cn-kg-mode-btn").forEach((b) => {
       const on = b.dataset.cnKgMode === state.kgMode;
       b.classList.toggle("bg-[#002147]", on);
@@ -3709,7 +3758,11 @@
   }
 
   function setTopicPane(pane) {
-    state.topicPane = pane === "methods" ? "methods" : "topics";
+    const nextPane = pane === "methods" ? "methods" : "topics";
+    if (state.topicPane && state.topicPane !== nextPane) {
+      disposeAllCharts();
+    }
+    state.topicPane = nextPane;
     $("cn-pane-topics")?.classList.toggle("hidden", state.topicPane !== "topics");
     $("cn-pane-methods")?.classList.toggle("hidden", state.topicPane !== "methods");
     document.querySelectorAll(".cn-topic-pane-btn").forEach((b) => {
@@ -3727,7 +3780,11 @@
     // Map legacy view names seamlessly into the streamlined 7-tab structure
     const wantMethodsPane = view === "methods_theory" || view === "funds_cited";
     const alias = { journals_topics: "topics", regions_insts: "community", authors: "community", funds_cited: "topics", methods_theory: "topics" };
-    state.view = alias[view] || view || "overview";
+    const nextView = alias[view] || view || "overview";
+    if (state.view && state.view !== nextView) {
+      disposeAllCharts();
+    }
+    state.view = nextView;
     document.querySelectorAll(".cn-frontier-view").forEach((el) => el.classList.add("hidden"));
     $(`cn-frontier-view-${state.view}`)?.classList.remove("hidden");
     document.querySelectorAll(".cn-frontier-sub-btn").forEach((btn) => {
@@ -3904,6 +3961,10 @@
       $("cn-author-sort")?.addEventListener("change", loadCommunity);
       $("cn-cited-metric")?.addEventListener("change", loadMethodsTheory);
       $("cn-quality-heat-mode")?.addEventListener("change", renderQualityHeatmap);
+      $("cn-cit-show-all-btn")?.addEventListener("click", () => {
+        state.citShowAllNodes = !state.citShowAllNodes;
+        renderCitationGraph();
+      });
       $("cn-cit-cross-layer-btn")?.addEventListener("click", () => {
         state.citCrossLayerOnly = !state.citCrossLayerOnly;
         $("cn-cit-cross-layer-btn").textContent = `仅看跨层级互引：${state.citCrossLayerOnly ? "开" : "关"}`;
@@ -4253,5 +4314,5 @@
     switchView(targetView);
   }
 
-  window.CnFrontierWorkspace = { mount, switchView, closeDrawers, jumpToSearch };
+  window.CnFrontierWorkspace = { mount, switchView, closeDrawers, jumpToSearch, disposeCharts: disposeAllCharts };
 })();

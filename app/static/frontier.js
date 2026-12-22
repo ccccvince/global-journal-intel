@@ -156,6 +156,40 @@
     }
   }
 
+  function disposeAllCharts() {
+    Object.keys(state.chartObservers).forEach((domId) => {
+      try { state.chartObservers[domId].disconnect(); } catch (_) {}
+      delete state.chartObservers[domId];
+    });
+    Object.keys(state.charts).forEach((domId) => {
+      try { state.charts[domId].dispose(); } catch (_) {}
+      delete state.charts[domId];
+    });
+  }
+
+  const MAX_FRONTIER_GRAPH_NODES = 60;
+  const MAX_FRONTIER_GRAPH_LINKS = 180;
+
+  function capGraphData(graph, maxNodes = MAX_FRONTIER_GRAPH_NODES, maxLinks = MAX_FRONTIER_GRAPH_LINKS) {
+    const rawNodes = graph?.nodes || [];
+    const rawLinks = graph?.links || [];
+    const nodes = rawNodes.length > maxNodes
+      ? [...rawNodes].sort((a, b) => Number(b.works || 0) - Number(a.works || 0)).slice(0, maxNodes)
+      : rawNodes;
+    const keepIds = new Set(nodes.map((n) => n.id));
+    let links = rawLinks.filter((l) => keepIds.has(l.source) && keepIds.has(l.target));
+    if (links.length > maxLinks) {
+      links = [...links].sort((a, b) => Number(b.works || 0) - Number(a.works || 0)).slice(0, maxLinks);
+    }
+    return {
+      nodes,
+      links,
+      capped: nodes.length < rawNodes.length || links.length < rawLinks.length,
+      rawNodeCount: rawNodes.length,
+      rawLinkCount: rawLinks.length,
+    };
+  }
+
   function mountChart(domId, option, onClick) {
     const el = $(domId);
     if (!el || !window.echarts) return null;
@@ -1198,7 +1232,7 @@
     }
 
     // Chart #3b: International Country Co-authorship Network Graph
-    const cGraph = data.coauthorship_graph || { nodes: [], links: [] };
+    const cGraph = capGraphData(data.coauthorship_graph || { nodes: [], links: [] });
     if (state.vipLocked) {
       renderMosaicChart("frontier-country-graph-chart", "scatter", "国际合著国家网络图谱");
     } else if (!cGraph.nodes.length || !cGraph.links.length) {
@@ -1402,7 +1436,7 @@
     syncVipBanner();
 
     // Chart #3a: Core Scholar Co-authorship Force Graph
-    const aGraph = data.coauthorship_graph || { nodes: [], links: [] };
+    const aGraph = capGraphData(data.coauthorship_graph || { nodes: [], links: [] });
     updatePrimaryChartCard("authors_graph", { graph: aGraph, sortBy });
     const agMeta = $("frontier-author-graph-meta");
     if (state.vipLocked) {
@@ -1412,7 +1446,11 @@
       if (agMeta) agMeta.textContent = "";
       emptyChart("frontier-author-graph-chart", "当前切片暂无足够核心学者样本。");
     } else {
-      if (agMeta) agMeta.textContent = `节点 ${aGraph.nodes.length} 位学者 · 合著连线 ${aGraph.links.length} 条`;
+      if (agMeta) {
+        agMeta.textContent = aGraph.capped
+          ? `精选 ${aGraph.nodes.length}/${aGraph.rawNodeCount} 位学者 · ${aGraph.links.length}/${aGraph.rawLinkCount} 条连线`
+          : `节点 ${aGraph.nodes.length} 位学者 · 合著连线 ${aGraph.links.length} 条`;
+      }
       await ensureEcharts();
       const campCats = [
         { name: "全球北方", itemStyle: { color: PALETTE.navy } },
@@ -2487,6 +2525,9 @@
 
   // ==================== View Switcher ====================
   function switchView(view) {
+    if (state.view && state.view !== view) {
+      disposeAllCharts();
+    }
     state.view = view;
     document.querySelectorAll(".frontier-view").forEach((el) => el.classList.add("hidden"));
     $(`frontier-view-${view}`)?.classList.remove("hidden");
@@ -3730,10 +3771,12 @@
   }
 
   async function mount() {
-    state.meta = await api("/api/frontier/meta");
-    state.vipLocked = !!state.meta.vip_locked;
-    syncVipBanner();
-    setSnapshot();
+    if (!state.mounted || !state.meta) {
+      state.meta = await api("/api/frontier/meta");
+      state.vipLocked = !!state.meta.vip_locked;
+      syncVipBanner();
+      setSnapshot();
+    }
     if (!state.mounted) {
       mountPrimaryChartCards();
       bindDelegatedClicks();
@@ -4008,5 +4051,5 @@
     switchView(state.view);
   }
 
-  window.FrontierWorkspace = { mount, switchView, openWork, openAuthor, refreshAuth, closeDrawers };
+  window.FrontierWorkspace = { mount, switchView, openWork, openAuthor, refreshAuth, closeDrawers, disposeCharts: disposeAllCharts };
 })();

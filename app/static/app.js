@@ -297,8 +297,13 @@ window.openCnFrontierView = function openCnFrontierView(subView) {
 };
 
 window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
+  const prevRegion = state.frontierRegion;
   const target = region === "cn" ? "cn" : "intl";
   state.frontierRegion = target;
+  if (prevRegion && prevRegion !== target) {
+    if (target === "cn") window.FrontierWorkspace?.disposeCharts?.();
+    else window.CnFrontierWorkspace?.disposeCharts?.();
+  }
   if (state.currentMainTab === "frontier" && window.history?.replaceState) {
     const wantHash = target === "cn" ? "#cn-frontier" : "#frontier";
     if (window.location.hash !== wantHash) {
@@ -333,7 +338,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
     } else if (!state.cnFrontierLoading) {
       state.cnFrontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/cn_frontier.js?v=20261222_21";
+      script.src = "/static/cn_frontier.js?v=20261222_23";
       script.onload = () => {
         state.cnFrontierLoading = false;
         window.CnFrontierWorkspace?.mount(cnSubView);
@@ -350,7 +355,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   } else if (!state.frontierLoading) {
     state.frontierLoading = true;
     const script = document.createElement("script");
-    script.src = "/static/frontier.js?v=20261222_22";
+    script.src = "/static/frontier.js?v=20261222_23";
     script.onload = () => {
       state.frontierLoading = false;
       window.FrontierWorkspace?.mount();
@@ -366,7 +371,15 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
 
 window.switchMainTab = function switchMainTab(tabName, opts = {}) {
   try { document.activeElement?.blur(); } catch {}
+  const prevTab = state.currentMainTab;
   state.currentMainTab = tabName;
+  if (prevTab === "saved" && tabName !== "saved") {
+    stopNetworkLoop();
+  }
+  if (prevTab === "frontier" && tabName !== "frontier") {
+    window.FrontierWorkspace?.disposeCharts?.();
+    window.CnFrontierWorkspace?.disposeCharts?.();
+  }
   document.querySelectorAll(".main-panel").forEach((p) => p.classList.add("hidden"));
   const target = document.getElementById(`panel-${tabName}`);
   if (target) target.classList.remove("hidden");
@@ -389,7 +402,7 @@ window.switchMainTab = function switchMainTab(tabName, opts = {}) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261222_22";
+      script.src = "/static/frontier.js?v=20261222_23";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -400,6 +413,8 @@ window.switchMainTab = function switchMainTab(tabName, opts = {}) {
       };
       document.body.appendChild(script);
     }
+  } else if (tabName === "frontier" && !opts.skipIntlMount && state.frontierRegion === "cn" && window.CnFrontierWorkspace) {
+    window.CnFrontierWorkspace.mount();
   }
 };
 
@@ -439,6 +454,7 @@ function switchSavedTab(kind) {
   document.getElementById("saved-network-panel").classList.toggle("hidden", kind !== "network");
   document.getElementById("saved-review-panel").classList.toggle("hidden", kind !== "review");
 
+  if (kind !== "network") stopNetworkLoop();
   if (kind === "journals") loadSavedJournals();
   else if (kind === "papers") loadZoteroLibrary();
   else if (kind === "network") loadCitationNetwork(false);
@@ -2394,7 +2410,43 @@ async function loadCitationNetwork(forceSync = false) {
     }
 
     const rawNodes = data.nodes || [];
-    if (!rawNodes.length) {
+    const rawEdges = data.edges || [];
+    const MAX_SAVED_NET_NODES = 80;
+    const MAX_SAVED_NET_EDGES = 220;
+    let cappedNodes = rawNodes;
+    let cappedEdges = rawEdges;
+    let netCapped = false;
+    if (rawNodes.length > MAX_SAVED_NET_NODES) {
+      netCapped = true;
+      const degMap = {};
+      rawEdges.forEach((e) => {
+        degMap[e.source] = (degMap[e.source] || 0) + 1;
+        degMap[e.target] = (degMap[e.target] || 0) + 1;
+      });
+      cappedNodes = [...rawNodes]
+        .sort((a, b) =>
+          (a.kind === "cocited" ? 1 : 0) - (b.kind === "cocited" ? 1 : 0) ||
+          (b.shared_by || 0) - (a.shared_by || 0) ||
+          (degMap[b.id] || 0) - (degMap[a.id] || 0) ||
+          (b.cited_by_count || 0) - (a.cited_by_count || 0)
+        )
+        .slice(0, MAX_SAVED_NET_NODES);
+      const keepIds = new Set(cappedNodes.map((n) => n.id));
+      cappedEdges = rawEdges.filter((e) => keepIds.has(e.source) && keepIds.has(e.target));
+    }
+    if (cappedEdges.length > MAX_SAVED_NET_EDGES) {
+      netCapped = true;
+      cappedEdges = [...cappedEdges]
+        .sort((a, b) =>
+          (a.kind === "direct" ? 0 : 1) - (b.kind === "direct" ? 0 : 1) ||
+          Number(b.weight || 1) - Number(a.weight || 1)
+        )
+        .slice(0, MAX_SAVED_NET_EDGES);
+    }
+    if (netCapped && metaEl) {
+      metaEl.textContent += ` · 图谱已精选 ${cappedNodes.length}/${rawNodes.length} 节点、${cappedEdges.length}/${rawEdges.length} 连边`;
+    }
+    if (!cappedNodes.length) {
       netState.nodes = [];
       netState.edges = [];
       netState.nodeMap = {};
@@ -2407,7 +2459,7 @@ async function loadCitationNetwork(forceSync = false) {
     if (emptyOverlay) emptyOverlay.classList.add("hidden");
 
     // Golden-angle spiral initial layout so graph converges gracefully
-    netState.nodes = rawNodes.map((n, idx) => {
+    netState.nodes = cappedNodes.map((n, idx) => {
       const angle = idx * 2.39996;
       const rad = 36 + Math.sqrt(idx + 1) * 34;
       const r =
@@ -2420,7 +2472,7 @@ async function loadCitationNetwork(forceSync = false) {
     netState.nodes.forEach((n) => {
       netState.nodeMap[n.id] = n;
     });
-    netState.edges = data.edges || [];
+    netState.edges = cappedEdges;
     netState.stats = s;
     if (netState.selectedId && !netState.nodeMap[netState.selectedId]) netState.selectedId = null;
     netState.tx = 0;
@@ -4566,7 +4618,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261222_22", "/static/cn_frontier.js?v=20261222_21", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261222_23", "/static/cn_frontier.js?v=20261222_23", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";
