@@ -74,8 +74,9 @@ def run_all_tests() -> None:
         src = (PROJECT_ROOT / "app" / "services" / "frontier" / "jstage.py").read_text(encoding="utf-8")
         assert "chanderaskhar" not in src and "NjByQ2iJir" not in src and "authToken" not in src
 
-        # 1b. Verify inline formatting tags are stripped cleanly from J-STAGE titles
+        # 1b. Verify inline formatting tags and HTML entities are cleaned from J-STAGE titles
         assert _clean_text("<i>The Art and Science</i> of Book<br/>Publishing") == "The Art and Science of Book Publishing"
+        assert _clean_text("INFOSTA News / Editor&apos;s Note") == "INFOSTA News / Editor's Note"
         assert _clean_text("x < y and y > z") == "x < y and y > z"
 
         # 2. Verify Atom XML parser + DTD/ENTITY rejection
@@ -101,6 +102,8 @@ def run_all_tests() -> None:
         assert c3["pub_relevant"] == 1 and "D08" in c3["domains"], c3
         c4 = classify_jstage_work("公共図書館の空調設備について", "", "lis_scholarly")
         assert c4["pub_relevant"] == 0, c4
+        c5 = classify_jstage_work("協会だより／編集後記", "INFOSTA News / Editor's Note", "lis_scholarly")
+        assert c5["is_paratext"] == 1 and c5["pub_relevant"] == 0, c5
 
         # 4. Seed DB and test routes
         init_db()
@@ -150,8 +153,21 @@ def run_all_tests() -> None:
         # 5. Verify _warmup_jstage_if_empty imports cleanly and triggers sync when empty
         import asyncio
         import app.main as main_mod
+        from app.services.frontier.jstage import reclean_and_reclassify_jstage_works
 
         with get_frontier_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO jstage_works
+                    (entry_key, jstage_code, title_ja, title_en, group_code, pub_relevant, is_paratext, domains_json, updated_at)
+                VALUES ('test:infosta', 'jkg', '協会だより／編集後記', 'INFOSTA News / Editor&apos;s Note',
+                        'lis_scholarly', 1, 0, '["D02"]', '2026-12-22')
+                """
+            )
+        assert reclean_and_reclassify_jstage_works() >= 1
+        with get_frontier_db() as conn:
+            row = conn.execute("SELECT title_en, pub_relevant, is_paratext FROM jstage_works WHERE entry_key = 'test:infosta'").fetchone()
+            assert tuple(row) == ("INFOSTA News / Editor's Note", 0, 1), tuple(row)
             conn.execute("DELETE FROM jstage_works")
         mock_sync = AsyncMock(return_value={"status": "done"})
         with patch.object(main_mod, "_is_active_slot", return_value=True), \

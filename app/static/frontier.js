@@ -2587,7 +2587,9 @@
       const primaryTitle = it.title_ja || it.title_en || "";
       const secondaryTitle = it.title_ja && it.title_en && it.title_ja !== it.title_en ? it.title_en : "";
       const auth = it.authors_ja || it.authors_en || "";
-      const jname = it.journal_name_ja && it.journal_name_en ? `${it.journal_name_ja}（${it.journal_name_en}）` : (it.journal_name_ja || it.journal_name_en || it.jstage_code);
+      const jname = it.journal_name_ja && it.journal_name_en && it.journal_name_ja.trim().toLowerCase() !== it.journal_name_en.trim().toLowerCase()
+        ? `${it.journal_name_ja}（${it.journal_name_en}）`
+        : (it.journal_name_ja || it.journal_name_en || it.jstage_code);
       const saved = typeof window.isPaperSaved === "function" && window.isPaperSaved(jstageSafeId(key));
       return `<article class="py-3 space-y-1.5 text-xs">
         <div class="flex flex-wrap items-center gap-1.5">
@@ -2755,14 +2757,16 @@
       if (!jRows.length) {
         emptyChart("jstage-journal-chart", "等待 J-STAGE 同步完成…");
       } else {
+        const isNarrow = (document.getElementById("jstage-journal-chart")?.clientWidth || 500) < 420;
+        const maxLabel = isNarrow ? 9 : 16;
         mountChart("jstage-journal-chart", {
           tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-          grid: { left: 132, right: 20, top: 12, bottom: 24 },
+          grid: { left: isNarrow ? 116 : 160, right: 20, top: 12, bottom: 24 },
           xAxis: { type: "value" },
           yAxis: {
             type: "category",
             inverse: true,
-            data: jRows.map((j) => j.name_ja.length > 10 ? `${j.name_ja.slice(0, 9)}…` : j.name_ja),
+            data: jRows.map((j) => j.name_ja.length > maxLabel ? `${j.name_ja.slice(0, maxLabel - 1)}…` : j.name_ja),
             axisLabel: { fontSize: 10 },
           },
           series: [

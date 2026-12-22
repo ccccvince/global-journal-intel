@@ -350,7 +350,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   } else if (!state.frontierLoading) {
     state.frontierLoading = true;
     const script = document.createElement("script");
-    script.src = "/static/frontier.js?v=20261222_21";
+    script.src = "/static/frontier.js?v=20261222_22";
     script.onload = () => {
       state.frontierLoading = false;
       window.FrontierWorkspace?.mount();
@@ -389,7 +389,7 @@ window.switchMainTab = function switchMainTab(tabName, opts = {}) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261222_21";
+      script.src = "/static/frontier.js?v=20261222_22";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -4566,7 +4566,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261222_21", "/static/cn_frontier.js?v=20261222_21", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261222_22", "/static/cn_frontier.js?v=20261222_21", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import html
 import io
 import json
 import logging
@@ -183,9 +184,11 @@ JSTAGE_JOURNALS: List[Dict[str, Any]] = [
 ]
 
 _JSTAGE_PARATEXT_RE = re.compile(
-    r"^(?:目次|表紙|奥付|編集後記|会告|お知らせ|投稿規定|執筆要領|正誤表|"
+    r"(?:^(?:目次|表紙|奥付|編集後記|協会だより|事務局だより|会告|お知らせ|投稿規定|執筆要領|正誤表|"
     r"table\s+of\s+contents|front\s+matter|back\s+matter|erratum|corrigendum|"
-    r"editorial\s+note|notes\s+from\s+the\s+editor|instructions\s+for\s+authors)\b",
+    r"editorial\s+note|notes\s+from\s+the\s+editor|instructions\s+for\s+authors|"
+    r"infosta\s+news\s*/\s*editor'?s\s+note)\b|"
+    r"(?:[／/]\s*)(?:編集後記|editor'?s\s+note|erratum|corrigendum)\s*$)",
     re.IGNORECASE,
 )
 
@@ -358,7 +361,8 @@ def classify_jstage_work(title_ja: str, title_en: str, group_code: str) -> Dict[
 
 
 def _clean_text(val: Optional[str]) -> str:
-    cleaned = re.sub(r"<br\s*/?>", " ", val or "", flags=re.IGNORECASE)
+    cleaned = html.unescape(val or "")
+    cleaned = re.sub(r"<br\s*/?>", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"</?(?:i|em|b|strong|sub|sup|u|small|italic)>", "", cleaned, flags=re.IGNORECASE)
     return re.sub(r"\s+", " ", cleaned.strip())
 
@@ -636,6 +640,51 @@ async def sync_jstage_corpus(
                     lock_fh.close()
                 except Exception:
                     pass
+
+
+def reclean_and_reclassify_jstage_works() -> int:
+    """Idempotently unescape HTML entities/tags and refresh paratext/domain classification for stored rows."""
+    updated = 0
+    with get_frontier_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, title_ja, title_en, authors_ja, authors_en, journal_name_ja, journal_name_en,
+                   group_code, pub_relevant, is_paratext, domains_json
+            FROM jstage_works
+            """
+        ).fetchall()
+        for r in rows:
+            t_ja = _clean_text(r[1])
+            t_en = _clean_text(r[2])
+            a_ja = _clean_text(r[3])
+            a_en = _clean_text(r[4])
+            j_ja = _clean_text(r[5])
+            j_en = _clean_text(r[6])
+            cls = classify_jstage_work(t_ja, t_en, r[7])
+            d_json = json.dumps(cls["domains"], ensure_ascii=False)
+            if (
+                t_ja != r[1]
+                or t_en != r[2]
+                or a_ja != r[3]
+                or a_en != r[4]
+                or j_ja != r[5]
+                or j_en != r[6]
+                or cls["pub_relevant"] != r[8]
+                or cls["is_paratext"] != r[9]
+                or d_json != r[10]
+            ):
+                conn.execute(
+                    """
+                    UPDATE jstage_works
+                    SET title_ja = ?, title_en = ?, authors_ja = ?, authors_en = ?,
+                        journal_name_ja = ?, journal_name_en = ?,
+                        pub_relevant = ?, is_paratext = ?, domains_json = ?
+                    WHERE id = ?
+                    """,
+                    (t_ja, t_en, a_ja, a_en, j_ja, j_en, cls["pub_relevant"], cls["is_paratext"], d_json, r[0]),
+                )
+                updated += 1
+    return updated
 
 
 async def search_jstage_live(

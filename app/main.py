@@ -435,12 +435,16 @@ async def _warmup_jstage_if_empty() -> None:
         if not _is_active_slot():
             return
         from .services.frontier.db import get_frontier_db
-        from .services.frontier.jstage import sync_jstage_corpus
+        from .services.frontier.jstage import reclean_and_reclassify_jstage_works, sync_jstage_corpus
 
         with get_frontier_db() as conn:
             cnt = conn.execute("SELECT COUNT(*) FROM jstage_works").fetchone()[0]
         if cnt == 0:
             await sync_jstage_corpus(from_year=2016, to_year=2026)
+        else:
+            cleaned = await asyncio.to_thread(reclean_and_reclassify_jstage_works)
+            if cleaned:
+                logging.getLogger(__name__).info("J-STAGE startup reclean updated %s rows", cleaned)
     except Exception:
         logging.getLogger(__name__).exception("J-STAGE startup sync failed")
 
