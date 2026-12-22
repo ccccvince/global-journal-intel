@@ -45,6 +45,16 @@ def claim():
         state = _load(conn)
         if _active(state):
             return None
+        if not state.get("archive_fixes_v1"):
+            # One retry for failures attributable to the old date and URL parsers.
+            # Leave opt-outs, source pauses and all successful records intact.
+            conn.execute("""UPDATE cn_abstract_attempts AS a SET retry_at=0 WHERE a.retry_at>?
+                AND EXISTS (SELECT 1 FROM cn_works w WHERE w.id=a.work_id
+                    AND w.journal_name=a.source AND trim(coalesce(w.abstract,''))=''
+                    AND ((a.source=? AND a.reason='mismatch' AND w.pub_year BETWEEN 2006 AND 2016)
+                      OR (a.source=? AND a.reason='no_title' AND w.pub_year BETWEEN 2010 AND 2020)))""",
+                         (int(time.time()), EDITOR, TECH))
+            state["archive_fixes_v1"] = True
         state.update(running=True, batch=batch_id(), started_at=_now(), finished_at="",
                      current="", expires=time.time() + 900)
         _save(conn, state)
@@ -232,11 +242,12 @@ async def run(state, active=lambda: True, transport=None):
             _checkpoint(state)
         async with httpx.AsyncClient(timeout=httpx.Timeout(15, connect=8), transport=transport,
                                      follow_redirects=False) as client:
-            # Independent hosts can wait for their crawl delays concurrently. Keep both CBPT
-            # journals in one sequence. State updates and checkpoints stay on the event loop.
+            # Keep the CBPT portals in a single sequence, and let independent publishers
+            # wait for their crawl delays concurrently.
             running = []
             async with asyncio.TaskGroup() as tasks:
-                for sources in ((*PORTALS, PRINT, JOURNALS, EDITOR), (TECH,), (SCIENCE, CROSSREF), (OPENALEX, FRIEND)):
+                for sources in (tuple(PORTALS), (TECH,), (SCIENCE, CROSSREF, PRINT, JOURNALS),
+                                (EDITOR, OPENALEX, FRIEND)):
                     tasks.create_task(_sequence(client, sources, state, active, running))
     finally:
         state.update(running=False, current="", finished_at=_now())

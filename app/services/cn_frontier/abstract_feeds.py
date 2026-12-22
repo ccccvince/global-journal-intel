@@ -13,12 +13,19 @@ from .config import CN_JOURNALS
 from .importer import _norm_title_for_dedup
 from .sync import _clean_html_text, _split_cn_authors, map_openalex_work_to_cn_record
 
-PORTALS = {"中国编辑": "https://bjzg.cbpt.cnki.net", "出版发行研究": "https://cbfx.cbpt.cnki.net"}
+PORTALS = {
+    "中国编辑": "https://bjzg.cbpt.cnki.net",
+    "出版发行研究": "https://cbfx.cbpt.cnki.net",
+    "编辑学刊": "https://bjxz.cbpt.cnki.net",
+    "出版参考": "https://cbck.cbpt.cnki.net",
+    "中国数字出版": "https://shcb.cbpt.cnki.net",
+    "新闻与写作": "https://xwxz.cbpt.cnki.net",
+}
 ARCHIVE = "/portal/journal/portal/client"
 FRIEND = "编辑之友"
 OPENALEX = "OpenAlex"
 DAILY = {FRIEND: "https://zsyyb.cn", OPENALEX: "https://api.openalex.org"}
-TARGETS = (*PORTALS, FRIEND, "中国出版", "出版广角", "现代出版")
+TARGETS = ("中国编辑", "出版发行研究", FRIEND, "中国出版", "出版广角", "现代出版")
 OA_JOURNALS = {j["openalex_source_id"]: j for j in CN_JOURNALS if j["name"] in TARGETS}
 
 

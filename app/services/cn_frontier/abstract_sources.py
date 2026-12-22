@@ -52,6 +52,62 @@ def parse_print_issue(text):
     return {title: next(iter(ids)) for title, ids in articles.items() if len(ids) == 1}
 
 
+def _editor_print_year(text, title, issue, volume, pages):
+    # Some historical records use a common 2017 migration date in citation_date.
+    # Only the citation for this paper can confirm its original print year.
+    ref = re.search(r"""<span\b[^>]*\bid=['"]ReferenceText['"][^>]*>(.*?)</span>""", text, re.I | re.S)
+    if not ref or not title or not volume or not pages:
+        return None
+    match = re.fullmatch(r"(.+?)\.编辑学报,\s*(20\d{2}),\s*(\d+)\s*\((\d+)\)\s*:\s*(\d+-\d+)\.?",
+                         _clean_html_text(ref[1]))
+    if not (match and match[3] == volume and match[4].lstrip("0") == issue.lstrip("0")
+            and match[5] == pages and _norm_title_for_dedup(match[1]).endswith(_norm_title_for_dedup(title))):
+        return None
+    return int(match[2])
+
+
+def _tech_archive(text):
+    """Keep the publisher's spelling of each issue, including mixed I3 and I03 paths."""
+    result = defaultdict(set)
+    groups = re.split(r"<th\b[^>]*>\s*(20\d\d)\s+Vol\.(\d+)\s*</th>", text, flags=re.I)
+    for year, volume, block in zip(groups[1::3], groups[2::3], groups[3::3]):
+        if int(year) - MAGTECH[TECH][1] != int(volume):
+            continue
+        for number, issue in re.findall(
+                r"""<a\s+href=['"]\.\./volumn/volumn_(\d+)\.shtml['"]>\s*No\.(\d{1,2})\s*</a>""", block, re.I):
+            result[int(year), int(issue)].add((number, issue))
+    if not result:
+        raise PauseSource("unrecognized_issue")
+    return {key: next(iter(ids)) for key, ids in result.items() if len(ids) == 1}
+
+
+async def _tech_path(reader, year, issue, page):
+    if "archive" not in reader.cache:
+        reader.cache["archive"] = _tech_archive(await reader.get("/CN/article/showOldVolumn.do"))
+    key = (year, int(issue))
+    if key not in reader.cache["archive"]:
+        return "", "no_issue"
+    number, printed = reader.cache["archive"][key]
+    prefix = f"/CN/Y{year}/V{year - MAGTECH[TECH][1]}/I{printed}/"
+    if key not in reader.cache:
+        raw = await reader.get(f"/CN/volumn/volumn_{number}.shtml")
+        # Historical tables sometimes list only a few articles. Don't manufacture
+        # missing detail links, which return HTML error pages with status 200.
+        pattern = r"""href=['"]""" + re.escape(reader.origin + prefix) + r"""(\d{1,5})['"]"""
+        pages = set(re.findall(pattern, raw, re.I))
+        if not pages and re.search(r"<title>\s*HTTP(?:404|500)", raw, re.I):
+            reader.cache[key] = None
+            return "", "unavailable_issue"
+        if not pages:
+            raise PauseSource("unrecognized_issue")
+        reader.cache[key] = pages
+    if reader.cache[key] is None:
+        return "", "unavailable_issue"
+    if page not in reader.cache[key]:
+        return "", "not_in_issue"
+    return prefix + page, ""
+
+
 def parse_article(text, journal, expected_year, expected_issue):
     """Only article-level fields. The generic HTML description often describes the journal."""
     fields = defaultdict(list)
@@ -108,6 +164,12 @@ def parse_article(text, journal, expected_year, expected_issue):
     pages = first("citation_firstpage")
     if pages and first("citation_lastpage"):
         pages += "-" + first("citation_lastpage")
+    if journal == EDITOR and jname == EDITOR and first("citation_issue"):
+        printed = _editor_print_year(text, title, issue, first("citation_volume"), pages)
+        if printed and printed != year:
+            if year != 2017 or printed >= 2017 or first("citation_year") or printed != expected_year:
+                return {}
+            year = printed
     return dict(title=title, journal_name=journal, pub_year=year, issue=issue, authors=list(dict.fromkeys(authors)),
                 pages=pages, keywords=sanitize_keywords(keywords),
                 verified_print_issue=bool(issn and jname and year and first("citation_issue")
@@ -239,11 +301,18 @@ class Reader:
             page = re.match(r"^0*([1-9]\d{0,4})(?:[-—–,，+\s]|$)", row["pages"].strip())
             if not page:
                 return {}, "", "no_page"
-            prefix, offset = MAGTECH[self.source]
-            path = f"{prefix}/CN/Y{year}/V{year-offset}/I{issue}/{page[1]}"
+            if self.source == TECH and year <= 2020:
+                path, reason = await _tech_path(self, year, issue, page[1])
+                if reason:
+                    return {}, "", reason
+            else:
+                prefix, offset = MAGTECH[self.source]
+                path = f"{prefix}/CN/Y{year}/V{year-offset}/I{issue}/{page[1]}"
         text = await self.get(path)
-        if not text:
+        if not text or re.search(r"<title>\s*HTTP404\b", text, re.I):
             return {}, "", "not_found"
+        if re.search(r"<title>\s*HTTP500\b", text, re.I):
+            return {}, "", "article_error"
         paper = parse_article(text, self.source, year, issue)
         if not paper.get("title"):
             return {}, "", "no_title"
