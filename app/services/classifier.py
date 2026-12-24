@@ -163,7 +163,10 @@ def classify_text(
 
     # 2. Category match
     topics = detect_topics(combined)
-    primary_category = topics[0] if topics else "FINANCIAL"
+    primary_category = topics[0] if topics else "OTHER"
+    # An incidental mention of a platform should not hide an explicit acquisition headline.
+    if re.search(r"收购|并购|股权转让|\b(?:acquir(?:es|ed|ing)|acquisitions?|merger|buyout)\b", title, re.I):
+        primary_category = "MA_REORG"
 
     # 3. Auto tags
     tags: List[str] = []

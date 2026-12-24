@@ -1,0 +1,497 @@
+{
+  "edition": "2026-12-24",
+  "events": [
+    {
+      "id": "wiley-atypon",
+      "day": "2016-09-30",
+      "group": "威立 Wiley",
+      "target": "Atypon",
+      "party": "Atypon Systems",
+      "sector": "科研与技术平台",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 121,
+      "basis": "现金净额",
+      "detail": "收购出版软件企业的净资产，包含 Literatum 平台。约 1.21 亿美元为扣除取得现金后的净支出，单独展示。",
+      "topic": "platform",
+      "question": "内容商兼营托管平台后，第三方期刊更换供应商的成本是否上升？",
+      "source": "威立 2017 财年年报",
+      "url": "https://www.sec.gov/Archives/edgar/data/107140/000010714017000026/fy17-10k.htm",
+      "steps": []
+    },
+    {
+      "id": "cspm-edp",
+      "day": "2019-11-13",
+      "group": "中国科传",
+      "target": "EDP Sciences",
+      "party": "法国物理学会等四家学会",
+      "sector": "学术出版",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "EUR",
+      "amount": 14.8189,
+      "basis": "交易对价",
+      "detail": "中国科传通过法国全资子公司 CSPM Europe 取得全部股权。交易对价采用交割审计结果。集团归属和实际付款地点应分开研究。",
+      "topic": "platform",
+      "question": "国际收购能否降低海外发行成本？可比较同学科中被收购期刊与仅委托发行期刊的渠道和收费变化。",
+      "source": "中国科传 2019 年报 · 第 52 页",
+      "url": "https://www.sciencep.com/tzzgx2017/dqbg/202005/P020241208472024906342.pdf#page=52",
+      "steps": [
+        {
+          "when": "2019-06-28",
+          "note": "签约时无现金无负债的企业价值为 1,200 万欧元。",
+          "url": "https://static.cninfo.com.cn/finalpage/2019-06-29/1206407898.PDF"
+        },
+        {
+          "when": "2019-11-13",
+          "note": "交割当天支付约 1,480 万欧元。",
+          "url": "https://www.sciencep.com/tzzgx2017/dqbg/202005/P020241208472024906342.pdf#page=156"
+        },
+        {
+          "when": "2020-06-04",
+          "note": "EDP 与中科院文献情报中心公布协议，符合条件的通讯作者可享受 20% 的论文处理费优惠。",
+          "url": "https://www.edpsciences.org/en/news-highlights/2050-edp-sciences-and-the-national-science-library-chinese-academy-of-sciences-conclude-a-significant-agreement-on-article-processing-charges-in-support-of-open-access"
+        },
+        {
+          "when": "2026-09-30",
+          "note": "中科期刊出版集团挂牌，EDP 被列为整合单位之一。",
+          "url": "https://www.cas.cn/sygz/202609/t20260930_5121399.shtml"
+        }
+      ]
+    },
+    {
+      "id": "bertelsmann-prh",
+      "day": "2020-04-01",
+      "group": "贝塔斯曼",
+      "target": "企鹅兰登书屋 25% 股权",
+      "party": "培生 Pearson",
+      "sector": "大众出版",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 675,
+      "basis": "交易对价",
+      "detail": "收购培生持有的剩余股权，持股比例由 75% 增至 100%。该笔约 6.75 亿美元仅对应本次增持。",
+      "topic": "ownership",
+      "question": "从控股到全资持有，利润分配和版权采购决策发生了什么变化？",
+      "source": "贝塔斯曼完成收购公告",
+      "url": "https://www.bertelsmann.com/en/media/news/bertelsmann-completes-full-acquisition-of-penguin-random-house.html",
+      "steps": []
+    },
+    {
+      "id": "wiley-hindawi",
+      "day": "2020-12-31",
+      "group": "威立 Wiley",
+      "target": "Hindawi",
+      "party": "Hindawi 原股东",
+      "sector": "学术出版",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 300.1,
+      "basis": "交易对价",
+      "detail": "取得全部股权。按 2021 财年年报披露的购买价计，收购日与媒体公告日分开。",
+      "topic": "governance",
+      "question": "开放获取业务扩张时，审稿和质量管理投入能否跟上发文量的增长？",
+      "source": "威立 2021 财年年报 · 附注 4",
+      "url": "https://www.sec.gov/Archives/edgar/data/107140/000114036121023449/form10k.htm",
+      "steps": [
+        {
+          "when": "2021-01-05",
+          "note": "公司公告列示 2.98 亿美元现金收购价。年报列示的购买价更新为 3.001 亿美元。",
+          "url": "https://www.sec.gov/Archives/edgar/data/107140/000010714021000003/hindawi_8k.htm"
+        },
+        {
+          "when": "2024 财年",
+          "note": "威立报告开放获取论文产出下降 23%，剔除 Hindawi 后约增长 18%。这项对照无法单独识别并购的因果效应。",
+          "url": "https://www.sec.gov/Archives/edgar/data/107140/000010714024000183/wly_10kx2024xarsversion.pdf#page=42"
+        }
+      ]
+    },
+    {
+      "id": "harper-hmh",
+      "day": "2021-05-10",
+      "group": "哈珀柯林斯",
+      "target": "HMH Books & Media",
+      "party": "霍顿·米夫林·哈考特",
+      "sector": "大众出版",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 349,
+      "basis": "交易对价",
+      "detail": "新闻集团旗下哈珀柯林斯收购大众图书与媒体业务，覆盖少儿、生活及影视制作等资产。",
+      "topic": "ownership",
+      "question": "合并后，存量版权再开发和新作者签约之间的投入比例如何变化？",
+      "source": "HMH 出售完成公告",
+      "url": "https://www.sec.gov/Archives/edgar/data/1580156/000156459021027560/hmhc-ex992_63.htm",
+      "steps": []
+    },
+    {
+      "id": "clarivate-proquest",
+      "day": "2021-12-01",
+      "group": "科睿唯安",
+      "target": "ProQuest",
+      "party": "CIG、Atairos 等权益持有人",
+      "sector": "科研与技术平台",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 5054.8,
+      "basis": "交易对价",
+      "detail": "按年报列示的现金与股份对价合计。现金约 39.599 亿美元，其中含约 9.175 亿美元用于偿还债务。股份价值约 10.949 亿美元。",
+      "topic": "platform",
+      "question": "数据库、发现工具与图书馆系统整合后，图书馆是否更难分项购买？",
+      "source": "科睿唯安 2022 年报 · 第 96 页",
+      "url": "https://www.sec.gov/Archives/edgar/data/1764046/000110465923036101/tm232047d4_ars.pdf#page=96",
+      "steps": []
+    },
+    {
+      "id": "pearson-credly",
+      "day": "2022-01-28",
+      "group": "培生 Pearson",
+      "target": "Credly",
+      "party": "Credly 其他股东",
+      "sector": "教育出版",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "GBP",
+      "amount": 149,
+      "basis": "交易对价",
+      "detail": "持股从 19.9% 增至 100%。会计总对价包括 1.07 亿英镑首付款、既有持股估值 3,100 万英镑和递延对价 1,100 万英镑。",
+      "topic": "platform",
+      "question": "教育机构怎样从销售教材扩展到技能认证？证书的可迁移性会改变平台竞争吗？",
+      "source": "培生 2022 财务回顾",
+      "url": "https://plc.pearson.com/sites/pearson-corp/files/pearson/annual-report-2022/Financial_Review_2022.pdf#page=3",
+      "steps": [
+        {
+          "when": "2022-01-28",
+          "note": "培生披露完成收购，原有股权计入总对价。",
+          "url": "https://plc.pearson.com/sites/pearson-corp/files/265193-015-pearson-20-f-web-version.pdf#page=172"
+        }
+      ]
+    },
+    {
+      "id": "prh-ss",
+      "day": "2022-11-21",
+      "group": "企鹅兰登书屋",
+      "target": "西蒙与舒斯特",
+      "party": "派拉蒙",
+      "sector": "大众出版",
+      "kind": "收购",
+      "status": "已终止",
+      "currency": "USD",
+      "amount": 2175,
+      "basis": "拟议价格",
+      "detail": "法院阻止交易后，卖方终止原协议。该金额只是早期约定的拟议价格，不进入已完成并购统计。",
+      "topic": "ownership",
+      "question": "如果作者面对的潜在买方减少，预付版税和竞标机会会怎样变化？",
+      "source": "派拉蒙终止协议公告",
+      "url": "https://www.sec.gov/Archives/edgar/data/813828/000081382822000043/viac-20221121.htm",
+      "steps": [
+        {
+          "when": "2020-11-25",
+          "note": "原卖方公布出售协议，价格为 21.75 亿美元。",
+          "url": "https://ir.paramount.com/news-releases/news-release-details/viacomcbs-sell-simon-schuster-penguin-random-house-2175-billion/"
+        },
+        {
+          "when": "2022-11-21",
+          "note": "终止协议，买方应付解约费。",
+          "url": "https://www.sec.gov/Archives/edgar/data/813828/000081382822000043/viac-20221121.htm"
+        }
+      ]
+    },
+    {
+      "id": "prh-fee",
+      "day": "2022-11-21",
+      "group": "企鹅兰登书屋",
+      "target": "西蒙与舒斯特交易解约费",
+      "party": "派拉蒙",
+      "sector": "大众出版",
+      "kind": "解约费",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 200,
+      "basis": "解约费",
+      "detail": "日期为协议终止日。派拉蒙在财报确认已收到这笔款项，没有发生相应股权转移。",
+      "topic": "ownership",
+      "question": "监管风险如何改变并购协议的成本分担？",
+      "source": "派拉蒙年度报告 · 处置与收购",
+      "url": "https://www.sec.gov/Archives/edgar/data/813828/000081382824000007/R11.htm",
+      "steps": []
+    },
+    {
+      "id": "kkr-ss",
+      "day": "2023-10-30",
+      "group": "KKR 关联方",
+      "target": "西蒙与舒斯特",
+      "party": "派拉蒙",
+      "sector": "大众出版",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 1620,
+      "basis": "交易对价",
+      "detail": "私募股权机构关联方完成收购。同一标的此前与企鹅兰登的交易已终止，两次谈判只发生一次控制权转移。",
+      "topic": "ownership",
+      "question": "私募资本进入后，签约作者构成、首印量和库存周转率是否改变？",
+      "source": "派拉蒙年度报告 · 处置与收购",
+      "url": "https://www.sec.gov/Archives/edgar/data/813828/000081382824000007/R11.htm",
+      "steps": []
+    },
+    {
+      "id": "wiley-rights",
+      "day": "2026-04-30",
+      "group": "威立 Wiley",
+      "target": "AI 内容授权",
+      "party": "被许可企业",
+      "sector": "学术出版",
+      "kind": "授权收入",
+      "status": "已披露",
+      "currency": "USD",
+      "amount": 49.1,
+      "basis": "收入",
+      "detail": "截至该日的财年，约 1,940 万美元收入涉及从其他出版商获授权的内容，约占 39.5%。这部分收入不能当作支付给上游的分成。",
+      "topic": "rights",
+      "question": "内容授权中介是否获得了新的议价能力？需补充独家授权条款、合同期限和分成数据。",
+      "source": "威立 2026 财年年报",
+      "url": "https://www.sec.gov/Archives/edgar/data/107140/000162828026045111/jwa-20260430.htm",
+      "steps": []
+    },
+    {
+      "id": "elsevier-cas",
+      "day": "2026-05-27",
+      "group": "中国科学院",
+      "target": "Elsevier 读写协议",
+      "party": "爱思唯尔 Elsevier",
+      "sector": "学术出版",
+      "kind": "费用协议",
+      "status": "已披露",
+      "currency": "",
+      "amount": null,
+      "basis": "未披露",
+      "detail": "据南海海洋研究所通知，资助期刊和额度范围内获批作者的论文处理费自付比例从 40% 降至零。协议总成本未知。",
+      "topic": "price",
+      "question": "作者自付下降会增加开放发表吗？比较连续入选的期刊，并检查额度用尽前后及未覆盖期刊的同期变化。",
+      "source": "南海海洋研究所 2026 年说明",
+      "url": "https://scsio.cas.cn/lib/zxxx/202605/t20260527_8209988.html",
+      "steps": [
+        {
+          "when": "2025 年",
+          "note": "获批作者承担 40%，集团预估优惠篇数为 1,200 篇。",
+          "url": "https://scsio.cas.cn/lib/zxxx/202507/t20250708_7975718.html"
+        },
+        {
+          "when": "2026 年",
+          "note": "获批作者承担 0%，集团预估优惠篇数为 800 篇。预估额度不代表实际使用量。",
+          "url": "https://scsio.cas.cn/lib/zxxx/202605/t20260527_8209988.html"
+        }
+      ]
+    },
+    {
+      "id": "wiley-emerald",
+      "day": "2026-06-01",
+      "group": "威立 Wiley",
+      "target": "Emerald Publishing",
+      "party": "CIG Emerald Midco LLC",
+      "sector": "学术出版",
+      "kind": "收购",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 459.8,
+      "basis": "交易对价",
+      "detail": "威立英国子公司收购 CIG Emerald Holding 全部股权。按截至 10 月底季报的初步对价计，扣除取得的现金后约为 4.481 亿美元。后续可能修订。",
+      "topic": "rights",
+      "question": "收购带来哪些可再授权的内容？需要对照作者协议、学会合同和训练语料许可范围。",
+      "source": "威立截至 2026 年 10 月的季报 · 附注 3",
+      "url": "https://www.sec.gov/Archives/edgar/data/107140/000162828026078071/jwa-20261031.htm",
+      "steps": [
+        {
+          "when": "2026-06-01",
+          "note": "协议价 3.375 亿英镑，按当日汇率约 4.52 亿美元，允许调整。",
+          "url": "https://www.sec.gov/Archives/edgar/data/107140/000010714026000034/jwa-20260601.htm"
+        },
+        {
+          "when": "2026-09-04",
+          "note": "截至 7 月底的季报初步估值为 4.627 亿美元。",
+          "url": "https://www.sec.gov/Archives/edgar/data/107140/000162828026060632/jwa-20260731.htm"
+        },
+        {
+          "when": "2026-12-09",
+          "note": "更新为 4.598 亿美元。可辨认无形资产中内容与出版权约 1.858 亿美元，客户关系约 9,827 万美元。",
+          "url": "https://www.sec.gov/Archives/edgar/data/107140/000162828026078071/jwa-20261031.htm"
+        }
+      ]
+    },
+    {
+      "id": "cspm-integration",
+      "day": "2026-09-30",
+      "group": "中国科传",
+      "target": "中科期刊出版集团",
+      "party": "EDP Sciences 等旗下单位",
+      "sector": "学术出版",
+      "kind": "内部整合",
+      "status": "已披露",
+      "currency": "",
+      "amount": null,
+      "basis": "不适用",
+      "detail": "集团挂牌，EDP Sciences 等出版单元被纳入整合。该记录用于考察资源重组，不能重复计为对外收购。",
+      "topic": "platform",
+      "question": "整合后哪些期刊共用平台与海外分销资源？单位运营成本是否下降？",
+      "source": "中国科学院挂牌消息",
+      "url": "https://www.cas.cn/sygz/202609/t20260930_5121399.shtml",
+      "steps": [
+        {
+          "when": "2025-12-12",
+          "note": "董事会通过投资设立子公司及内部无偿划转的方案。",
+          "url": "https://static.cninfo.com.cn/finalpage/2025-12-13/1224873340.PDF#page=6"
+        }
+      ]
+    },
+    {
+      "id": "wiley-credit",
+      "day": "2026-12-15",
+      "group": "威立 Wiley",
+      "target": "再融资信贷协议",
+      "party": "贷款银行团",
+      "sector": "学术出版",
+      "kind": "融资",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 1650,
+      "basis": "授信额度",
+      "detail": "11 亿美元循环授信和 5.5 亿美元定期贷款。初始借款用于偿还旧债、支付费用和一般公司用途。授信上限不能计作实际收购支出。",
+      "topic": "ownership",
+      "question": "并购前后的利息负担如何变化？可以跟踪实际提款、利息费用与经营现金流。",
+      "source": "威立信贷协议公告",
+      "url": "https://www.sec.gov/Archives/edgar/data/107140/000162828026079649/jwa-20261215.htm",
+      "steps": []
+    }
+  ],
+  "market": {
+    "year": 2025,
+    "report": "《2025 年全球 OA 期刊和 APC 监测报告》",
+    "url": "https://eventos.scielo.org/scielo-nslcas/files/2026/05/E-2025-report-on-Global-OAJs-APCs-final.pdf#page=37",
+    "totalUrl": "https://eventos.scielo.org/scielo-nslcas/files/2026/05/E-2025-report-on-Global-OAJs-APCs-final.pdf#page=41",
+    "methodUrl": "https://eventos.scielo.org/scielo-nslcas/files/2026/05/E-2025-report-on-Global-OAJs-APCs-final.pdf#page=7",
+    "totalUSD": 1194000000,
+    "rows": [
+      {
+        "name": "Springer Nature",
+        "fee": 250886500,
+        "count": 72110,
+        "feeGrowth": 40.62,
+        "countGrowth": 39.17
+      },
+      {
+        "name": "MDPI",
+        "fee": 216879100,
+        "count": 75912,
+        "feeGrowth": 6.9,
+        "countGrowth": 10.04
+      },
+      {
+        "name": "Elsevier",
+        "fee": 171117700,
+        "count": 54910,
+        "feeGrowth": 38.76,
+        "countGrowth": 24.76
+      },
+      {
+        "name": "Wiley",
+        "fee": 162073800,
+        "count": 37002,
+        "feeGrowth": 81.2,
+        "countGrowth": 63.6
+      },
+      {
+        "name": "Frontiers",
+        "fee": 129279900,
+        "count": 37006,
+        "feeGrowth": 51.25,
+        "countGrowth": 40.21
+      },
+      {
+        "name": "Taylor & Francis",
+        "fee": 42610100,
+        "count": 13702,
+        "feeGrowth": 28.46,
+        "countGrowth": 21.18
+      },
+      {
+        "name": "IOP",
+        "fee": 15689500,
+        "count": 4096,
+        "feeGrowth": 7.54,
+        "countGrowth": -10.25
+      },
+      {
+        "name": "Oxford Univ Press",
+        "fee": 15436300,
+        "count": 4863,
+        "feeGrowth": 9.04,
+        "countGrowth": 5.69
+      },
+      {
+        "name": "Wolters Kluwer",
+        "fee": 15040100,
+        "count": 6181,
+        "feeGrowth": 29.74,
+        "countGrowth": 21.99
+      }
+    ]
+  },
+  "research": {
+    "price": {
+      "concept": "价格与需求",
+      "question": "发表费由机构承担后，作者会更频繁地选择开放发表吗？",
+      "method": "用连续两年入选资助范围的期刊，比较额度调整前后的开放发表比例，并选同领域未入选期刊作对照。",
+      "caution": "核对申请与结算数据，排除清单变化和季节效应。",
+      "q": "article processing charges transformative agreements",
+      "doi": "10.48550/arXiv.2608.16322",
+      "citation": "Matthias 等，2026，全球论文处理费估算（预印本）",
+      "rule": "论文处理费、版面费、读写协议、转换协议及相关的中英文收费术语。"
+    },
+    "ownership": {
+      "concept": "市场结构与买方力量",
+      "question": "出版社合并后，作者收到的预付版税会下降吗？",
+      "method": "跟踪同类书稿参与竞价的买家数、首部作品占比和预付版税，比较被收购和独立品牌。",
+      "caution": "上市公司公开财报通常无法反映单份合同，需代理人访谈或合同样本。",
+      "q": "publishing industry consolidation concentration",
+      "doi": "10.1371/journal.pone.0127502",
+      "citation": "Larivière 等，2015，科学出版的寡头格局",
+      "rule": "并购、兼并、市场集中、垄断及对应英文词，包括 merger、acquisition 和 oligopoly 等。"
+    },
+    "rights": {
+      "concept": "产权与交易成本",
+      "question": "代理授权能否降低谈判成本，同时保留作者的选择权？",
+      "method": "比较直接授权与代理授权的合同期限、作者同意方式、退出条款及分成。",
+      "caution": "区分制度提议与已执行的合同，避免用交易总额推算作者收益。",
+      "q": "scholarly publishing AI training data licensing",
+      "doi": "10.1629/uksg.776",
+      "citation": "Ochiai，2026，AI 训练数据授权的制度设计",
+      "rule": "同一题名同时出现人工智能、语料或大模型相关术语，以及版权、训练数据、许可或授权等用语。"
+    },
+    "platform": {
+      "concept": "纵向整合与转换成本",
+      "question": "出版集团整合投稿和分发平台后，客户能否自由迁移？",
+      "method": "比较迁移所需时长、元数据导出条件、单项价格和续订率。用可迁移的独立平台作对照。",
+      "caution": "平台运营、期刊所有权、版权和编辑权须分别核实。",
+      "q": "publishing platform infrastructure ownership",
+      "doi": "10.1162/qss.a.14",
+      "citation": "Taşkın 等，期刊出版机构类型与合作关系",
+      "rule": "平台化、数字中介、出版平台、互操作、基础设施及英文转换成本等。"
+    },
+    "governance": {
+      "concept": "信息不对称与质量治理",
+      "question": "按发文量收费时，编辑部如何维持审稿质量？",
+      "method": "按发表年份归组，比较特刊和常规刊的撤稿率、审稿时长与编审投入，保证相同的观察期。",
+      "caution": "集中清理历史论文也会增加当期撤稿数，不能直接判定当期质量下降。",
+      "q": "editorial incentives research integrity retractions",
+      "doi": "10.1002/smj.640",
+      "citation": "Teece，2007，企业动态能力的理论基础",
+      "rule": "论文工厂、撤稿、科研诚信、出版伦理、发表压力及相应英文词。"
+    }
+  }
+}

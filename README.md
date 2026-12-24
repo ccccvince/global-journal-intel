@@ -60,6 +60,16 @@
   - **SQLite 每日自动热备份**（Online Backup API + gzip 压缩，保留 14 份快照，支持一键手动备份与下载）
   - 前台注册用户管理、访问与功能调用统计（脱敏哈希）、邮箱发信接口（Brevo / Resend / SMTP）、LLM 与翻译引擎配置
 
+### 6. 全球出版经济观察
+
+从[出版经济](https://qikanpublishing.bond/?tab=economics)进入。各页可按地址分享案例和研究议题。
+
+- 资本流向按原币汇总已完成收购的交易对价。净现金、授信、解约费和拟议金额单列。明细导出包含所有币种，可按口径和币种重算。
+- 中国作者发表支出用公开报告估算论文处理费、前四家占比，并分解发文量与篇均费用的贡献。费用变化也受期刊组合影响。
+- 研究前沿沿用中外工作区各自的推荐样本，按题名统计近五年议题占比。缓存 30 分钟，未完年份还会补录。两个样本不能直接代表全部研究。
+- 最新线索从近期 RSS 标题筛选。只有核对公告或财报后，管理员才在[事件管理](https://qikanpublishing.bond/admin#sec-economics)中登记。交易价格调整请修订原事件，保留旧披露日期及来源。
+- 初始案例、费用表与研究问题在 `app/services/economics.json`，数据库表 `economics_revisions` 记录增补和撤下历史。同一编号以最新版本为准。年度更新费用表时请同步替换比较期、机构范围和原始出处。
+
 ---
 
 ## 技术栈
@@ -149,6 +159,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 ```bash
 python tests/test_security_and_isolation.py
+python tests/test_economics.py
 ```
 
 测试覆盖：后台 21+ 端点 `401` 拦截、AI/翻译端点登录校验、邮箱验证码 5 次熔断、管理员登录 IP 锁定与 Cookie 安全属性、多用户标星隔离、SQLite 在线热备份解压校验、短剧矩阵 CRUD 与不复活幂等种子、媒体信源筛选与中文分类器、阅读器 SSRF 校验及前后台 HTML 分离。

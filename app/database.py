@@ -98,6 +98,15 @@ def init_db() -> None:
                 FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS economics_revisions (
+                event_id TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                payload TEXT NOT NULL,
+                withdrawn INTEGER NOT NULL DEFAULT 0,
+                updated TEXT NOT NULL,
+                PRIMARY KEY (event_id, version)
+            );
+
             CREATE TABLE IF NOT EXISTS intelligence_items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 publisher_id TEXT NOT NULL,

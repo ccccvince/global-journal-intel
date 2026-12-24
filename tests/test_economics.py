@@ -1,0 +1,101 @@
+"""Run as a separate process, like the other integration tests in this directory."""
+import os
+import secrets
+import sys
+import tempfile
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+def run_all_tests():
+    with tempfile.TemporaryDirectory() as tmp:
+        password = secrets.token_urlsafe(24)
+        os.environ.update(GPI_DATA_DIR=tmp, AUTO_FETCH_HOURS="0", APP_PASSWORD=password)
+
+        from fastapi.testclient import TestClient
+        from app.main import app
+        from app.database import get_db
+        from app.services import economics
+        from app.services.classifier import classify_text
+        from app.services.frontier.scope import classify_topics
+
+        assert classify_text("编辑推荐好书", "", [])[1] == "OTHER"
+        assert classify_text("Wiley acquires publisher", "open access", [])[1] == "MA_REORG"
+        assert "T10" in {t[0] for t in classify_topics({"title": "training‑data"})}
+
+        with TestClient(app) as client:
+            api = "/api/economics"
+            admin = "/api/admin/economics"
+
+            def rows():
+                result = client.get(api)
+                assert result.status_code == 200
+                return result.json()["events"]
+
+            def submit(event, version=0, withdrawn=False):
+                return client.post(admin, json=dict(event=event, version=version, withdrawn=withdrawn))
+
+            original = rows()
+            assert len(original) == len(economics.DATA["events"]) == len(economics.SEEDS)
+            item = dict(economics.SEEDS["wiley-emerald"], amount=410)
+            assert client.get(admin).status_code == 401
+            assert submit(item, 1).status_code == 401
+            assert client.post("/api/admin/login", json={"password": password}).is_success
+            assert submit(item).status_code == 409
+            assert submit(dict(item, id="duplicate")).status_code == 409
+            for invalid in (dict(currency=""), dict(amount=-1), dict(status="拟议"),
+                            dict(url="javascript:alert(1)"), dict(basis="未披露")):
+                assert submit(dict(item, **invalid), 1).status_code == 422
+            assert submit(item, 1).json() == {"version": 2}
+            assert submit(item, 1).status_code == 409
+            assert [e["amount"] for e in rows() if e["id"] == item["id"]] == [410]
+            assert submit(item, 2, True).is_success
+            assert len(rows()) == len(original) - 1
+            assert any(e["withdrawn"] for e in client.get(admin).json()["events"])
+            assert submit(item, 3).is_success
+            assert submit(dict(item, id="new-entry", target="新案例")).json() == {"version": 1}
+
+            with get_db() as conn:
+                publisher = conn.execute("SELECT id FROM publishers LIMIT 1").fetchone()[0]
+                conn.executemany("""
+                    INSERT INTO intelligence_items
+                    (publisher_id, title, summary, category, event_date, created_at, source_type)
+                    VALUES (?, ?, '', 'OTHER', '2099-01-01', '2099-01-01', ?)
+                """, [(publisher, "出版收购测试", "RSS"), (publisher, "出版收购测试！", "RSS"),
+                      (publisher, "出版收购测试二", "MANUAL")])
+            hits = client.get(api + "/leads").json()
+            assert sum("出版收购测试" in row["title"] for row in hits) == 1
+            assert len(rows()) == len(original) + 1
+
+            year = date.today().year
+            with economics.get_cn_frontier_db() as conn:
+                conn.execute("""
+                    INSERT INTO cn_works (dedup_key,title,journal_name,pub_year,created_at,updated_at)
+                    VALUES ('demo','人工智能版权与开放获取收费研究','学刊',?,'','')
+                """, (year,))
+            with economics.get_frontier_db() as conn:
+                for key, scope in (("a", "core_candidate"), ("b", "borderline")):
+                    work_id = conn.execute("""
+                        INSERT INTO frontier_works (openalex_id,title,publication_year,created_at,updated_at)
+                        VALUES (?, 'AI copyright and article processing charges', ?, '', '')
+                    """, (key, year - 1)).lastrowid
+                    conn.execute("""
+                        INSERT INTO frontier_scope_classifications
+                        (work_id,rule_suggested_scope,rules_version,created_at,updated_at)
+                        VALUES (?,?,'test','','')
+                    """, (work_id, scope))
+            trends = client.get(api + "/research").json()
+            assert trends["years"] == list(range(year - 4, year + 1))
+            for side, index in (("cn", -1), ("intl", -2)):
+                group = trends[side]
+                assert group["totals"][index] == 1, group
+                for topic in ("price", "rights"):
+                    assert group["counts"][topic][index] == 1
+                    assert len(group["papers"][topic]) == 1
+        print("Publishing economics tests passed")
+
+
+if __name__ == "__main__":
+    run_all_tests()

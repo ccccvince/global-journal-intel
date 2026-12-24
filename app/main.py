@@ -35,6 +35,7 @@ from .database import (
     list_sqlite_backups,
 )
 from .seed_data import seed_database
+from .services import economics
 from .services.ai_analyst import analyze_with_ai, get_llm_config
 from .services.auth_service import (
     create_signed_token,
@@ -107,6 +108,7 @@ CATEGORY_LABELS = {
     "SHORT_DRAMA": "短剧与IP转化",
     "WEB_FICTION": "网文与数字阅读",
     "GAMING": "游戏与版号/IP",
+    "OTHER": "其他动态",
 }
 
 VERTICAL_TRACK_LABELS = {
@@ -1868,7 +1870,7 @@ def get_overview(request: Request):
         intel_count = conn.execute("SELECT COUNT(*) FROM intelligence_items").fetchone()[0]
         doc_count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
         verified_count = conn.execute("SELECT COUNT(*) FROM intelligence_items WHERE verified = 1").fetchone()[0]
-        curated_journals_count = conn.execute("SELECT COUNT(*) FROM curated_journals").fetchone()[0]
+        curated_journals_count = sum(1 for _ in _unique_journals(conn.execute("SELECT issn FROM curated_journals")))
 
         if uid is not None:
             starred_count = conn.execute("SELECT COUNT(*) FROM user_starred_intel WHERE user_id = ?", (uid,)).fetchone()[0]
@@ -1984,6 +1986,34 @@ def create_segment(payload: SegmentCreate):
             ),
         )
     return {"id": seg_id, "status": "created"}
+
+
+@app.get("/api/economics")
+def economics_ledger(request: Request):
+    _check_rate_limit(f"pub:econ:{_client_ip(request)}", 90, 60, "请稍后再试")
+    return economics.ledger()
+
+
+@app.get("/api/economics/research")
+def economics_research(request: Request):
+    _check_rate_limit(f"pub:econ:research:{_client_ip(request)}", 40, 60, "请稍后再试")
+    return economics.trends()
+
+
+@app.get("/api/economics/leads")
+def economics_leads(request: Request):
+    _check_rate_limit(f"pub:econ:leads:{_client_ip(request)}", 60, 60, "请稍后再试")
+    return economics.leads()
+
+
+@app.get("/api/admin/economics", dependencies=[Depends(require_admin)])
+def admin_economics_ledger():
+    return economics.ledger(admin=True)
+
+
+@app.post("/api/admin/economics", dependencies=[Depends(require_admin)])
+def admin_economics_revision(change: economics.Revision):
+    return economics.save_revision(change)
 
 
 @app.get("/api/matrix")
@@ -2857,6 +2887,18 @@ async def ai_analyze(payload: AiAnalyzeRequest, request: Request):
 
 # ---------- Global Journals & Papers Intelligence (OpenAlex) ----------
 
+def _unique_journals(rows):
+    # A missing or malformed ISSN is not evidence of a duplicate.
+    seen = set()
+    for row in rows:
+        issn = re.sub(r"[-\s]", "", row["issn"] or "").upper()
+        if re.fullmatch(r"[0-9]{7}[0-9X]", issn):
+            if issn in seen:
+                continue
+            seen.add(issn)
+        yield row
+
+
 @app.get("/api/journals/curated")
 def api_curated_journals(
     discipline: str = "",
@@ -2889,13 +2931,8 @@ def api_curated_journals(
     }
     order_sql = order_map.get(sort, order_map["default"])
     with get_db() as conn:
-        return [
-            dict(r)
-            for r in conn.execute(
-                f"SELECT * FROM curated_journals {where} ORDER BY {order_sql}",
-                params,
-            ).fetchall()
-        ]
+        rows = conn.execute(f"SELECT * FROM curated_journals {where} ORDER BY {order_sql}", params)
+        return [dict(row) for row in _unique_journals(rows)]
 
 
 @app.post("/api/journals/curated", dependencies=[Depends(require_admin)])

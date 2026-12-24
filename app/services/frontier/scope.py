@@ -554,6 +554,8 @@ def classify_work(work: Dict[str, Any], journal_layer: str = "core_seed") -> Dic
 def classify_topics(work: Dict[str, Any]) -> List[Tuple[str, str, float]]:
     text = f"{work.get('title') or ''}\n{work.get('abstract') or ''}"
     out: List[Tuple[str, str, float]] = []
+    # Editorial typography varies across sources, including non-breaking hyphens.
+    text = re.sub(r"(?i)training[-‐‑–—]data", "training data", text)
     for code, name, patterns in _COMPILED_TOPICS:
         hit_count = sum(1 for pat in patterns if pat.search(text))
         if hit_count:

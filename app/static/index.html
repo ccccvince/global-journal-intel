@@ -431,6 +431,7 @@
             <button type="button" onclick="openCnFrontierView('overview')">中国出版学研究工作区（CN-L1～L4 · 50 刊）</button>
           </div>
         </div>
+        <button data-main-tab="economics" class="main-nav-btn py-3.5 px-5 whitespace-nowrap text-white/90 hover:bg-[#0c3c78] hover:text-white transition">出版经济</button>
         <button data-main-tab="saved" class="main-nav-btn py-3.5 px-5 whitespace-nowrap text-white/90 hover:bg-[#0c3c78] hover:text-white transition">
           我的收藏 (<span id="nav-saved-total">0</span>)
         </button>
@@ -465,6 +466,7 @@
             <button type="button" onclick="openFrontierView('overview')" class="px-3.5 py-2 border border-[#002147] bg-white hover:bg-stone-50 text-[#002147] font-semibold transition inline-flex items-center gap-1.5">
               <span>国际出版学研究工作区</span><span aria-hidden="true">→</span>
             </button>
+            <button type="button" onclick="switchMainTab('economics')" class="px-3.5 py-2 border border-[#002147] bg-white hover:bg-stone-50 text-[#002147] font-semibold transition">全球出版经济观察</button>
           </div>
         </div>
       </div>
@@ -651,6 +653,9 @@
     </section>
 
     <!-- ==================== TAB 3: 出版商情报 ==================== -->
+    <section id="panel-economics" class="main-panel hidden" aria-label="全球出版经济观察">
+      <div id="economics-root" class="max-w-7xl mx-auto px-4 sm:px-6 py-6">正在载入出版经济数据…</div>
+    </section>
     <section id="panel-publisher_hub" class="main-panel hidden">
       <div class="bg-white border-b border-[#d1d5db]">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
@@ -664,6 +669,7 @@
 
           <div class="mt-5 flex flex-wrap items-center gap-x-5 sm:gap-x-7 gap-y-1 text-xs sm:text-sm" id="pub-hub-nav">
             <button data-pub-sub="radar" class="pub-sub-btn pub-sub-active pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">行业动态</button>
+            <button type="button" class="pb-3 font-semibold text-[#002147]" onclick="switchMainTab('economics')">出版经济</button>
             <button data-pub-sub="publishers" class="pub-sub-btn pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">出版商与板块 (<span id="pub-tab-count">54</span>)</button>
             <button data-pub-sub="china_drama" class="pub-sub-btn pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">短剧业务</button>
             <button data-pub-sub="web_fiction" class="pub-sub-btn pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">网文业务</button>
@@ -696,6 +702,7 @@
               <option value="INTEGRITY">学术诚信与治理</option>
               <option value="MA_REORG">并购与板块重组</option>
               <option value="FINANCIAL">财报与业绩</option>
+              <option value="OTHER">其他动态</option>
               <option value="SHORT_DRAMA">短剧与IP转化</option>
               <option value="WEB_FICTION">网文与数字阅读</option>
               <option value="GAMING">游戏与版号/IP</option>
@@ -913,7 +920,8 @@
 
           <div class="bg-white border border-[#e5e2dc] rounded p-5">
             <div class="flex items-center justify-between mb-4">
-              <h3 class="font-editorial text-base font-bold text-[#1c1917]">出版商 × 研究议题 情报密度矩阵</h3>
+              <h3 class="font-editorial text-base font-bold text-[#1c1917]">出版商与研究议题报道数（含待核验）</h3>
+              <button type="button" class="text-xs underline" onclick="switchMainTab('economics')">查看已核对的交易</button>
               <select id="matrix-sector" class="px-3 py-1.5 text-xs border border-stone-300 rounded bg-white">
                 <option value="">全部阵营</option>
                 <option value="STM">仅 STM 学术与专业</option>
@@ -3062,11 +3070,12 @@
   <button type="button" id="btn-back-to-top" aria-label="返回顶部" title="返回顶部" class="hidden fixed right-4 bottom-20 lg:bottom-6 z-30 w-10 h-10 bg-[#002147] hover:bg-[#0c3c78] text-white shadow-lg border border-[#001633] flex items-center justify-center text-sm font-bold transition">↑</button>
 
   <!-- Mobile Bottom Bar (Clean Chinese, 0 Emoji; always shows 5 tabs including Frontier) -->
-  <nav id="mobile-bottom-nav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#d1d5db] grid grid-cols-5 text-[11px] text-[#4b5563] pb-safe">
+  <nav id="mobile-bottom-nav" style="grid-template-columns:repeat(6,minmax(0,1fr))" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#d1d5db] grid text-[11px] text-[#4b5563] pb-safe">
     <button data-mob-tab="journals" class="mob-nav-btn mob-tab-active py-3 px-1 text-center whitespace-nowrap">期刊库</button>
     <button data-mob-tab="papers" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">论文检索</button>
     <button data-mob-tab="publisher_hub" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">出版商</button>
     <button data-mob-tab="frontier" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">出版前沿</button>
+    <button data-mob-tab="economics" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">出版经济</button>
     <button data-mob-tab="saved" class="mob-nav-btn py-3 px-1 text-center whitespace-nowrap">收藏夹</button>
   </nav>
 
@@ -3341,6 +3350,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261222_23"></script>
+  <script src="/static/app.js?v=20261224_eco1"></script>
 </body>
 </html>

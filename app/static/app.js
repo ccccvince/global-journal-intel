@@ -5,6 +5,7 @@ const CATEGORY_LABELS = {
   INTEGRITY: "学术诚信与治理",
   MA_REORG: "并购与板块重组",
   FINANCIAL: "财报与业绩",
+  OTHER: "其他动态",
   SHORT_DRAMA: "短剧与IP转化",
   WEB_FICTION: "网文与数字阅读",
   GAMING: "游戏与版号/IP",
@@ -369,9 +370,33 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   }
 };
 
+let economicModule;
+async function openEconomics() {
+  try {
+    if (!document.getElementById("eco-style")) {
+      const sheet = document.createElement("link");
+      sheet.id = "eco-style";
+      sheet.rel = "stylesheet";
+      sheet.href = "/static/economics.css?v=20261224_1";
+      document.head.appendChild(sheet);
+    }
+    economicModule ??= import("/static/economics.js?v=20261224_1");
+    (await economicModule).mount(document.getElementById("economics-root"));
+  } catch {
+    economicModule = null;
+    document.getElementById("economics-root").innerHTML = '<button type="button" onclick="location.reload()">加载失败，点击刷新重试</button>';
+  }
+}
+
 window.switchMainTab = function switchMainTab(tabName, opts = {}) {
   try { document.activeElement?.blur(); } catch {}
   const prevTab = state.currentMainTab;
+  if (prevTab === "economics" && tabName !== prevTab) {
+    const u = new URL(location.href);
+    for (const key of ["tab","view","topic","event"]) u.searchParams.delete(key);
+    if (u.hash === "#economics") u.hash = "";
+    history.replaceState(null, "", u);
+  }
   state.currentMainTab = tabName;
   if (prevTab === "saved" && tabName !== "saved") {
     stopNetworkLoop();
@@ -392,8 +417,17 @@ window.switchMainTab = function switchMainTab(tabName, opts = {}) {
   });
   window.scrollTo({ top: 0, behavior: "instant" });
 
+  if (tabName === "economics") openEconomics();
   if (tabName === "journals") setJournalMode(state.journalMode);
-  if (tabName === "papers") searchGlobalPapers(state.paperPage || 1);
+  if (tabName === "papers") {
+    if (opts.researchQuery) {
+      state.paperSourceFilter = null;
+      state.paperPage = 1;
+      document.getElementById("p-q").value = opts.researchQuery;
+      document.getElementById("p-sort").value = "relevance_score:desc";
+    }
+    searchGlobalPapers(state.paperPage || 1);
+  }
   if (tabName === "publisher_hub") switchPubSub(state.currentPubSub);
   if (tabName === "saved") switchSavedTab(state.savedTab);
   if (tabName === "frontier" && !opts.skipIntlMount && state.frontierRegion !== "cn") {
@@ -4913,6 +4947,9 @@ document.addEventListener("click", (e) => {
     setJournalMode("pub");
   } finally {
     if (window.dismissEditorialSplash) window.dismissEditorialSplash(false);
+    if (new URLSearchParams(location.search).get("tab") === "economics" || location.hash === "#economics") {
+      switchMainTab("economics");
+    }
     const wantsCnFrontier =
       window.location.hash === "#cn-frontier" ||
       new URLSearchParams(window.location.search).get("tab") === "cn-frontier";
@@ -4928,7 +4965,9 @@ document.addEventListener("click", (e) => {
       switchFrontierRegion("intl");
     }
     window.addEventListener("hashchange", () => {
-      if (window.location.hash === "#cn-frontier") {
+      if (window.location.hash === "#economics") {
+        switchMainTab("economics");
+      } else if (window.location.hash === "#cn-frontier") {
         switchMainTab("frontier", { skipIntlMount: true });
         switchFrontierRegion("cn");
       } else if (window.location.hash === "#frontier" && (state.currentMainTab !== "frontier" || state.frontierRegion !== "intl")) {

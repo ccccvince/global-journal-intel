@@ -65,6 +65,7 @@
         <a href="#sec-health" data-admin-sec="sec-health" class="admin-sec-btn px-2.5 py-1 rounded bg-[#1c1917] text-white border border-[#1c1917] font-medium transition">监控与备份</a>
         <a href="#sec-frontier" data-admin-sec="sec-frontier" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">国际出版前沿</a>
         <a href="#sec-cn-frontier" data-admin-sec="sec-cn-frontier" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#eef3f8] border border-[#cbd5e1] text-[#002147] font-medium transition">中国出版学研究工作区</a>
+        <a href="#sec-economics" data-admin-sec="sec-economics" class="admin-sec-btn px-2.5 py-1 rounded bg-white border border-stone-300 text-stone-700 transition">出版经济</a>
         <a href="#sec-intel" data-admin-sec="sec-intel" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">情报条目管理</a>
         <a href="#sec-short-drama" data-admin-sec="sec-short-drama" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">短剧/网文/游戏矩阵</a>
         <a href="#sec-pdf" data-admin-sec="sec-pdf" class="admin-sec-btn px-2.5 py-1 rounded bg-white hover:bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b] font-medium transition">年报 PDF 精洗</a>
@@ -297,6 +298,25 @@
       </section>
 
       <!-- E1. Editorial Workbench: Intelligence Management -->
+      <section id="sec-economics" class="hidden bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-editorial text-xl font-bold">出版经济事件核验与修订</h2>
+          <a href="/?tab=economics" target="_blank" rel="noopener" class="text-xs underline">打开前台</a>
+        </div>
+        <p class="text-sm text-stone-600">核对原始披露后再发布。同一笔交易请修订原记录。融资、费用和组织调整另行登记。金额单位为百万原币，未知请留空。</p>
+        <select id="eco-choose" class="w-full border px-3 py-2 text-sm" aria-label="选择事件"></select>
+        <form id="eco-editor" class="space-y-4 text-sm">
+          <div id="eco-fields" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+          <div><b>相关披露</b> <button type="button" id="eco-add-step" class="ml-2 underline">添加时间点</button></div>
+          <div id="eco-steps" class="space-y-2"></div>
+          <div class="flex items-center flex-wrap gap-3">
+            <label><input type="checkbox" id="eco-hide"> 撤下此事件并保留历史</label>
+            <button type="submit" class="px-4 py-2 bg-[#1b2a4a] text-white rounded">确认核验并保存</button>
+            <span id="eco-msg" role="status" class="text-xs text-stone-600"></span>
+          </div>
+        </form>
+      </section>
+
       <section id="sec-intel" class="bg-white rounded border border-[#e5e2dc] p-4 sm:p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -326,6 +346,7 @@
                 <option value="INTEGRITY">学术诚信与治理</option>
                 <option value="MA_REORG">并购与板块重组</option>
                 <option value="FINANCIAL">财报与业绩</option>
+                <option value="OTHER">其他动态</option>
                 <option value="SHORT_DRAMA">短剧与IP转化</option>
                 <option value="WEB_FICTION">网文与数字阅读</option>
                 <option value="GAMING">游戏与版号/IP</option>
@@ -1023,7 +1044,7 @@
     let cachedFinancials = [];
     let currentAdmDocId = null;
     let currentAdmDocMeta = null;
-    const ADMIN_SECTIONS = ["sec-health", "sec-frontier", "sec-cn-frontier", "sec-intel", "sec-short-drama", "sec-pdf", "sec-fin", "sec-rss", "sec-users"];
+    const ADMIN_SECTIONS = ["sec-health", "sec-frontier", "sec-cn-frontier", "sec-economics", "sec-intel", "sec-short-drama", "sec-pdf", "sec-fin", "sec-rss", "sec-users"];
     const loadedAdminModules = new Set();
     let activeAdminSection = "sec-health";
     let frontierPollTimer = null;
@@ -1038,6 +1059,79 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+    }
+
+    async function loadEconomics(selected = "") {
+      const ledger = await api("/api/admin/economics");
+      const select = document.getElementById("eco-choose");
+      const editor = document.getElementById("eco-editor");
+      const steps = document.getElementById("eco-steps");
+      const msg = document.getElementById("eco-msg");
+      const hide = document.getElementById("eco-hide");
+      const fields = [
+        ["day","事件日期","date"],["group","主体或出资集团"],["target","标的或事项"],
+        ["party","卖方或关联方"],["sector","领域",["学术出版","大众出版","教育出版","科研与技术平台"]],
+        ["kind","事件类型",["收购","融资","授权收入","内部整合","费用协议","解约费","投资","经营结果"]],
+        ["status","状态",["已完成","已终止","已披露","拟议"]],["currency","原币",["","USD","EUR","GBP","CNY","JPY","HKD"]],
+        ["amount","金额（百万原币）","number"],["basis","金额口径",["交易对价","现金净额","拟议价格","授信额度","收入","解约费","未披露","不适用"]],
+        ["source","原始资料名称"],["url","原始资料网址","url"],["topic","关联议题",Object.keys(ledger.topics)],
+        ["detail","已核对的事实与金额说明","textarea"],["question","研究问题","textarea"]
+      ];
+      const cls = "block mt-1 px-2 py-2 w-full bg-white rounded border border-stone-300 text-sm";
+      function step(item={}) {
+        const row = document.createElement("div");
+        row.className="grid sm:grid-cols-3 gap-2 border p-2";
+        row.innerHTML = [["when","日期或期间"],["note","披露内容"],["url","原始资料网址"]].map(([k,label])=>
+          '<label>'+label+'<input class="'+cls+'" required type="'+(k==="url"?"url":"text")+'" data-part="'+k+'" value="'+esc(item[k])+'"></label>').join("")+
+          '<button type="button" class="text-xs underline">移除此时间点</button>';
+        row.querySelector("button").onclick=()=>row.remove();
+        steps.append(row);
+      }
+      let current;
+      function choose() {
+        current = ledger.events.find(e=>e.id===select.value);
+        hide.disabled = !current;
+        hide.checked = !!current?.withdrawn;
+        msg.textContent = current ? "当前版本 "+current.version : "新增事件";
+        document.getElementById("eco-fields").innerHTML = fields.map(([k,label,kind])=>{
+          let control;
+          if (Array.isArray(kind)) {
+            control = '<select name="'+k+'" class="'+cls+'">'+kind.map(v=>
+              '<option value="'+esc(v)+'" '+(current?.[k]===v?'selected':'')+'>'+esc(k==="topic"?ledger.topics[v].label:(v||"无金额"))+'</option>').join("")+'</select>';
+          } else if (kind==="textarea") {
+            control = '<textarea name="'+k+'" class="'+cls+'" rows="4" required>'+esc(current?.[k])+'</textarea>';
+          } else {
+            control = '<input class="'+cls+'" name="'+k+'" type="'+(kind||"text")+'" '+(k==="amount"?'min="0" step="any"':'required')+' value="'+esc(current?.[k])+'">';
+          }
+          return '<label>'+label+control+'</label>';
+        }).join("");
+        steps.replaceChildren();
+        (current?.steps||[]).forEach(step);
+      }
+      select.innerHTML = '<option value="">新增事件</option>'+ledger.events.map(e=>'<option value="'+esc(e.id)+'">'+(e.withdrawn?'[已撤下] ':'')+esc(e.day+"　"+e.group+"　"+e.target)+'</option>').join("");
+      select.value=selected;
+      select.onchange=choose;
+      document.getElementById("eco-add-step").onclick=()=>step();
+      choose();
+      editor.onsubmit=async ev=>{
+        ev.preventDefault();
+        const item=Object.fromEntries(new FormData(editor));
+        item.id=current?.id||"evt-"+crypto.randomUUID();
+        item.amount=item.amount===""?null:Number(item.amount);
+        item.steps=Array.from(steps.children,row=>Object.fromEntries(Array.from(row.querySelectorAll("[data-part]"),i=>[i.dataset.part,i.value])));
+        const submit=editor.querySelector('[type="submit"]');
+        submit.disabled=true;
+        select.disabled=true;
+        try {
+          const res=await fetch("/api/admin/economics",{method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({event:item,version:current?.version||0,withdrawn:hide.checked})});
+          const result=await res.json();
+          if(!res.ok)throw new Error(Array.isArray(result.detail)?result.detail.map(d=>d.loc.slice(2).join(".")+" "+d.msg).join(" / "):result.detail||"保存失败");
+          await loadEconomics(item.id);
+          msg.textContent="已保存版本 "+result.version;
+        } catch(err){msg.textContent=err.message}
+        finally{submit.disabled=false;select.disabled=false}
+      };
     }
 
     async function loadBackups() {
@@ -1563,6 +1657,7 @@
           await loadCnFrontierAdmin();
           if (abstractPanel?.open) loadAbstractPanel(true);
         } else if (secId === "sec-intel") await Promise.all([ensureAdminPublishers(), loadAdminIntel()]);
+        else if (secId === "sec-economics") await loadEconomics();
         else if (secId === "sec-short-drama") await Promise.all([ensureAdminPublishers(), loadAdminShortDrama()]);
         else if (secId === "sec-pdf") await Promise.all([ensureAdminPublishers(), loadAdminDocs()]);
         else if (secId === "sec-fin") await Promise.all([ensureAdminPublishers(), loadAdminFinancials()]);
