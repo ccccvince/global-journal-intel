@@ -1071,9 +1071,9 @@
       const fields = [
         ["day","事件日期","date"],["group","主体或出资集团"],["target","标的或事项"],
         ["party","卖方或关联方"],["sector","领域",["学术出版","大众出版","教育出版","科研与技术平台"]],
-        ["kind","事件类型",["收购","融资","授权收入","内部整合","费用协议","解约费","投资","经营结果"]],
+        ["kind","事件类型",["收购","增资","投资","合并","剥离","回购","IPO","融资","授权收入","内部整合","费用协议","解约费","经营结果"]],
         ["status","状态",["已完成","已终止","已披露","拟议"]],["currency","原币",["","USD","EUR","GBP","CNY","JPY","HKD"]],
-        ["amount","金额（百万原币）","number"],["basis","金额口径",["交易对价","现金净额","拟议价格","授信额度","收入","解约费","未披露","不适用"]],
+        ["amount","金额（百万原币）","number"],["basis","金额口径",["交易对价","现金净额","拟议价格","融资净额","授信额度","投资额","增资额","合并对价","剥离对价","回购金额","收入","解约费","未披露","不适用"]],
         ["source","原始资料名称"],["url","原始资料网址","url"],["topic","关联议题",Object.keys(ledger.topics)],
         ["detail","已核对的事实与金额说明","textarea"],["question","研究问题","textarea"]
       ];
@@ -1481,8 +1481,8 @@
       topEl.innerHTML = d.top_queries_7d.length
         ? d.top_queries_7d.map((item, idx) => `
             <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-white border border-stone-200/80">
-              <span class="truncate"><span class="font-mono text-[#bf462b] font-semibold mr-1.5">${idx + 1}.</span>${item.query}</span>
-              <span class="text-[11px] font-mono text-stone-400 shrink-0">${item.count} 次</span>
+              <span class="truncate"><span class="font-mono text-[#bf462b] font-semibold mr-1.5">${idx + 1}.</span>${escAdmin(item.query)}</span>
+              <span class="text-[11px] font-mono text-stone-400 shrink-0">${escAdmin(item.count)} 次</span>
             </div>`).join("")
         : `<div class="text-stone-400 py-8 text-center">近 7 日暂无检索记录</div>`;
 
@@ -1879,7 +1879,7 @@
     async function loadLogs() {
       const logs = await api("/api/fetch-logs");
       document.getElementById("admin-logs").innerHTML = logs.length
-        ? logs.slice(0, 8).map(l => `<div class="p-2 rounded bg-[#f8f7f4] border border-stone-200 flex justify-between gap-2"><span><span class="font-mono text-stone-500">${l.run_at}</span> · <b>${l.status}</b> · ${l.message}</span><span class="text-stone-400">${l.trigger_type}</span></div>`).join("")
+        ? logs.slice(0, 8).map(l => `<div class="p-2 rounded bg-[#f8f7f4] border border-stone-200 flex justify-between gap-2"><span><span class="font-mono text-stone-500">${escAdmin(l.run_at)}</span> · <b>${escAdmin(l.status)}</b> · ${escAdmin(l.message)}</span><span class="text-stone-400">${escAdmin(l.trigger_type)}</span></div>`).join("")
         : `<div class="text-stone-400">暂无抓取日志</div>`;
     }
 
@@ -2178,9 +2178,13 @@
       const rtBox = document.getElementById("frontier-admin-runtime");
       if (!rtBox) return;
       const parts = [];
+      const frontierLbl = rt.running ? "运行中"
+        : rt.phase === "partial" || rt.status === "PARTIAL" ? "部分失败（数据已更新）"
+        : rt.phase === "error" || rt.status === "ERROR" ? "失败"
+        : "同步完成";
       if (rt && (rt.running || (rt.phase && rt.phase !== "idle"))) {
         parts.push(
-          `OpenAlex 同步：<b>${esc(rt.running ? "运行中" : rt.phase)}</b>` +
+          `OpenAlex 同步：<b>${esc(frontierLbl)}</b>` +
           (rt.current_source ? ` · 当前源 ${esc(rt.current_source)}` : "") +
           ` · 进度 ${Number(rt.sources_done || 0)}/${Number(rt.sources_total || 0)} · 本轮拉取 ${Number(rt.fetched_total || 0).toLocaleString()} 篇` +
           (rt.last_error ? ` · <span class="text-red-600">最近错误：${esc(rt.last_error)}</span>` : "")
@@ -2415,10 +2419,15 @@
       rtEl.classList.remove("hidden");
       const phaseLbl = syncSt.phase === "openalex_api" ? "OpenAlex 43刊公开接口"
         : syncSt.phase === "official_oa_portals" ? "官方开放期刊网 12刊"
-        : syncSt.phase === "done" ? "同步完成" : esc(syncSt.phase || "");
+        : syncSt.phase === "done" ? "同步完成"
+        : syncSt.phase === "partial" || syncSt.status === "PARTIAL" ? "部分失败（数据已更新）"
+        : syncSt.phase === "error" || syncSt.status === "ERROR" ? "失败"
+        : esc(syncSt.phase || "");
+      const partialNote = (syncSt.status === "PARTIAL" || syncSt.phase === "partial")
+        ? ` · <span class="text-amber-800">部分信源失败，请查看错误明细</span>` : "";
       rtEl.innerHTML = syncSt.running
         ? `<b>自动同步运行中</b> · 阶段：${phaseLbl} · 当前：${esc(syncSt.current_journal || "—")} · 进度 <b>${syncSt.journals_done || 0}/${syncSt.journals_total || 0}</b> · 已新增 <b>+${syncSt.inserted || 0}</b> / 合并更新 ${syncSt.updated || 0}`
-        : `最近自动同步（${esc(syncSt.finished_at || "")}）：OpenAlex 拉取 ${syncSt.openalex_fetched || 0} 篇 + 官方开放网 ${syncSt.oa_fetched || 0} 篇 → 新增 <b>+${syncSt.inserted || 0}</b>，去重丰富 ${syncSt.updated || 0}${syncSt.errors && syncSt.errors.length ? ` · 跳过提示 ${syncSt.errors.length} 条` : ""}`;
+        : `最近自动同步（${esc(syncSt.finished_at || "")}）：OpenAlex 拉取 ${syncSt.openalex_fetched || 0} 篇 + 官方开放网 ${syncSt.oa_fetched || 0} 篇 → 新增 <b>+${syncSt.inserted || 0}</b>，去重丰富 ${syncSt.updated || 0}${partialNote}${syncSt.errors && syncSt.errors.length ? ` · 跳过提示 ${syncSt.errors.length} 条` : ""}`;
     }
 
     async function pollCnSyncStatus() {

@@ -45,6 +45,7 @@ _SYNC_ASYNC_LOCK = asyncio.Lock()
 RUNTIME_SYNC_STATE: Dict[str, Any] = {
     "running": False,
     "phase": "idle",
+    "status": "IDLE",
     "current_source": "",
     "sources_done": 0,
     "sources_total": 0,
@@ -998,6 +999,7 @@ async def sync_frontier(
                 {
                     "running": True,
                     "phase": "fetching_sources",
+                    "status": "RUNNING",
                     "current_source": "",
                     "sources_done": 0,
                     "sources_total": len(init_journals),
@@ -1029,9 +1031,10 @@ async def sync_frontier(
                         err_msg = str(exc)[:1000]
                         RUNTIME_SYNC_STATE["last_error"] = f"{source_id}: {err_msg}"
                         with get_frontier_db() as conn:
+                            query_key = f"works:{source_id}:{from_year}-{to_year}"
                             conn.execute(
-                                "UPDATE frontier_sync_checkpoints SET status = 'error', error = ?, last_run_at = ? WHERE source_id = ?",
-                                (err_msg, _now(), source_id),
+                                "UPDATE frontier_sync_checkpoints SET status = 'error', error = ?, last_run_at = ? WHERE source_id = ? AND query_key = ?",
+                                (err_msg, _now(), source_id, query_key),
                             )
                         results.append({"source_id": source_id, "fetched": 0, "error": err_msg})
                     RUNTIME_SYNC_STATE["sources_done"] = idx
@@ -1052,10 +1055,14 @@ async def sync_frontier(
                 conn.execute("UPDATE frontier_snapshots SET record_count = ? WHERE id = ?", (count, snapshot_id))
             flows = persist_prisma(snapshot_id)
             clear_analysis_cache()
+            failed_sources = [item for item in results if item.get("error")]
+            final_phase = "partial" if failed_sources else "done"
+            final_status = "PARTIAL" if failed_sources else "OK"
             RUNTIME_SYNC_STATE.update(
                 {
                     "running": False,
-                    "phase": "done",
+                    "phase": final_phase,
+                    "status": final_status,
                     "current_source": "",
                     "finished_at": _now(),
                 }
@@ -1063,6 +1070,7 @@ async def sync_frontier(
             return {
                 "snapshot_id": snapshot_id,
                 "record_count": count,
+                "status": final_status,
                 "sources": results,
                 "external_enrichment": ext_summary,
                 "outflow_sampling": outflow_summary,
@@ -1070,7 +1078,8 @@ async def sync_frontier(
                 "workspace_version": WORKSPACE_VERSION,
             }
         except Exception as exc:
-            RUNTIME_SYNC_STATE.update({"running": False, "phase": "error", "last_error": str(exc)[:1000], "finished_at": _now()})
+            clear_analysis_cache()
+            RUNTIME_SYNC_STATE.update({"running": False, "phase": "error", "status": "ERROR", "last_error": str(exc)[:1000], "finished_at": _now()})
             raise
         finally:
             if lock_fh is not None:

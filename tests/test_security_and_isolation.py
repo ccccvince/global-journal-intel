@@ -377,6 +377,15 @@ def run_all_tests() -> None:
             # Frontend XSS sanitizer check
             app_js_src = client.get("/static/app.js").text
             assert "&#39;" in app_js_src and "function safeHttpUrl(" in app_js_src
+            admin_html = client.get("/admin").text
+            assert "${escAdmin(item.query)}" in admin_html, "Hot search queries must be escaped before innerHTML rendering"
+            assert "${item.query}" not in admin_html, "Raw hot search query rendering is forbidden"
+            assert "${escAdmin(l.message)}" in admin_html, "Fetch log messages must be escaped"
+            assert "${l.message}" not in admin_html, "Raw fetch log rendering is forbidden"
+            assert "部分失败（数据已更新）" in admin_html, "Partial sync state must not be shown as complete"
+            cn_frontier_js = client.get("/static/cn_frontier.js").text
+            assert "syncSt.status === \"PARTIAL\"" in cn_frontier_js
+            assert "最近同步部分失败" in cn_frontier_js
 
             # Pinned public backend peer verification (httpcore AnyIOStream uses 'server_addr', not 'peername')
             import asyncio

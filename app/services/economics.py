@@ -18,13 +18,24 @@ from .frontier import analytics as intl
 from .frontier.db import get_frontier_db
 
 TOPICS = {
-    "ownership": ("并购与市场集中", r"并购|兼并|收购|市场集中|垄断|\b(?:mergers?|acquisitions?|consolidation|market concentration|monopol\w*|oligopol\w*)\b"),
+    "ownership": ("并购与市场集中", r"并购|兼并|收购|市场集中|垄断|融资|股权|增资|剥离|回购|募资|\b(?:mergers?|acquisitions?|consolidation|market concentration|monopol\w*|oligopol\w*|equity|financing|ipo|divest\w*|buybacks?|stakes?)\b"),
     "price": ("开放获取与定价", r"论文处理费|文章处理费|版面费|读写协议|转换协议|出版费|开放获取.{0,10}(?:成本|收费|费用|定价)|\b(?:apcs?|article processing (?:charges?|fees?)|publication fees?|transformative agreements?|journal pric\w*|read and publish)\b"),
     "rights": ("AI 与内容授权", r"^(?=.*(?:人工智能|大模型|生成式|语料|\b(?:ai|genai|artificial intelligence|large language models?)\b))(?=.*(?:授权|版权|许可|著作权|训练数据|copyright|licen[cs]|training data|rights retention))"),
     "platform": ("平台与中介", r"平台化|平台经济|平台治理|出版平台|学术平台|数字中介|互操作|基础设施|\b(?:platformi[sz]ation|publishing platforms?|interoperability|infrastructure|intermediar\w*|switching costs?)\b"),
     "governance": ("质量与激励", r"撤稿|学术不端|论文工厂|科研诚信|学术诚信|出版伦理|发表压力|\b(?:retract\w*|paper mills?|research integrity|publication ethics|publish or perish)\b"),
 }
 PATTERNS = {key: re.compile(v[1], re.I) for key, v in TOPICS.items()}
+
+CAPITAL_COMPLETED_BASES = {
+    "收购": {"交易对价", "现金净额"},
+    "投资": {"投资额"},
+    "增资": {"增资额", "融资净额"},
+    "合并": {"合并对价"},
+    "剥离": {"剥离对价", "现金净额"},
+    "回购": {"回购金额", "现金净额"},
+    "IPO": {"融资净额"},
+    "融资": {"融资净额", "授信额度"},
+}
 
 
 class Step(BaseModel):
@@ -42,11 +53,11 @@ class Event(BaseModel):
     target: str = Field(min_length=1, max_length=100)
     party: str = Field(min_length=1, max_length=140)
     sector: Literal["学术出版", "大众出版", "教育出版", "科研与技术平台"]
-    kind: Literal["收购", "融资", "授权收入", "内部整合", "费用协议", "解约费", "投资", "经营结果"]
+    kind: Literal["收购", "增资", "投资", "合并", "剥离", "回购", "IPO", "融资", "授权收入", "内部整合", "费用协议", "解约费", "经营结果"]
     status: Literal["已完成", "已终止", "已披露", "拟议"]
     currency: Literal["USD", "EUR", "GBP", "CNY", "JPY", "HKD", ""] = ""
     amount: float | None = Field(default=None, gt=0, le=1e10)
-    basis: Literal["交易对价", "现金净额", "拟议价格", "授信额度", "收入", "解约费", "未披露", "不适用"]
+    basis: Literal["交易对价", "现金净额", "拟议价格", "融资净额", "授信额度", "投资额", "增资额", "合并对价", "剥离对价", "回购金额", "收入", "解约费", "未披露", "不适用"]
     detail: str = Field(min_length=4, max_length=1200)
     topic: str
     question: str = Field(min_length=4, max_length=280)
@@ -61,10 +72,23 @@ class Event(BaseModel):
         has_value = self.amount is not None
         if has_value != bool(self.currency) or has_value != (self.basis not in {"未披露", "不适用"}):
             raise ValueError("请同时核对金额、币种与计量口径，未知金额应当留空")
-        if self.basis in {"交易对价", "现金净额"} and (self.status != "已完成" or self.kind not in {"收购", "投资"}):
-            raise ValueError("仅已完成的收购或投资可计入对价或现金净额")
+        if self.basis in {"交易对价", "现金净额", "投资额", "增资额", "合并对价", "剥离对价", "回购金额"}:
+            if self.status != "已完成" or self.kind not in {"收购", "投资", "增资", "合并", "剥离", "回购"}:
+                raise ValueError("仅已完成的股权或资产交易可计入交易对价、投资额或回购金额")
+        if self.basis == "融资净额" and (self.status != "已完成" or self.kind not in {"IPO", "增资", "融资"}):
+            raise ValueError("仅已完成的 IPO、增资或融资可计入融资净额")
+        if self.basis == "授信额度" and self.kind != "融资":
+            raise ValueError("授信额度仅用于融资事件")
+        if self.kind == "IPO" and self.status == "已完成" and self.basis not in {"融资净额", "未披露"}:
+            raise ValueError("已完成的 IPO 请注明融资净额或未披露")
         if self.kind == "收购" and self.status == "已完成" and self.basis not in {"交易对价", "现金净额", "未披露"}:
             raise ValueError("已完成收购请注明对价、现金净额或未披露")
+        if self.kind in CAPITAL_COMPLETED_BASES:
+            allowed = CAPITAL_COMPLETED_BASES[self.kind] if self.status == "已完成" else {"拟议价格", "未披露"}
+            if self.status != "已完成" and self.kind == "融资":
+                allowed.add("授信额度")
+            if self.basis not in allowed:
+                raise ValueError(f"{self.kind}事件在当前状态下不能使用「{self.basis}」口径")
         return self
 
 
@@ -165,8 +189,8 @@ def trends():
         return result
 
 
-DEAL_TERMS = re.compile(r"并购|重组|收购|股权|融资|出售|授权|年报|营收|涨价|降价|版面费|定价|"
-                        r"\b(?:acquir\w*|acquisition\w*|merger|divest\w*|buyout|refinanc\w*|royalties|"
+DEAL_TERMS = re.compile(r"并购|重组|收购|股权|融资|增资|剥离|回购|出售|上市|募资|授权|年报|营收|涨价|降价|版面费|定价|"
+                        r"\b(?:acquir\w*|acquisition\w*|merger|divest\w*|buyout|buyback|ipo|equity|financing|stake|refinanc\w*|royalties|"
                         r"licen[cs]ing|price increase|earnings|revenue|open access agreement)\b", re.I)
 
 

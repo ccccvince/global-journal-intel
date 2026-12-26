@@ -452,34 +452,10 @@ async def _warmup_jstage_if_empty() -> None:
 
 
 async def _scheduled_rss_fetch() -> None:
-    """Single-active guarded RSS fetch: checks active slot + cross-container POSIX flock."""
+    """Single-active guarded RSS fetch; run_rss_fetch owns the shared process lock."""
     if not _is_active_slot():
         return
-    lock_path = DB_PATH.parent / "rss_fetch.lock"
-    lock_fh = None
-    try:
-        lock_fh = open(lock_path, "w", encoding="utf-8")
-        try:
-            import fcntl
-
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except ImportError:
-            pass
-        except BlockingIOError:
-            return
-        await run_rss_fetch(trigger_type="SCHEDULED")
-    finally:
-        if lock_fh is not None:
-            try:
-                import fcntl
-
-                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
-            except Exception:
-                pass
-            try:
-                lock_fh.close()
-            except Exception:
-                pass
+    await run_rss_fetch(trigger_type="SCHEDULED")
 
 
 async def _warmup_unfetched_rss() -> None:

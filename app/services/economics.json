@@ -1,5 +1,5 @@
 {
-  "edition": "2026-12-24",
+  "edition": "2026-12-26",
   "events": [
     {
       "id": "wiley-atypon",
@@ -367,6 +367,36 @@
       "source": "威立信贷协议公告",
       "url": "https://www.sec.gov/Archives/edgar/data/107140/000162828026079649/jwa-20261215.htm",
       "steps": []
+    },
+    {
+      "id": "mcgraw-hill-ipo",
+      "day": "2025-07-25",
+      "group": "McGraw Hill",
+      "target": "首次公开募股（IPO）",
+      "party": "公开市场投资者、承销商与售股股东",
+      "sector": "教育出版",
+      "kind": "IPO",
+      "status": "已完成",
+      "currency": "USD",
+      "amount": 385.697545,
+      "basis": "融资净额",
+      "detail": "以每股 17 美元发行 2,439 万股。公司预计扣除承销折扣及发行费用后取得约 3.857 亿美元，用于偿还定期贷款；售股股东出售股份的所得不归公司。发行总额与公司净额须分开。",
+      "topic": "ownership",
+      "question": "IPO 募资主要用于偿债后，教育出版商会把新增资本投入数字产品、内容收购还是股东回报？",
+      "source": "McGraw Hill IPO 定价公告与交割 8-K",
+      "url": "https://investors.mheducation.com/news/news-details/2025/McGraw-Hill-Announces-Pricing-of-its-Initial-Public-Offering/default.aspx",
+      "steps": [
+        {
+          "when": "2025-07-23",
+          "note": "定价公告披露 2,439 万股、每股 17 美元及预计公司净额。",
+          "url": "https://investors.mheducation.com/news/news-details/2025/McGraw-Hill-Announces-Pricing-of-its-Initial-Public-Offering/default.aspx"
+        },
+        {
+          "when": "2025-07-25",
+          "note": "交割 8-K 确认发行完成；超额配售权对应售股股东股份，公司不取得该部分所得。",
+          "url": "https://www.sec.gov/Archives/edgar/data/1951070/000162828025036062/mcgrawhill-closing8xk.htm"
+        }
+      ]
     }
   ],
   "market": {
@@ -461,7 +491,7 @@
       "q": "publishing industry consolidation concentration",
       "doi": "10.1371/journal.pone.0127502",
       "citation": "Larivière 等，2015，科学出版的寡头格局",
-      "rule": "并购、兼并、市场集中、垄断及对应英文词，包括 merger、acquisition 和 oligopoly 等。"
+      "rule": "并购、融资、股权、增资、剥离、回购、市场集中及对应英文词，包括 merger、acquisition、equity、IPO 和 divestiture 等。"
     },
     "rights": {
       "concept": "产权与交易成本",

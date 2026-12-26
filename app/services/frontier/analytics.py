@@ -25,6 +25,9 @@ from .db import get_frontier_db
 from .geography import M49_REGION_LABELS, classify_analytical_group, get_country_info
 from .sync import compute_prisma_live
 
+UNNAMED_PUBLISHER = "未标注出版商"
+
+
 _EFFECTIVE_SCOPE_SQL = """
 CASE
     WHEN s.human_final_scope IS NOT NULL AND s.human_final_scope != '' THEN s.human_final_scope
@@ -128,6 +131,7 @@ def _filters(
     domain_code: str = "",
     method_code: str = "",
     include_disabled: bool = False,
+    publisher_name: str = "",
 ) -> Tuple[str, List[Any]]:
     clauses = ["w.publication_year BETWEEN ? AND ?"]
     params: List[Any] = [from_year, to_year]
@@ -206,6 +210,12 @@ def _filters(
     if source_id:
         clauses.append("w.source_id = ?")
         params.append(source_id)
+    if publisher_name:
+        if publisher_name.strip() == UNNAMED_PUBLISHER:
+            clauses.append("COALESCE(TRIM(w.publisher_name), '') = ''")
+        else:
+            clauses.append("CASEFOLD(TRIM(COALESCE(w.publisher_name, ''))) = CASEFOLD(TRIM(?))")
+            params.append(publisher_name)
     return " AND ".join(clauses), params
 
 
@@ -1343,6 +1353,7 @@ def list_works(
     exclude_latam: bool = False,
     exclude_africa: bool = False,
     q: str = "",
+    publisher_name: str = "",
     page: int = 1,
     per_page: int = 25,
 ) -> Dict[str, Any]:
@@ -1362,6 +1373,7 @@ def list_works(
         exclude_africa=exclude_africa,
         domain_code=domain_code,
         method_code=method_code,
+        publisher_name=publisher_name,
     )
     if topic_code:
         where += " AND EXISTS (SELECT 1 FROM frontier_work_topics t WHERE t.work_id = w.id AND t.topic_code = ?)"

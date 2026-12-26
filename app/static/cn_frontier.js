@@ -410,10 +410,15 @@
     if (lbl) {
       if (syncSt.running) {
         lbl.textContent = `国内库自动同步中（${syncSt.journals_done || 0}/${syncSt.journals_total || 0} 刊 · 已入库 ${fmt(total)} 篇）`;
+      } else if (syncSt.phase === "partial" || syncSt.status === "PARTIAL") {
+        lbl.textContent = `全库 ${fmt(total)} 篇 · 最近同步部分失败（${syncSt.error_count || 0} 条提示），数据为最近成功入库结果`;
+        lbl.classList.add("text-amber-800");
       } else if (total > 0) {
+        lbl.classList.remove("text-amber-800");
         const citNote = Number(c.parsed_citation_works || 0) > 0 ? ` · 已解析引文 ${fmt(c.parsed_citation_works)} 篇` : "";
         lbl.textContent = `全库 ${fmt(total)} 篇（出版 ${fmt(core)} · 详情 ${fmt(c.full_meta_works || 0)} · ${fmt(c.enabled_journals)} 刊${citNote}）`;
       } else {
+        lbl.classList.remove("text-amber-800");
         lbl.textContent = `已预置 ${fmt(c.enabled_journals || 50)} 种现刊 · 准备同步`;
       }
     }

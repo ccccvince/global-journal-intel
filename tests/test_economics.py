@@ -39,6 +39,8 @@ def run_all_tests():
 
             original = rows()
             assert len(original) == len(economics.DATA["events"]) == len(economics.SEEDS)
+            assert economics.SEEDS["mcgraw-hill-ipo"]["kind"] == "IPO"
+            assert economics.SEEDS["mcgraw-hill-ipo"]["basis"] == "融资净额"
             item = dict(economics.SEEDS["wiley-emerald"], amount=410)
             assert client.get(admin).status_code == 401
             assert submit(item, 1).status_code == 401
@@ -49,6 +51,9 @@ def run_all_tests():
                             dict(url="javascript:alert(1)"), dict(basis="未披露")):
                 assert submit(dict(item, **invalid), 1).status_code == 422
             assert submit(item, 1).json() == {"version": 2}
+            assert submit(dict(item, id="bad-ipo", kind="IPO", basis="授信额度"), 0).status_code == 422
+            assert submit(dict(item, id="bad-buyback", kind="回购", basis="融资净额"), 0).status_code == 422
+            assert submit(dict(item, id="bad-merger", kind="合并", basis="收入"), 0).status_code == 422
             assert submit(item, 1).status_code == 409
             assert [e["amount"] for e in rows() if e["id"] == item["id"]] == [410]
             assert submit(item, 2, True).is_success

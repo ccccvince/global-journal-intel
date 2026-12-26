@@ -292,6 +292,37 @@ window.openFrontierView = function openFrontierView(view) {
   }
 };
 
+window.openPublisherCapital = function openPublisherCapital() {
+  switchMainTab("publisher_hub");
+  switchPubSub("publisher_capital");
+};
+
+async function loadPublisherCapital() {
+  try {
+    if (window.FrontierWorkspace?.mountPublisherEconomics) {
+      await window.FrontierWorkspace.mountPublisherEconomics();
+      return;
+    }
+    if (!state.frontierLoading) {
+      state.frontierLoading = true;
+      const script = document.createElement("script");
+      script.src = "/static/frontier.js?v=20261226_pe3";
+      script.onload = () => {
+        state.frontierLoading = false;
+        window.FrontierWorkspace?.mountPublisherEconomics();
+      };
+      script.onerror = () => {
+        state.frontierLoading = false;
+        script.remove();
+        showToast("出版商资本流动加载失败，请刷新重试", true);
+      };
+      document.body.appendChild(script);
+    }
+  } catch {
+    showToast("出版商资本流动加载失败，请刷新重试", true);
+  }
+}
+
 window.openCnFrontierView = function openCnFrontierView(subView) {
   switchMainTab("frontier", { skipIntlMount: true });
   switchFrontierRegion("cn", subView);
@@ -356,7 +387,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   } else if (!state.frontierLoading) {
     state.frontierLoading = true;
     const script = document.createElement("script");
-    script.src = "/static/frontier.js?v=20261222_23";
+    script.src = "/static/frontier.js?v=20261226_pe3";
     script.onload = () => {
       state.frontierLoading = false;
       window.FrontierWorkspace?.mount();
@@ -436,7 +467,7 @@ window.switchMainTab = function switchMainTab(tabName, opts = {}) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261222_23";
+      script.src = "/static/frontier.js?v=20261226_pe3";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -465,6 +496,7 @@ function switchPubSub(subName) {
 
   if (subName === "radar") loadIntelligence();
   if (subName === "publishers") renderPublishers();
+  if (subName === "publisher_capital") loadPublisherCapital();
   if (verticalTrack) openVerticalTab(verticalTrack);
   if (subName === "ecosystem") loadEcosystemAndGovernance();
   if (subName === "matrix") loadMatrixAndFinancials();
@@ -4652,7 +4684,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261222_23", "/static/cn_frontier.js?v=20261222_23", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261226_pe3", "/static/cn_frontier.js?v=20261222_23", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";

@@ -7,10 +7,11 @@ from typing import Any, Dict, List, Tuple
 import feedparser
 import httpx
 
-from ..database import get_db
+from ..database import DB_PATH, get_db
 from .article_reader import BROWSER_HEADERS, decode_google_news_url, extract_clean_article
 from .classifier import classify_text, strip_html, summarize_with_llm
 from .safe_http import build_safe_async_client, is_safe_public_url, safe_fetch_get
+from .sync_locks import try_exclusive_file_lock
 
 MEDIA_NAME_ALIASES = {
     "thepaper.cn": "澎湃新闻",
@@ -88,6 +89,18 @@ def _parse_entry_date(entry: Any) -> str:
 
 
 async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -> Dict[str, Any]:
+    """Run RSS sync under the same lock for scheduled and manual callers."""
+    with try_exclusive_file_lock(DB_PATH.parent / "rss_fetch.lock") as acquired:
+        if not acquired:
+            return {
+                "status": "SKIPPED",
+                "already_running": True,
+                "message": "Another RSS sync is already running",
+            }
+        return await _run_rss_fetch_locked(trigger_type=trigger_type, max_per_source=max_per_source)
+
+
+async def _run_rss_fetch_locked(trigger_type: str = "MANUAL", max_per_source: int = 8) -> Dict[str, Any]:
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     sources_checked = 0
     new_items = 0
@@ -149,7 +162,7 @@ async def run_rss_fetch(trigger_type: str = "MANUAL", max_per_source: int = 8) -
         llm_budget = 6  # Cap LLM translation/summarization per fetch batch to prevent timeouts
         for src, parsed, err in fetched:
             sources_checked += 1
-            if err or parsed is None:
+            if err or parsed is None or (getattr(parsed, "bozo", False) and not parsed.entries):
                 errors.append(err or f"{src['name']}: ParseError")
                 continue
 

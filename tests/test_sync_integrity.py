@@ -136,19 +136,93 @@ async def check_outflow():
     assert published() == [("Education", 4, 21)]
 
 
+async def check_shared_sync_locks():
+    from app.services import rss_fetcher
+    from app.services.cn_frontier import sync as cn_sync
+    from app.services.sync_locks import try_exclusive_file_lock
+
+    rss_lock = None
+    from app.database import DB_PATH
+    rss_lock = DB_PATH.parent / "rss_fetch.lock"
+    with try_exclusive_file_lock(rss_lock):
+        with patch.object(rss_fetcher, "_run_rss_fetch_locked", new=AsyncMock()) as locked_run:
+            result = await rss_fetcher.run_rss_fetch()
+            assert result["status"] == "SKIPPED" and result["already_running"]
+            locked_run.assert_not_awaited()
+    with patch.object(rss_fetcher, "_run_rss_fetch_locked", new=AsyncMock(return_value={"status": "OK"})) as locked_run:
+        assert (await rss_fetcher.run_rss_fetch())["status"] == "OK"
+        locked_run.assert_awaited_once()
+
+    from app.services.cn_frontier.db import CN_FRONTIER_DB_PATH
+    with try_exclusive_file_lock(CN_FRONTIER_DB_PATH.parent / "cn_frontier_sync.lock"):
+        with patch.object(cn_sync, "_sync_cn_frontier_locked", new=AsyncMock()) as locked_run:
+            result = await cn_sync.sync_cn_frontier()
+            assert result["already_running"] and result["lock_owner"] == "other_process"
+            locked_run.assert_not_awaited()
+
+
+async def check_sync_terminal_states():
+    from app.services.cn_frontier import sync as cn_sync
+    from app.services.cn_frontier.db import init_cn_frontier_db
+    from app.services.frontier import sync as frontier_sync
+    from app.services.frontier.db import get_frontier_db, init_frontier_db
+
+    init_cn_frontier_db()
+    init_frontier_db()
+
+    with patch.object(cn_sync, "CN_JOURNALS", []):
+        result = await cn_sync._sync_cn_frontier_locked("all", 2016, 2026, 600, 2020, 42, 320, 120)
+        assert result["status"]["phase"] == "done"
+        assert result["status"]["status"] == "OK"
+
+    fake_journal = {"name": "Test Journal", "layer": "cn_l1_core", "openalex_source_id": "S123"}
+    with patch.object(cn_sync, "CN_JOURNALS", [fake_journal]), patch.object(
+        cn_sync, "_fetch_openalex_one_source", new=AsyncMock(side_effect=RuntimeError("offline"))
+    ):
+        result = await cn_sync._sync_cn_frontier_locked("openalex", 2016, 2026, 600, 2020, 42, 320, 120)
+        assert result["status"]["phase"] == "partial"
+        assert result["status"]["status"] == "PARTIAL"
+        assert result["status"]["errors"]
+
+    with get_frontier_db() as conn:
+        source = conn.execute("SELECT openalex_source_id FROM frontier_journals WHERE layer='core_seed'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO frontier_sync_checkpoints(source_id,query_key,cursor,fetched,status,last_run_at,error) VALUES(?,?,?,?,?,?,?)",
+            (source, "works:other:2016-2026", "keep", 7, "done", "old", ""),
+        )
+
+    with patch.object(frontier_sync, "_fetch_source", new=AsyncMock(side_effect=RuntimeError("offline"))):
+        result = await frontier_sync.sync_frontier(source_ids=[source], enrich_external=False)
+    assert result["status"] == "PARTIAL"
+    assert frontier_sync.get_sync_runtime_status()["phase"] == "partial"
+    with get_frontier_db() as conn:
+        rows = conn.execute(
+            "SELECT query_key,status,cursor FROM frontier_sync_checkpoints WHERE source_id=? ORDER BY query_key",
+            (source,),
+        ).fetchall()
+    by_key = {row["query_key"]: row for row in rows}
+    assert by_key[f"works:{source}:2016-2026"]["status"] == "error"
+    assert by_key["works:other:2016-2026"]["status"] == "done"
+    assert by_key["works:other:2016-2026"]["cursor"] == "keep"
+
+
 def run_all_tests():
     with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
         "GPI_DATA_DIR": tmp, "AUTO_FETCH_HOURS": "0", "FRONTIER_AUTO_SYNC_HOURS": "0",
     }):
         from app.database import init_db
         from app.services.frontier.db import init_frontier_db
+        from app.services.cn_frontier.db import init_cn_frontier_db
 
         init_db()
         init_frontier_db()
+        init_cn_frontier_db()
         asyncio.run(check_citations())
         asyncio.run(check_paging())
         asyncio.run(check_outflow())
-        print("[PASS] Citation retries, targeted pagination/resume, source limit and atomic outflow refresh")
+        asyncio.run(check_shared_sync_locks())
+        asyncio.run(check_sync_terminal_states())
+        print("[PASS] Citation retries, targeted pagination/resume, source limit, atomic outflow refresh, shared sync locks and terminal states")
 
 
 if __name__ == "__main__":

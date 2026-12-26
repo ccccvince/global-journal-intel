@@ -21,9 +21,10 @@ from urllib.parse import urljoin
 import httpx
 
 from ..frontier.sync import _get_openalex_api_key
+from ..sync_locks import try_exclusive_file_lock
 from .citations import parse_magtech_references
 from .config import CN_JOURNALS, CN_PUB_ANCHOR_RE
-from .db import get_cn_frontier_db
+from .db import CN_FRONTIER_DB_PATH, get_cn_frontier_db
 from .importer import (
     _dedup_key,
     _parse_year,
@@ -46,6 +47,7 @@ CN_RUNTIME_SYNC_STATE: Dict[str, Any] = {
     "running": False,
     "mode": "idle",
     "phase": "idle",
+    "status": "IDLE",
     "current_journal": "",
     "journals_done": 0,
     "journals_total": 0,
@@ -1252,138 +1254,170 @@ async def sync_cn_frontier(
     oa_detail_limit_l1: int = 320,
     oa_detail_limit_cross: int = 120,
 ) -> Dict[str, Any]:
-    """Run polite, idempotent sync for CN-L1~CN-L4 from OpenAlex + Official OA Journal Archives."""
+    """Run CN sync under one cross-process lock shared by every entry point."""
     if _CN_SYNC_LOCK.locked():
         return {"already_running": True, "status": get_cn_sync_status()}
 
+    with try_exclusive_file_lock(CN_FRONTIER_DB_PATH.parent / "cn_frontier_sync.lock") as acquired:
+        if not acquired:
+            return {
+                "already_running": True,
+                "lock_owner": "other_process",
+                "status": get_cn_sync_status(),
+            }
+        async with _CN_SYNC_LOCK:
+            return await _sync_cn_frontier_locked(
+                mode=mode,
+                from_year=from_year,
+                to_year=to_year,
+                max_openalex_per_source=max_openalex_per_source,
+                oa_from_year=oa_from_year,
+                oa_max_issues=oa_max_issues,
+                oa_detail_limit_l1=oa_detail_limit_l1,
+                oa_detail_limit_cross=oa_detail_limit_cross,
+            )
+
+
+async def _sync_cn_frontier_locked(
+    mode: str,
+    from_year: int,
+    to_year: int,
+    max_openalex_per_source: int,
+    oa_from_year: int,
+    oa_max_issues: int,
+    oa_detail_limit_l1: int,
+    oa_detail_limit_cross: int,
+) -> Dict[str, Any]:
+    """Run polite, idempotent sync for CN-L1~CN-L4 from OpenAlex + Official OA Journal Archives."""
     if mode not in ("all", "openalex", "oa_official"):
         mode = "all"
 
-    async with _CN_SYNC_LOCK:
-        oa_journals = [j for j in CN_JOURNALS if j.get("oa_cms") and j.get("oa_archive_url")]
-        openalex_journals = [j for j in CN_JOURNALS if j.get("openalex_source_id") or j["layer"] == "cn_l4_comm"]
+    oa_journals = [j for j in CN_JOURNALS if j.get("oa_cms") and j.get("oa_archive_url")]
+    openalex_journals = [j for j in CN_JOURNALS if j.get("openalex_source_id") or j["layer"] == "cn_l4_comm"]
 
-        total_steps = (len(openalex_journals) if mode in ("all", "openalex") else 0) + (
-            len(oa_journals) if mode in ("all", "oa_official") else 0
+    total_steps = (len(openalex_journals) if mode in ("all", "openalex") else 0) + (
+        len(oa_journals) if mode in ("all", "oa_official") else 0
+    )
+
+    CN_RUNTIME_SYNC_STATE.update(
+        {
+            "running": True,
+            "mode": mode,
+            "phase": "starting",
+            "current_journal": "",
+            "journals_done": 0,
+            "journals_total": total_steps,
+            "openalex_fetched": 0,
+            "oa_fetched": 0,
+            "inserted": 0,
+            "updated": 0,
+            "skipped": 0,
+            "errors": [],
+            "started_at": _now(),
+            "finished_at": "",
+            "last_error": "",
+        }
+    )
+
+    # Create a single audit batch record for this sync run
+    with get_cn_frontier_db() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
+            VALUES (?, ?, 0, 0, 0, 0, ?, ?)
+            """,
+            (
+                f"auto_sync_{mode}_{from_year}_{to_year}",
+                "auto_sync",
+                f"自动同步（OpenAlex 43刊 {from_year}-{to_year} + 官方开放期刊 12刊 {oa_from_year}-{to_year}）",
+                _now(),
+            ),
         )
+        batch_id = int(cur.lastrowid)
 
-        CN_RUNTIME_SYNC_STATE.update(
-            {
-                "running": True,
-                "mode": mode,
-                "phase": "starting",
-                "current_journal": "",
-                "journals_done": 0,
-                "journals_total": total_steps,
-                "openalex_fetched": 0,
-                "oa_fetched": 0,
-                "inserted": 0,
-                "updated": 0,
-                "skipped": 0,
-                "errors": [],
-                "started_at": _now(),
-                "finished_at": "",
-                "last_error": "",
-            }
-        )
-
-        # Create a single audit batch record for this sync run
-        with get_cn_frontier_db() as conn:
-            cur = conn.execute(
-                """
-                INSERT INTO cn_import_batches (filename, source_format, total_parsed, inserted_count, updated_count, skipped_count, note, created_at)
-                VALUES (?, ?, 0, 0, 0, 0, ?, ?)
-                """,
-                (
-                    f"auto_sync_{mode}_{from_year}_{to_year}",
-                    "auto_sync",
-                    f"自动同步（OpenAlex 43刊 {from_year}-{to_year} + 官方开放期刊 12刊 {oa_from_year}-{to_year}）",
-                    _now(),
-                ),
-            )
-            batch_id = int(cur.lastrowid)
-
-        try:
-            # Phase 1: OpenAlex Official API — fair per-journal sync (auto-resolves newly added comm journals + fast 429 circuit-breaker)
-            if mode in ("all", "openalex"):
-                CN_RUNTIME_SYNC_STATE["phase"] = "openalex_api"
-                async with httpx.AsyncClient(
-                    timeout=20.0,
-                    follow_redirects=True,
-                    headers=_oa_headers(),
-                    limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
-                ) as oa_client:
-                    for idx_j, j in enumerate(openalex_journals):
-                        CN_RUNTIME_SYNC_STATE["current_journal"] = f"OpenAlex · {j['name']}"
-                        try:
-                            cap = max_openalex_per_source if j["layer"] in ("cn_l1_core", "cn_l2_general") else min(max_openalex_per_source, 450)
-                            recs = await _fetch_openalex_one_source(
-                                oa_client, j, from_year=from_year, to_year=to_year, max_works=cap
-                            )
-                            if recs:
-                                res = persist_cn_records(
-                                    recs,
-                                    filename=f"openalex:{j['name']}",
-                                    source_format="openalex_cn",
-                                    batch_id=batch_id,
-                                )
-                                CN_RUNTIME_SYNC_STATE["openalex_fetched"] += len(recs)
-                                CN_RUNTIME_SYNC_STATE["inserted"] += res["inserted"]
-                                CN_RUNTIME_SYNC_STATE["updated"] += res["updated"]
-                                CN_RUNTIME_SYNC_STATE["skipped"] += res["skipped"]
-                        except _OpenAlexBudgetExhausted:
-                            CN_RUNTIME_SYNC_STATE["errors"].append("OpenAlex 当日免费配额已满（建议配置 OPENALEX_API_KEY），已跳过剩余 OpenAlex 期刊并继续抓取官方开放期刊")
-                            CN_RUNTIME_SYNC_STATE["journals_done"] += len(openalex_journals) - idx_j
-                            break
-                        except Exception as exc:
-                            CN_RUNTIME_SYNC_STATE["errors"].append(f"OpenAlex {j['name']}: {type(exc).__name__}")
-                        CN_RUNTIME_SYNC_STATE["journals_done"] += 1
-
-            # Phase 2: Official Open-Access Publisher Archives (live 2020-2026 Chinese abstracts/keywords/institutions/funds/downloads)
-            if mode in ("all", "oa_official"):
-                CN_RUNTIME_SYNC_STATE["phase"] = "official_oa_portals"
-                async with httpx.AsyncClient(
-                    timeout=9.0,
-                    follow_redirects=True,
-                    verify=False,
-                    headers=_portal_headers(),
-                    limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
-                ) as portal_client:
-                    for j in oa_journals:
-                        CN_RUNTIME_SYNC_STATE["current_journal"] = f"官方开放网 · {j['name']}"
-                        limit = oa_detail_limit_l1 if j["layer"] in ("cn_l1_core", "cn_l2_general") else oa_detail_limit_cross
-                        try:
-                            recs, err = await asyncio.wait_for(
-                                _fetch_oa_portal_journal(
-                                    portal_client, j, oa_from_year=oa_from_year, to_year=to_year, max_issues=oa_max_issues, detail_limit=limit
-                                ),
-                                timeout=75.0,
-                            )
-                        except asyncio.TimeoutError:
-                            recs, err = [], f"{j['name']}: 官网响应过慢（超 75 秒），已跳过继续下一刊"
-                        if err:
-                            CN_RUNTIME_SYNC_STATE["errors"].append(err)
+    try:
+        # Phase 1: OpenAlex Official API — fair per-journal sync (auto-resolves newly added comm journals + fast 429 circuit-breaker)
+        if mode in ("all", "openalex"):
+            CN_RUNTIME_SYNC_STATE["phase"] = "openalex_api"
+            async with httpx.AsyncClient(
+                timeout=20.0,
+                follow_redirects=True,
+                headers=_oa_headers(),
+                limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
+            ) as oa_client:
+                for idx_j, j in enumerate(openalex_journals):
+                    CN_RUNTIME_SYNC_STATE["current_journal"] = f"OpenAlex · {j['name']}"
+                    try:
+                        cap = max_openalex_per_source if j["layer"] in ("cn_l1_core", "cn_l2_general") else min(max_openalex_per_source, 450)
+                        recs = await _fetch_openalex_one_source(
+                            oa_client, j, from_year=from_year, to_year=to_year, max_works=cap
+                        )
                         if recs:
                             res = persist_cn_records(
                                 recs,
-                                filename=f"oa_portal:{j['name']}",
-                                source_format="official_oa",
+                                filename=f"openalex:{j['name']}",
+                                source_format="openalex_cn",
                                 batch_id=batch_id,
                             )
-                            CN_RUNTIME_SYNC_STATE["oa_fetched"] += len(recs)
+                            CN_RUNTIME_SYNC_STATE["openalex_fetched"] += len(recs)
                             CN_RUNTIME_SYNC_STATE["inserted"] += res["inserted"]
                             CN_RUNTIME_SYNC_STATE["updated"] += res["updated"]
                             CN_RUNTIME_SYNC_STATE["skipped"] += res["skipped"]
-                        CN_RUNTIME_SYNC_STATE["journals_done"] += 1
+                    except _OpenAlexBudgetExhausted:
+                        CN_RUNTIME_SYNC_STATE["errors"].append("OpenAlex 当日免费配额已满（建议配置 OPENALEX_API_KEY），已跳过剩余 OpenAlex 期刊并继续抓取官方开放期刊")
+                        CN_RUNTIME_SYNC_STATE["journals_done"] += len(openalex_journals) - idx_j
+                        break
+                    except Exception as exc:
+                        CN_RUNTIME_SYNC_STATE["errors"].append(f"OpenAlex {j['name']}: {type(exc).__name__}")
+                    CN_RUNTIME_SYNC_STATE["journals_done"] += 1
 
-            CN_RUNTIME_SYNC_STATE["phase"] = "done"
-            CN_RUNTIME_SYNC_STATE["current_journal"] = ""
-        except Exception as exc:
-            CN_RUNTIME_SYNC_STATE["phase"] = "error"
-            CN_RUNTIME_SYNC_STATE["last_error"] = str(exc)
-            raise
-        finally:
-            CN_RUNTIME_SYNC_STATE["running"] = False
-            CN_RUNTIME_SYNC_STATE["finished_at"] = _now()
+        # Phase 2: Official Open-Access Publisher Archives (live 2020-2026 Chinese abstracts/keywords/institutions/funds/downloads)
+        if mode in ("all", "oa_official"):
+            CN_RUNTIME_SYNC_STATE["phase"] = "official_oa_portals"
+            async with httpx.AsyncClient(
+                timeout=9.0,
+                follow_redirects=True,
+                verify=False,
+                headers=_portal_headers(),
+                limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
+            ) as portal_client:
+                for j in oa_journals:
+                    CN_RUNTIME_SYNC_STATE["current_journal"] = f"官方开放网 · {j['name']}"
+                    limit = oa_detail_limit_l1 if j["layer"] in ("cn_l1_core", "cn_l2_general") else oa_detail_limit_cross
+                    try:
+                        recs, err = await asyncio.wait_for(
+                            _fetch_oa_portal_journal(
+                                portal_client, j, oa_from_year=oa_from_year, to_year=to_year, max_issues=oa_max_issues, detail_limit=limit
+                            ),
+                            timeout=75.0,
+                        )
+                    except asyncio.TimeoutError:
+                        recs, err = [], f"{j['name']}: 官网响应过慢（超 75 秒），已跳过继续下一刊"
+                    if err:
+                        CN_RUNTIME_SYNC_STATE["errors"].append(err)
+                    if recs:
+                        res = persist_cn_records(
+                            recs,
+                            filename=f"oa_portal:{j['name']}",
+                            source_format="official_oa",
+                            batch_id=batch_id,
+                        )
+                        CN_RUNTIME_SYNC_STATE["oa_fetched"] += len(recs)
+                        CN_RUNTIME_SYNC_STATE["inserted"] += res["inserted"]
+                        CN_RUNTIME_SYNC_STATE["updated"] += res["updated"]
+                        CN_RUNTIME_SYNC_STATE["skipped"] += res["skipped"]
+                    CN_RUNTIME_SYNC_STATE["journals_done"] += 1
 
-        return {"batch_id": batch_id, "status": get_cn_sync_status()}
+        CN_RUNTIME_SYNC_STATE["phase"] = "partial" if CN_RUNTIME_SYNC_STATE["errors"] else "done"
+        CN_RUNTIME_SYNC_STATE["status"] = "PARTIAL" if CN_RUNTIME_SYNC_STATE["errors"] else "OK"
+        CN_RUNTIME_SYNC_STATE["current_journal"] = ""
+    except Exception as exc:
+        CN_RUNTIME_SYNC_STATE["phase"] = "error"
+        CN_RUNTIME_SYNC_STATE["status"] = "ERROR"
+        CN_RUNTIME_SYNC_STATE["last_error"] = str(exc)
+        raise
+    finally:
+        CN_RUNTIME_SYNC_STATE["running"] = False
+        CN_RUNTIME_SYNC_STATE["finished_at"] = _now()
+
+    return {"batch_id": batch_id, "status": get_cn_sync_status()}

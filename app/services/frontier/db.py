@@ -14,6 +14,11 @@ from typing import Any, Dict, Iterator, List
 
 from .config import BOUNDARY_RULES_VERSION, JOURNALS, QUERY_PACK_VERSION, WORKSPACE_VERSION
 
+
+def _sql_casefold(value: str | None) -> str:
+    return (value or "").strip().casefold()
+
+
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 
@@ -39,6 +44,7 @@ def get_frontier_db() -> Iterator[sqlite3.Connection]:
     ensure_frontier_dirs()
     conn = sqlite3.connect(FRONTIER_DB_PATH, timeout=25.0)
     conn.row_factory = sqlite3.Row
+    conn.create_function("CASEFOLD", 1, _sql_casefold, deterministic=True)
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA busy_timeout = 25000;")
     conn.execute("PRAGMA foreign_keys = ON;")

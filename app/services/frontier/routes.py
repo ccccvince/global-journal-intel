@@ -41,7 +41,7 @@ from .analytics_phase2 import (
     get_knowledge_flow,
     get_north_south_comparison,
 )
-from .ai_qa import PRIMARY_CHARTS, VIEW_LABELS, ask_frontier_section_ai, check_ai_cache_hit, resolve_chart_id
+from .ai_qa import PRIMARY_CHARTS, ask_frontier_section_ai, check_ai_cache_hit, resolve_chart_id
 from .config import (
     BOUNDARY_RULES_VERSION,
     GEOGRAPHY_SCHEMES,
@@ -71,6 +71,7 @@ from .jstage import (
     search_jstage_live,
     sync_jstage_corpus,
 )
+from .publisher_economics import get_publisher_economics
 
 DEFAULT_FRONTIER_ALLOWED_EMAILS = "vinceyuan@gmail.com"
 PREVIEW_TOP_LIMIT = 3
@@ -293,6 +294,24 @@ def _sanitize_methods_preview(data: Dict[str, Any]) -> Dict[str, Any]:
     sliced_countries, _ = _preview_slice(data.get("country_methods", []))
     out["country_methods"] = sliced_countries
     out["country_methods_total"] = data.get("country_methods_total") or len(data.get("country_methods", []))
+    return out
+
+
+def _sanitize_publisher_economics_preview(data: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(data)
+    out["vip_locked"] = True
+    out["preview_limit"] = PREVIEW_TOP_LIMIT
+    out["annual"] = []
+    out["publishers"], out["publishers_total"] = _preview_slice(data.get("publishers", []))
+    out["events"], out["events_total"] = _preview_slice(data.get("events", []), 5)
+    out["financials"], out["financials_total"] = _preview_slice(data.get("financials", []), 5)
+    flows = dict(data.get("capital_flows") or {})
+    flows["enterprises"], flows["enterprises_total"] = _preview_slice(flows.get("enterprises", []), 5)
+    flows["flows"], flows["flows_total"] = _preview_slice(flows.get("flows", []), 5)
+    flows["by_year"] = []
+    flows["amount_totals"] = []
+    flows["graph"] = {"nodes": [], "links": [], "metric": "已完成资本转移事件数（不含授信额度，不是金额）"}
+    out["capital_flows"] = flows
     return out
 
 
@@ -642,6 +661,42 @@ def frontier_north_south(
     return {**data, "vip_locked": False}
 
 
+@router.get("/publisher-economics")
+def frontier_publisher_economics(
+    scope_mode: str = Query("filtered"),
+    from_year: int = Query(2016, ge=1980, le=2100),
+    to_year: int = Query(2026, ge=1980, le=2100),
+    types: str = Query("article,review"),
+    orientation: str = Query(""),
+    domain_code: str = Query(""),
+    method_code: str = Query(""),
+    exclude_publications: bool = Query(False),
+    exclude_book_history: bool = Query(False),
+    exclude_l3_comm: bool = Query(False),
+    exclude_latam: bool = Query(False),
+    exclude_africa: bool = Query(False),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
+) -> Dict[str, Any]:
+    _validate_slice(scope_mode, from_year, to_year, orientation)
+    data = get_publisher_economics(
+        scope_mode=scope_mode,
+        from_year=from_year,
+        to_year=to_year,
+        document_types=_parse_types(types),
+        orientation=orientation,
+        domain_code=domain_code,
+        method_code=method_code,
+        exclude_publications=exclude_publications,
+        exclude_book_history=exclude_book_history,
+        exclude_l3_comm=exclude_l3_comm,
+        exclude_latam=exclude_latam,
+        exclude_africa=exclude_africa,
+    )
+    if not access["is_vip"]:
+        return _sanitize_publisher_economics_preview(data)
+    return {**data, "vip_locked": False}
+
+
 @router.get("/methods")
 def frontier_methods(
     scope_mode: str = Query("filtered"),
@@ -806,6 +861,7 @@ def frontier_works(
     exclude_latam: bool = Query(False),
     exclude_africa: bool = Query(False),
     q: str = Query(""),
+    publisher_name: str = Query("", max_length=200),
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=1, le=100),
 ) -> Dict[str, Any]:
@@ -833,6 +889,7 @@ def frontier_works(
         exclude_latam=exclude_latam,
         exclude_africa=exclude_africa,
         q=q,
+        publisher_name=publisher_name,
         page=page,
         per_page=per_page,
     )

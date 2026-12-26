@@ -2,7 +2,6 @@ import gzip
 import os
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -182,11 +181,11 @@ def run_all_tests() -> None:
                     """
                     INSERT INTO frontier_works
                         (openalex_id, doi, title, abstract, publication_year, publication_date, type, source_id,
-                         journal_id, journal_name, publisher_group, language, is_oa, oa_status, apc_usd,
+                         journal_id, journal_name, publisher_name, publisher_group, language, is_oa, oa_status, apc_usd,
                          cited_by_count, local_citation_count, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'article', ?, ?, 'Test Journal', ?, 'en', ?, ?, ?, ?, 0, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, 'article', ?, ?, 'Test Journal', ?, ?, 'en', ?, ?, ?, ?, 0, ?, ?)
                     """,
-                    (oid, f"10.1000/{oid}", title, abstract, year, f"{year}-06-01", sid, jid, pub_grp, 0 if oa_st == "closed" else 1, oa_st, apc, cites, now, now),
+                    (oid, f"10.1000/{oid}", title, abstract, year, f"{year}-06-01", sid, jid, f"Publisher {pub_grp}", pub_grp, 0 if oa_st == "closed" else 1, oa_st, apc, cites, now, now),
                 )
                 wid = int(cur.lastrowid)
                 work_ids[oid] = wid
@@ -343,6 +342,18 @@ def run_all_tests() -> None:
             guest_methods = client.get("/api/frontier/methods").json()
             assert guest_methods["vip_locked"] is False and len(guest_methods["items"]) == 8
             assert all(x["layer"] in ("core_seed", "adjacent_filtered") for x in guest_methods["layer_comparison"])
+            guest_pe = client.get("/api/frontier/publisher-economics").json()
+            assert guest_pe["vip_locked"] is False
+            assert guest_pe["summary"]["works"] == 5 and guest_pe["summary"]["publisher_count"] == 3
+            assert guest_pe["capital_flows"]["summary"]["equity_count"] >= 1
+            assert guest_pe["capital_flows"]["summary"]["debt_count"] >= 1
+            assert any(item["enterprise"] == "McGraw Hill" for item in guest_pe["capital_flows"]["enterprises"])
+            ipo_flow = next(f for f in guest_pe["capital_flows"]["flows"] if f["event_id"] == "mcgraw-hill-ipo")
+            assert ipo_flow["is_equity"] is True and ipo_flow["completed"] is True
+            assert ipo_flow["basis"] == "融资净额" and ipo_flow["amount"] == 385.697545
+            assert all(r["total_amount_m"] >= 0 for r in guest_pe["capital_flows"]["amount_totals"])
+            filtered_works = client.get("/api/frontier/works", params={"publisher_name": "Publisher big5_commercial"}).json()
+            assert filtered_works["total"] == 2, filtered_works
 
             # Verify guests can call /api/frontier/ai-ask (returns 200 with structured fallback when no API key)
             assert client.post("/api/frontier/ai-ask", json={"view": "methods", "question": "解读方法分布"}).status_code == 200
@@ -354,6 +365,13 @@ def run_all_tests() -> None:
             home = client.get("/")
             assert home.status_code == 200 and 'id="panel-frontier"' in home.text and "frontier-view-north_south" in home.text
             assert 'data-frontier-view="methods"' in home.text and 'id="frontier-view-methods"' in home.text
+            publisher_panel = home.text.split('id="panel-publisher_hub"', 1)[1].split('id="panel-frontier"', 1)[0]
+            frontier_panel = home.text.split('id="panel-frontier"', 1)[1]
+            assert 'data-frontier-view="publisher_economics"' not in home.text
+            assert 'id="pub-sub-publisher_capital"' in publisher_panel and 'id="frontier-pe-flow-table"' in publisher_panel
+            assert 'data-pub-sub="publisher_capital"' in publisher_panel
+            assert "frontier-view-publisher_economics" not in frontier_panel
+            assert "资本流向" in publisher_panel
             assert 'data-main-tab="frontier" class="main-nav-btn py-3.5' in home.text
             assert 'id="frontier-vip-banner"' not in home.text
             assert 'id="frontier-exclude-l3"' not in home.text and 'id="frontier-exclude-l4"' not in home.text and 'id="frontier-exclude-l5"' not in home.text

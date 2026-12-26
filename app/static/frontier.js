@@ -239,7 +239,6 @@
   }
 
   function syncVipBanner() {
-    state.vipLocked = false;
     $("frontier-vip-banner")?.classList.add("hidden");
     $("frontier-vip-login-btn")?.classList.add("hidden");
     ["frontier-export-csv", "frontier-export-bib", "frontier-export-prisma"].forEach((id) => {
@@ -2523,6 +2522,252 @@
     });
   }
 
+  // ==================== View 9: Publisher Industry Economics ====================
+  function publisherEconomicsParams(extra = {}) {
+    const p = new URLSearchParams({ scope_mode: "filtered", from_year: "2016", to_year: "2026", types: "article,review" });
+    Object.entries(extra).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+    });
+    return p;
+  }
+
+  async function loadPublisherEconomics(publisherContext = false) {
+    return runViewLoad("publisher_economics", async ({ signal, isStale }) => {
+      const query = publisherContext ? publisherEconomicsParams() : params();
+      const data = await api(`/api/frontier/publisher-economics?${query}`, { signal });
+      if (isStale()) return;
+      state.vipLocked = !!data.vip_locked;
+      if (!publisherContext) syncVipBanner();
+      if (!state.vipLocked) await ensureEcharts();
+      renderPublisherEconomics(data);
+    });
+  }
+
+  async function mountPublisherEconomics() {
+    if (!$("pub-sub-publisher_capital")) return;
+    if (!state.publisherCapitalBound) {
+      state.publisherCapitalBound = true;
+      $("panel-publisher_hub")?.addEventListener("click", (e) => {
+        const pubEl = e.target.closest("[data-drill-publisher]");
+        if (!pubEl) return;
+        if (state.vipLocked) return notifyVipRequired("出版商论文下钻");
+        openWorksList(
+          pubEl.dataset.drillTitle || "出版商文献",
+          publisherEconomicsParams({ publisher_name: pubEl.dataset.drillPublisher, per_page: 100 }).toString()
+        );
+      });
+    }
+    await loadPublisherEconomics(true);
+  }
+
+  function renderPublisherEconomics(data) {
+    const summary = data.summary || {};
+    const flows = data.capital_flows || {};
+    const flowSummary = flows.summary || {};
+    const kpis = [
+      ["当前论文切片", fmt(summary.works || 0), "研究语料，不是市场总量"],
+      ["已标注出版商", fmt(summary.named_publisher_count || 0), `${fmt(summary.publisher_count || 0)} 个发行/托管名称`],
+      ["OA 论文占比", pct(summary.oa_share || 0), `${fmt(summary.oa_works || 0)} 篇 OA`],
+      ["APC 元数据覆盖", pct(summary.apc_coverage || 0), `${fmt(summary.apc_n || 0)} 篇有金额`],
+      ["已完成/已签约事件", fmt(flowSummary.completed_count || 0), `实际转移 ${fmt(flowSummary.completed_transfer_count || 0)} 笔；授信协议另计`],
+    ];
+    $("frontier-pe-kpis").innerHTML = kpis.map(([label, value, note]) => `
+      <div class="bg-white border border-[#e5e2dc] rounded p-3.5">
+        <div class="text-[11px] text-stone-500">${esc(label)}</div>
+        <div class="font-editorial text-xl sm:text-2xl font-bold text-[#1c1917] mt-1">${esc(value)}</div>
+        <div class="text-[10px] text-stone-400 mt-1">${esc(note)}</div>
+      </div>`).join("");
+
+    const capitalKpis = [
+      ["股权相关事件", flowSummary.equity_count || 0, "含并购、投资、增资、合并、剥离、回购与 IPO"],
+      ["债务融资事件", flowSummary.debt_count || 0, "授信额度不等于实际提款"],
+      ["已完成/已签约", flowSummary.completed_count || 0, `实际转移 ${fmt(flowSummary.completed_transfer_count || 0)} 笔；拟议与终止不计`],
+      ["金额披露率", pct(flowSummary.disclosure_rate || 0), `${fmt(flowSummary.undisclosed_amount_count || 0)} 条金额未披露`],
+    ];
+    $("frontier-pe-capital-kpis").innerHTML = capitalKpis.map(([label, value, note]) => `
+      <div class="bg-white border border-[#e5e2dc] rounded p-3">
+        <div class="text-[11px] text-stone-500">${esc(label)}</div>
+        <div class="font-editorial text-lg font-bold text-[#bf462b] mt-0.5">${typeof value === "number" ? fmt(value) : esc(value)}</div>
+        <div class="text-[10px] text-stone-400 mt-1 leading-snug">${esc(note)}</div>
+      </div>`).join("");
+
+    const enterprises = flows.enterprises || [];
+    $("frontier-pe-enterprise-total").textContent = `覆盖 ${fmt(enterprises.length)} 家资本事件主体`;
+    $("frontier-pe-enterprise-table").innerHTML = tableShell(
+      ["出版企业", "最近事件", "已完成/签约", "实际转移", "出资/接受", "股权/债务", "资本工具", "交易对手方", "分币种与口径金额（百万原币）"],
+      enterprises.map((item) => `<tr class="border-t border-stone-100 align-top">
+        <td class="px-2.5 py-2 font-medium text-[#1c1917]">${esc(item.enterprise)}</td>
+        <td class="px-2.5 py-2 font-mono whitespace-nowrap">${esc(item.latest_day || "—")}</td>
+        <td class="px-2.5 py-2 font-mono">${fmt(item.completed_count)} / ${fmt(item.event_count)}</td>
+        <td class="px-2.5 py-2 font-mono font-semibold text-[#bf462b]">${fmt(item.transfer_count)}</td>
+        <td class="px-2.5 py-2 font-mono text-stone-600">${fmt(item.outbound_count)} / ${fmt(item.inbound_count)}</td>
+        <td class="px-2.5 py-2 font-mono text-stone-600">${fmt(item.equity_count)} / ${fmt(item.debt_count)}</td>
+        <td class="px-2.5 py-2 text-stone-600">${esc((item.instruments || []).join("、"))}</td>
+        <td class="px-2.5 py-2 text-stone-600">${esc((item.counterparties || []).join("、") || "—")}</td>
+        <td class="px-2.5 py-2 font-mono text-[11px] leading-relaxed">${(item.amount_totals || []).map((amount) => `${esc(amount.currency)} ${fmt(amount.total_amount_m)} · ${esc(amount.flow_type)} · ${esc(amount.basis)}`).join("<br/>") || "未披露"}</td>
+      </tr>`)
+    );
+
+    const publishers = (data.publishers || []).slice(0, 30);
+    $("frontier-pe-publisher-total").textContent = `显示 ${fmt(publishers.length)} / ${fmt(data.publishers_total ?? (data.publishers || []).length)} 家`;
+    $("frontier-pe-publisher-table").innerHTML = tableShell(
+      ["出版商/发行机构", "阵营", "论文", "语料份额", "OA 占比", "中位 APC", "APC 覆盖", "首要议题"],
+      publishers.map((p) => `<tr class="border-t border-stone-100 hover:bg-stone-50 cursor-pointer" data-drill-publisher="${esc(p.publisher_name)}" data-drill-title="出版商：${esc(p.publisher_name)}">
+        <td class="px-2.5 py-2 font-medium text-[#1c1917]">${esc(p.publisher_name)}</td>
+        <td class="px-2.5 py-2 text-stone-600">${esc(p.publisher_group_label || p.publisher_group)}</td>
+        <td class="px-2.5 py-2 font-mono font-semibold text-[#bf462b]">${fmt(p.works)}</td>
+        <td class="px-2.5 py-2 font-mono">${pct(p.share)}</td>
+        <td class="px-2.5 py-2 font-mono">${pct(p.oa_share)}</td>
+        <td class="px-2.5 py-2 font-mono">${p.median_apc_usd != null ? `$${fmt(p.median_apc_usd)}` : "—"}</td>
+        <td class="px-2.5 py-2 font-mono">${pct(p.apc_coverage)} <span class="text-stone-400">(${fmt(p.apc_n)})</span></td>
+        <td class="px-2.5 py-2 text-stone-600">${esc(p.top_topic_name || "—")}</td>
+      </tr>`)
+    );
+
+    const flowRows = flows.flows || [];
+    $("frontier-pe-flow-table").innerHTML = tableShell(
+      ["日期", "工具/流向", "出资方", "标的/接受方", "交易对手方", "状态", "金额（百万原币）", "口径", "来源"],
+      flowRows.map((f) => `<tr class="border-t border-stone-100 align-top">
+        <td class="px-2.5 py-2 font-mono whitespace-nowrap">${esc(f.day || "—")}</td>
+        <td class="px-2.5 py-2"><div class="font-medium text-[#1c1917]">${esc(f.flow_type)}</div><div class="text-[10px] text-stone-400">${esc(f.direction || "")}</div></td>
+        <td class="px-2.5 py-2">${esc(f.source)}</td>
+        <td class="px-2.5 py-2">${esc(f.destination)}</td>
+        <td class="px-2.5 py-2 text-stone-600">${esc(f.party)}</td>
+        <td class="px-2.5 py-2"><span class="px-1.5 py-0.5 rounded border text-[10px] ${f.completed ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-200 text-amber-800"}">${esc(f.status)}${f.completed && !f.cash_transfer_completed ? "（协议）" : ""}</span></td>
+        <td class="px-2.5 py-2 font-mono whitespace-nowrap">${f.amount != null ? `${esc(f.currency)} ${fmt(f.amount)}` : "未披露"}</td>
+        <td class="px-2.5 py-2 text-stone-600">${esc(f.basis)}</td>
+        <td class="px-2.5 py-2">${/^https?:\/\//i.test(f.url || "") ? `<a href="${esc(f.url)}" target="_blank" rel="noopener" class="text-[#002147] hover:underline">${esc(f.source_name || "原始披露")} ↗</a>` : esc(f.source_name || "—")}</td>
+      </tr>`)
+    );
+
+    $("frontier-pe-amount-table").innerHTML = tableShell(
+      ["币种", "资本工具", "金额口径", "已完成事件", "合计（百万原币）"],
+      (flows.amount_totals || []).map((r) => `<tr class="border-t border-stone-100">
+        <td class="px-2.5 py-2 font-mono">${esc(r.currency)}</td>
+        <td class="px-2.5 py-2">${esc(r.flow_type)}</td>
+        <td class="px-2.5 py-2">${esc(r.basis)}</td>
+        <td class="px-2.5 py-2 font-mono">${fmt(r.events)}</td>
+        <td class="px-2.5 py-2 font-mono font-semibold text-[#bf462b]">${fmt(r.total_amount_m)}</td>
+      </tr>`)
+    );
+
+    $("frontier-pe-events").innerHTML = (data.events || []).map((event) => `
+      <article class="border-l-2 border-[#d6c7b8] pl-3 py-0.5">
+        <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+          <span class="font-mono text-stone-500">${esc(event.day || "")}</span>
+          <span class="px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200">${esc(event.kind || "")}</span>
+          <span class="px-1.5 py-0.5 rounded bg-[#faf0ec] border border-[#e6c8ba] text-[#bf462b]">${esc(event.topic_label || event.topic || "")}</span>
+          <span class="text-stone-500">${esc(event.status || "")}</span>
+        </div>
+        <div class="text-xs font-semibold text-[#1c1917] mt-1">${esc(event.group || "")} → ${esc(event.target || "")}</div>
+        <p class="text-[11px] text-stone-600 leading-relaxed mt-1">${esc(event.detail || "")}</p>
+        <div class="text-[10px] text-stone-400 mt-1">${event.amount != null ? `${esc(event.currency)} ${fmt(event.amount)}m · ${esc(event.basis)} · ` : ""}${/^https?:\/\//i.test(event.url || "") ? `<a href="${esc(event.url)}" target="_blank" rel="noopener" class="text-[#002147] hover:underline">${esc(event.source || "来源")} ↗</a>` : esc(event.source || "")}</div>
+      </article>`).join("") || `<div class="text-xs text-stone-400 py-6 text-center">暂无经济事件。</div>`;
+
+    $("frontier-pe-financial-note").textContent = ` 显示 ${fmt(Math.min((data.financials || []).length, 40))} / ${fmt(data.financials_total ?? (data.financials || []).length)} 条${data.financials_capped ? "（API 按财年从新到旧截取前 300 条）" : ""}。`;
+    $("frontier-pe-financials").innerHTML = tableShell(
+      ["企业", "财年", "分部", "收入（百万美元）", "收入占比", "利润率", "性质"],
+      (data.financials || []).slice(0, 40).map((f) => `<tr class="border-t border-stone-100">
+        <td class="px-2.5 py-2 font-medium text-[#1c1917]">${esc(f.publisher_name_zh || f.publisher_name)}</td>
+        <td class="px-2.5 py-2 font-mono">${esc(f.fiscal_year || "—")}</td>
+        <td class="px-2.5 py-2 text-stone-600">${esc(f.segment_name || "—")}</td>
+        <td class="px-2.5 py-2 font-mono">${f.revenue_usd_m != null ? fmt(f.revenue_usd_m) : "—"}</td>
+        <td class="px-2.5 py-2 font-mono">${f.share_pct != null ? `${Number(f.share_pct).toFixed(1)}%` : "—"}</td>
+        <td class="px-2.5 py-2 font-mono">${f.margin_pct != null ? `${Number(f.margin_pct).toFixed(1)}%` : "—"}</td>
+        <td class="px-2.5 py-2 text-stone-500">${Number(f.is_estimate) === 1 ? "估算" : "披露"}</td>
+      </tr>`)
+    );
+
+    $("frontier-pe-method").innerHTML = [...(data.methodology || []), ...(flows.methodology || [])].map((line) => `<li>· ${esc(line)}</li>`).join("");
+
+    if (state.vipLocked) {
+      ["frontier-pe-group-chart", "frontier-pe-oa-chart", "frontier-pe-flow-chart", "frontier-pe-flow-type-chart"].forEach((id) => renderMosaicChart(id, id.includes("flow") ? "sankey" : "bar", "出版商产业经济图表"));
+      return;
+    }
+
+    const mob = isMobile();
+    const groups = (data.groups || []).filter((g) => g.works > 0).slice().reverse();
+    if (!groups.length) {
+      emptyChart("frontier-pe-group-chart");
+    } else {
+      mountChart("frontier-pe-group-chart", {
+        tooltip: { formatter: (p) => `<b>${esc(p.data.label)}</b><br/>论文：${fmt(p.data.works)} 篇（语料内 ${pct(p.data.share)}）<br/>OA：${pct(p.data.oaShare)}<br/>中位 APC：${p.data.medianApc != null ? `$${fmt(p.data.medianApc)}` : "—"}<br/>APC 覆盖：${pct(p.data.apcCoverage)} (${fmt(p.data.apcN)})` },
+        grid: { left: mob ? 96 : 132, right: 20, top: 14, bottom: 28 },
+        xAxis: { type: "value", axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+        yAxis: { type: "category", data: groups.map((g) => mob ? g.label.slice(0, 8) : g.label), axisLabel: { fontSize: mob ? 10 : 11 } },
+        series: [{ type: "bar", barMaxWidth: 30, itemStyle: { color: PALETTE.navy, borderRadius: [0, 3, 3, 0] }, data: groups.map((g) => ({ value: g.works, label: g.label, works: g.works, share: g.share, oaShare: g.oa_share, medianApc: g.median_apc_usd, apcCoverage: g.apc_coverage, apcN: g.apc_n })) }],
+      });
+    }
+
+    const annual = data.annual || [];
+    if (!annual.length) {
+      emptyChart("frontier-pe-oa-chart");
+    } else {
+      mountChart("frontier-pe-oa-chart", {
+        tooltip: {
+          trigger: "axis",
+          formatter: (items) => {
+            const year = annual.find((r) => String(r.year) === String(items[0]?.axisValue));
+            if (!year) return "";
+            return `<b>${esc(year.year)}</b><br/>论文样本：${fmt(year.total)}<br/>APC 已披露：${fmt(year.apc_n)} / ${fmt(year.total)}<br/>Diamond OA：${pct(year.diamond)}<br/>Gold OA：${pct(year.gold)}<br/>Hybrid OA：${pct(year.hybrid)}<br/>Green OA：${pct(year.green)}<br/>Bronze OA：${pct(year.bronze)}<br/>闭源订阅：${pct(year.closed)}<br/>中位 APC：${year.median_apc_usd != null ? `$${fmt(year.median_apc_usd)}` : "—"}`;
+          },
+        },
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: 10 } },
+        grid: { left: mob ? 38 : 44, right: mob ? 44 : 54, top: 36, bottom: 24 },
+        xAxis: { type: "category", data: annual.map((r) => r.year), axisLabel: { fontSize: mob ? 10 : 11 } },
+        yAxis: [
+          { type: "value", name: "占比%", max: 100, nameTextStyle: { fontSize: 10 }, axisLabel: { formatter: "{value}%", fontSize: 10 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+          { type: "value", name: "APC($)", nameTextStyle: { fontSize: 10 }, axisLabel: { formatter: (v) => `$${compactAxis(v)}`, fontSize: 10 }, splitLine: { show: false } },
+        ],
+        series: [
+          ...([
+            ["diamond", "Diamond OA", PALETTE.teal],
+            ["gold", "Gold OA", "#d97706"],
+            ["hybrid", "Hybrid OA", "#65a30d"],
+            ["green", "Green OA", "#0d9488"],
+            ["bronze", "Bronze OA", "#a16207"],
+            ["closed", "闭源订阅", "#78716c"],
+          ].map(([key, label, color]) => ({
+            name: label,
+            type: "bar",
+            stack: "oa",
+            barMaxWidth: 28,
+            itemStyle: { color },
+            data: annual.map((r) => Number((r[key] * 100).toFixed(1))),
+          }))),
+          { name: "中位 APC", type: "line", yAxisIndex: 1, connectNulls: true, lineStyle: { width: 2.5, type: "dashed" }, itemStyle: { color: PALETTE.accent }, data: annual.map((r) => r.median_apc_usd != null ? Math.round(r.median_apc_usd) : null) },
+        ],
+      });
+    }
+
+    const graph = flows.graph || {};
+    $("frontier-pe-flow-cap-note").textContent = graph.capped ? " 当前仅显示事件数最多的前 30 条连线。" : "";
+    if (!(graph.links || []).length) {
+      emptyChart("frontier-pe-flow-chart", "当前账本暂无已完成的资本转移事件。");
+    } else {
+      mountChart("frontier-pe-flow-chart", {
+        tooltip: { trigger: "item", formatter: (p) => p.dataType === "edge" ? `${esc(p.data.source)} → ${esc(p.data.target)}<br/>实际转移事件：${fmt(p.data.value)} 笔` : esc(p.name) },
+        series: [{ type: "sankey", left: mob ? 8 : 14, right: mob ? 8 : 18, top: 14, bottom: 14, nodeAlign: "justify", nodeGap: 12, nodeWidth: 14, label: { fontSize: mob ? 9 : 10, color: "#374151" }, lineStyle: { color: "gradient", opacity: 0.35 }, emphasis: { focus: "adjacency" }, data: graph.nodes.map((name) => ({ name })), links: graph.links.map((link) => ({ source: link.source, target: link.destination, value: link.events })) }],
+      });
+    }
+
+    const byType = (flows.by_type || []).slice().reverse();
+    if (!byType.length) {
+      emptyChart("frontier-pe-flow-type-chart");
+    } else {
+      mountChart("frontier-pe-flow-type-chart", {
+        tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+        grid: { left: mob ? 96 : 120, right: 20, top: 14, bottom: 28 },
+        xAxis: { type: "value", axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { color: "#f1efe9" } } },
+        yAxis: { type: "category", data: byType.map((r) => mob ? r.flow_type.slice(0, 8) : r.flow_type), axisLabel: { fontSize: mob ? 10 : 11 } },
+        series: [
+          { name: "已完成/签约", type: "bar", stack: "events", itemStyle: { color: PALETTE.accent }, data: byType.map((r) => r.completed_events) },
+          { name: "拟议/终止", type: "bar", stack: "events", itemStyle: { color: "#d6c7b8" }, data: byType.map((r) => Math.max(0, r.events - r.completed_events)) },
+        ],
+      });
+    }
+  }
+
   // ==================== View Switcher ====================
   function switchView(view) {
     if (state.view && state.view !== view) {
@@ -2552,7 +2797,7 @@
     if (view === "jstage") loadJstage(state.jstagePage || 1);
   }
 
-  // ==================== View 9: Japan J-STAGE Database ====================
+  // ==================== View 10: Japan J-STAGE Database ====================
   function jstageParams(extra = {}) {
     const p = new URLSearchParams({
       from_year: $("frontier-from")?.value || "2016",
@@ -3060,6 +3305,12 @@
       if (srcEl) {
         if (state.vipLocked) return notifyVipRequired("期刊论文下钻");
         openWorksList(srcEl.dataset.drillTitle || "期刊文献", params({ source_id: srcEl.dataset.drillSource, per_page: 100 }).toString());
+        return;
+      }
+      const pubEl = e.target.closest("[data-drill-publisher]");
+      if (pubEl) {
+        if (state.vipLocked) return notifyVipRequired("出版商论文下钻");
+        openWorksList(pubEl.dataset.drillTitle || "出版商文献", params({ publisher_name: pubEl.dataset.drillPublisher, per_page: 100 }).toString());
         return;
       }
       const topEl = e.target.closest("[data-drill-topic]");
@@ -4051,5 +4302,5 @@
     switchView(state.view);
   }
 
-  window.FrontierWorkspace = { mount, switchView, openWork, openAuthor, refreshAuth, closeDrawers, disposeCharts: disposeAllCharts };
+  window.FrontierWorkspace = { mount, switchView, mountPublisherEconomics, openWork, openAuthor, refreshAuth, closeDrawers, disposeCharts: disposeAllCharts };
 })();

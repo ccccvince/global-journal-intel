@@ -414,6 +414,7 @@
           <div class="inst-nav-dropdown">
             <button type="button" onclick="switchMainTab('publisher_hub'); switchPubSub('radar');">行业动态</button>
             <button type="button" onclick="switchMainTab('publisher_hub'); switchPubSub('publishers');">出版商与板块</button>
+            <button type="button" onclick="openPublisherCapital()">国际出版商资本流动</button>
             <button type="button" onclick="switchMainTab('publisher_hub'); switchPubSub('china_drama');">短剧业务格局</button>
             <button type="button" onclick="switchMainTab('publisher_hub'); switchPubSub('web_fiction');">网文业务格局</button>
             <button type="button" onclick="switchMainTab('publisher_hub'); switchPubSub('gaming');">游戏业务格局</button>
@@ -671,6 +672,7 @@
             <button data-pub-sub="radar" class="pub-sub-btn pub-sub-active pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">行业动态</button>
             <button type="button" class="pb-3 font-semibold text-[#002147]" onclick="switchMainTab('economics')">出版经济</button>
             <button data-pub-sub="publishers" class="pub-sub-btn pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">出版商与板块 (<span id="pub-tab-count">54</span>)</button>
+            <button data-pub-sub="publisher_capital" class="pub-sub-btn pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">国际出版商资本流动</button>
             <button data-pub-sub="china_drama" class="pub-sub-btn pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">短剧业务</button>
             <button data-pub-sub="web_fiction" class="pub-sub-btn pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">网文业务</button>
             <button data-pub-sub="gaming" class="pub-sub-btn pb-3 whitespace-nowrap text-[#4b5563] hover:text-[#002147]">游戏业务</button>
@@ -681,6 +683,110 @@
       </div>
 
       <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+
+        <!-- Publisher capital flows: independent from the research workspace -->
+        <div id="pub-sub-publisher_capital" class="pub-sub-panel hidden space-y-4 sm:space-y-5">
+          <div class="frontier-caveat-banner bg-[#fffbeb] border border-amber-200 px-3.5 py-3 text-xs text-stone-800 leading-relaxed">
+            <span class="font-bold text-[#92400e]">先读口径：</span>
+            本页以<strong>国际出版企业的资本流动</strong>为主：谁出资、谁取得股权或资产、使用何种金融工具、是否完成。资本事件独立于论文筛选；金额按原币和口径分列。下方研究语料与 OA/APC 仅作辅助证据，不代表全球市场份额。
+          </div>
+
+          <div class="border-t border-[#e5e2dc] pt-4 sm:pt-5">
+            <div class="flex flex-wrap items-end justify-between gap-2 mb-3">
+              <div>
+                <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CAPITAL FLOW LEDGER</div>
+                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">国际出版企业资本流动</h3>
+                <p class="text-xs text-stone-500 mt-1">覆盖并购控股、少数股权投资、增资、合并、剥离、回购、IPO 与债务融资。事件独立于论文研究筛选，已完成与拟议/终止分开。</p>
+              </div>
+            </div>
+            <div id="frontier-pe-capital-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3"></div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <div class="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h4 class="font-editorial text-sm font-bold text-[#1c1917]">出版企业资本行为一览</h4>
+                  <p class="text-[11px] text-stone-400 mt-0.5">以资本事件的出资/融资企业为主体，汇总其最新交易、金融工具、对手方与分口径金额；不是企业实力排名。</p>
+                </div>
+                <span id="frontier-pe-enterprise-total" class="text-[11px] text-stone-400 font-mono"></span>
+              </div>
+              <div class="overflow-x-auto -mx-1 px-1 mt-3"><table class="w-full min-w-[1100px] text-xs" id="frontier-pe-enterprise-table"></table></div>
+            </div>
+            <div class="grid lg:grid-cols-2 gap-4 mt-4">
+              <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+                <h4 class="font-editorial text-sm font-bold text-[#1c1917]">企业间已完成资本转移网络</h4>
+                <p class="text-[11px] text-stone-400 mt-0.5">连线粗细表示实际转移事件数，不表示金额；授信协议不计入，一笔交易只计一次。<span id="frontier-pe-flow-cap-note"></span></p>
+                <div id="frontier-pe-flow-chart" class="h-80 sm:h-96 mt-3 w-full"></div>
+              </div>
+              <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+                <h4 class="font-editorial text-sm font-bold text-[#1c1917]">按资本工具查看</h4>
+                <p class="text-[11px] text-stone-400 mt-0.5">区分控股权收购、少数股权投资、IPO 与债务融资，避免把不同金融工具当作同一种钱。</p>
+                <div id="frontier-pe-flow-type-chart" class="h-80 sm:h-96 mt-3 w-full"></div>
+              </div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 mt-4">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">资本流向台账</h4>
+              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">日期为披露、签约或交割日，以原始来源为准；金额单位为百万原币。</p>
+              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[960px] text-xs" id="frontier-pe-flow-table"></table></div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 mt-4">
+              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">同币种、同口径金额合计</h4>
+              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">仅汇总已完成且金额已披露的事件；按币种、资本工具与口径分开。授信额度、交易对价与融资净额不相加。</p>
+              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[520px] text-xs" id="frontier-pe-amount-table"></table></div>
+            </div>
+          </div>
+
+          <div class="border-t border-[#e5e2dc] pt-4 sm:pt-5">
+            <div class="mb-3">
+              <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#002147] uppercase">RESEARCH CORPUS CONTEXT</div>
+              <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">研究语料辅助证据</h3>
+              <p class="text-xs text-stone-500 mt-1">以下内容使用固定的 2016–2026 年论文参照切片，只用于观察出版学研究中的出版商与 OA/APC 结构，不代表企业资本规模或全球市场份额。</p>
+            </div>
+            <div id="frontier-pe-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3"></div>
+            <div class="grid lg:grid-cols-2 gap-4 mt-4">
+              <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">出版商阵营的研究语料画像</h3>
+                <p class="text-[11px] text-stone-400 mt-0.5">条形为当前筛选后的论文数；悬浮查看 OA 占比、APC 覆盖与中位价格。下方出版商表可点击下钻证据论文。</p>
+                <div id="frontier-pe-group-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+              </div>
+              <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+                <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">OA 模式组合与 APC 价格演进</h3>
+                <p class="text-[11px] text-stone-400 mt-0.5">左轴为六类模式占比（堆叠合计 100%），右轴为元数据已披露 APC 的中位数；悬浮核对每年 apc_n。</p>
+                <div id="frontier-pe-oa-chart" class="h-72 sm:h-80 mt-3 w-full"></div>
+              </div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 mt-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">出版商画像与议题专长</h3>
+                  <p class="text-[11px] text-stone-400 mt-0.5">按当前切片论文数排序，仅显示前 30 家；小样本不作经营表现排名。点击整行下钻。</p>
+                </div>
+                <span id="frontier-pe-publisher-total" class="text-[11px] text-stone-400 font-mono"></span>
+              </div>
+              <div class="overflow-x-auto -mx-1 px-1 mt-3"><table class="w-full min-w-[760px] text-xs" id="frontier-pe-publisher-table"></table></div>
+            </div>
+          </div>
+
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">经济事件时间轴</h3>
+              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">含授权、费用协议与组织调整；每条均可回溯至原始披露。</p>
+              <div id="frontier-pe-events" class="space-y-2.5"></div>
+            </div>
+            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
+              <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">企业分部财务数据</h3>
+              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">按企业财年展示；估算项单独标注，不与论文发表年份直接对齐。<span id="frontier-pe-financial-note"></span></p>
+              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[520px] text-xs" id="frontier-pe-financials"></table></div>
+            </div>
+          </div>
+
+          <details class="bg-white border border-[#e5e2dc] rounded">
+            <summary class="px-3.5 py-2.5 cursor-pointer text-xs font-semibold text-[#1c1917] hover:bg-stone-50">方法、解释边界与可复用字段</summary>
+            <div class="px-3.5 pb-3.5 pt-2 border-t border-stone-200 text-xs text-stone-600 leading-relaxed">
+              <ul id="frontier-pe-method" class="space-y-1.5"></ul>
+              <p class="mt-3 text-stone-500">建议引用路径：资本流向台账 → 对应企业原始财报/公告 → 企业分部财务 → 研究语料中的出版商/OA/APC 结构 → 研究问题。不要用“某出版商论文多”推断“其市场份额高”。</p>
+            </div>
+          </details>
+        </div>
+
 
         <!-- SUB 1: 行业动态 (Radar) -->
         <div id="pub-sub-radar" class="pub-sub-panel space-y-4">
@@ -1056,7 +1162,7 @@
         </div>
       </div>
 
-      <!-- 8 Sub-View Navigation (Aligned strictly to max-w-7xl container; Sticky on Mobile & Desktop) -->
+      <!-- 10 Sub-View Navigation (Aligned strictly to max-w-7xl container; Sticky on Mobile & Desktop) -->
       <div class="sticky top-0 lg:top-[48px] z-20 bg-white border-b border-[#d1d5db]">
         <div class="max-w-7xl mx-auto px-3 sm:px-6">
           <div class="py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
@@ -1700,7 +1806,7 @@
           </div>
         </div>
 
-        <!-- View 9: Japan J-STAGE Database (merged into International workspace) -->
+        <!-- View 10: Japan J-STAGE Database (merged into International workspace) -->
         <div id="frontier-view-jstage" class="frontier-view hidden space-y-3">
           <div id="jstage-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
 
@@ -3350,6 +3456,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261224_eco1"></script>
+  <script src="/static/app.js?v=20261226_pe3"></script>
 </body>
 </html>

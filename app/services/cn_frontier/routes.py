@@ -63,8 +63,12 @@ def cn_frontier_meta(request: Request) -> Dict[str, Any]:
     meta["sync_status"] = {
         "running": bool(st.get("running")),
         "phase": st.get("phase") or "idle",
+        "status": st.get("status") or "IDLE",
         "journals_done": int(st.get("journals_done") or 0),
         "journals_total": int(st.get("journals_total") or 0),
+        "error_count": len(st.get("errors") or []),
+        "last_error": st.get("last_error") or "",
+        "finished_at": st.get("finished_at") or "",
     }
     return meta
 
