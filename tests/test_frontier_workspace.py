@@ -372,7 +372,12 @@ def run_all_tests() -> None:
             raw = client.get(capital, params={**filters, "export": "xlsx"})
             book = load_workbook(io.BytesIO(raw.content), read_only=True)
             header, values = list(book.active.values)
+            assert "方法与边界" in book.sheetnames
             book.close()
+            scoped = client.get(capital, params=dict(from_year=2019, to_year=2019, country="FR", theme="china-outbound")).json()
+            assert any(r["event_id"] == "cspm-edp" for r in scoped["flows"])
+            assert all(r["year"] == 2019 and "china-outbound" in r["themes"] for r in scoped["flows"])
+            assert client.get(capital, params=dict(from_year=2024, to_year=2021)).status_code == 400
             assert dict(zip(header, values))["金额（百万原币）"] == 385.697545
             unknown = client.get(capital, params={"query": "Atlantis Press"}).json()
             assert unknown["flows"][0]["amount"] is None and not unknown["amount_totals"]

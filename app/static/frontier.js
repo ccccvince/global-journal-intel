@@ -2578,6 +2578,15 @@
     if (!firm) return;
     const rows = all.flows.filter(row => row.enterprise === name);
     const sectors = [...new Set(rows.map(row => row.sector))];
+    const profile = firm.profile;
+    const background = profile ? `
+      <strong>企业背景与控制关系</strong>
+      <p>${esc(profile.listing)}<br>${esc(profile.ownership)}</p>
+      <p>${esc(profile.business)}</p>
+      <p>${esc(profile.profile_note)}</p>
+      <p>资料以各来源披露时点为准。</p>
+      <p>${profile.sources.map(source => capitalSource({ url: source.url, source_name: source.label })).join("　")}</p>
+    ` : "";
     const totals = firm.amount_totals.map(row =>
       `<div>${esc(row.flow_type)} · ${esc(row.basis)}　${esc(row.currency)} ${capitalAmount(row.total_amount_m)} 百万（${row.events} 笔）</div>`
     );
@@ -2590,6 +2599,7 @@
     $("cap-name").textContent = name + " · 资本档案";
     $("cap-history").innerHTML = `
       <p>${esc(firm.market)}　${esc(sectors.join("、"))}　${rows.at(-1).year} 至 ${rows[0].year} 年</p>
+      ${background}
       <b>全部记录 ${rows.length} 笔，已完成 ${firm.completed_count} 笔，计入流向图 ${firm.transfer_count} 笔</b>
       <p>按主体列出全部历史，不受当前筛选限制。金额单位为百万原币。</p>
       ${totals.join("") || "暂无可加总金额"}
@@ -2600,7 +2610,7 @@
         <small>${esc(row.day)}　${esc(row.flow_type)} · ${esc(row.status)}　${esc(row.sector)}</small>
         <strong>${esc(row.target)}　${capitalPrice(row)} · ${esc(row.basis)}</strong>
         <p>出资方　${esc(row.source)}　　交易对手方　${esc(row.party)}</p>
-        <p>${esc(row.detail)}</p>${capitalSource(row)}
+        ${capitalDetails(row, all.theme_labels)}${capitalSource(row)}
       </article>`).join("")}`;
     $("cap-profile").showModal();
   }
@@ -2628,6 +2638,15 @@
     render();
   }
 
+  function capitalDetails(row, labels) {
+    const topics = row.themes.map(code => labels[code]).filter(Boolean);
+    return `<p>${esc(row.detail)}</p>
+      ${row.target_market ? `<p>标的所在地区　${esc(row.target_market)}</p>` : ""}
+      ${topics.length ? `<p>研究专题　${esc(topics.join("、"))}</p>` : ""}
+      ${row.question ? `<p>研究问题　${esc(row.question)}</p>` : ""}
+      ${row.steps.map(step => `<p>${capitalSource({ source_name: step.when, url: step.url })}　${esc(step.note)}</p>`).join("")}`;
+  }
+
   function renderCapitalTables(data) {
     $("frontier-pe-enterprise-total").textContent = "点击企业名称查看全部历史。表内数字按当前筛选统计。";
     capitalTable("frontier-pe-enterprise-table", "cap-firms-pages",
@@ -2642,7 +2661,7 @@
       ["日期", "标的与交易说明", "出资方", "接受方", "交易对手方", "状态", "金额", "口径", "来源"],
       data.flows, row => `<tr>
         <td>${esc(row.day)}<br><small>${esc(row.flow_type)}</small></td>
-        <td><details><summary>${esc(row.target)}</summary><p>${esc(row.detail)}</p></details>${esc(row.sector)}</td>
+        <td><details><summary>${esc(row.target)}</summary>${capitalDetails(row, data.theme_labels)}</details>${esc(row.sector)}</td>
         <td>${esc(row.source)}</td><td>${esc(row.destination)}</td><td>${esc(row.party)}</td>
         <td>${esc(row.status)}${row.basis === "授信额度" ? "（授信）" : ""}</td>
         <td class="cap-number">${capitalPrice(row)}</td><td>${esc(row.basis)}</td>
@@ -2669,7 +2688,7 @@
       const metric = select.value;
       const shown = metric ? completed.filter(row => row.amount != null && unit(row) === metric) : completed;
       const note = $("frontier-pe-flow-cap-note");
-      note.textContent = `计入 ${shown.length} 笔已完成交易，排除授信额度。` +
+      note.textContent = `计入 ${shown.length} 笔已完成交易，排除授信额度和内部整合。` +
         (metric ? "金额以百万原币计，缺失金额已排除。" : "每笔交易等宽，含未列金额的交易。") +
         "收购连至标的企业，剥离连至卖方。";
       if (!shown.length) {
@@ -2744,7 +2763,7 @@
     const stats = [
       ["资本事件", fmt(s.event_count), "含拟议、已披露及终止事件"],
       ["企业主体", fmt(data.enterprises_total ?? data.enterprises.length), "按出资或融资主体统计"],
-      ["已完成转移", fmt(s.completed_transfer_count), `完成或签约 ${s.completed_count} 笔，含授信 ${s.completed_facility_count} 笔`],
+      ["已完成转移", fmt(s.completed_transfer_count), `完成或签约 ${s.completed_count} 笔，含授信和内部整合 ${s.completed_count - s.completed_transfer_count} 笔`],
       ["金额记录率", pct(s.disclosure_rate), `${s.undisclosed_amount_count} 笔未列金额`],
     ];
     $("frontier-pe-capital-kpis").innerHTML = stats.map(([title, value, note]) =>
@@ -2785,7 +2804,7 @@
     const form = $("cap-filter");
     const years = all.flows.map(row => row.year).filter(Boolean);
     const period = years.length ? `${Math.min(...years)} 至 ${Math.max(...years)} 年 · ` : "";
-    $("cap-coverage").textContent = period + "人工整理的公开交易样本。地区按企业主体归类，未列金额表示本台账暂无可比金额。";
+    $("cap-coverage").textContent = period + "人工整理的公开交易样本。涉及地区按主体或标的匹配，部分标的地区待核实。专题可多选归类，未列金额不计入合计。";
     form.hidden = locked;
     $("frontier-pe-enterprise-table").onclick = event => {
       const button = event.target.closest("[data-firm]");
@@ -2796,11 +2815,16 @@
       return;
     }
     for (const select of form.querySelectorAll("select")) {
-      const key = select.name === "instrument" ? "kind" : select.name;
-      const options = [...new Set(all.flows.map(row => row[key]).filter(Boolean))];
+      const fields = { instrument: "kind", from_year: "year", to_year: "year" };
+      const key = fields[select.name] || select.name;
+      let values = all.flows.map(row => row[key]);
+      if (key === "theme") values = Object.keys(all.theme_labels);
+      if (key === "country") values = all.flows.flatMap(row => [row.market, row.target_market]);
+      const options = [...new Set(values.filter(Boolean))];
+      if (select.name === "from_year") options.reverse();
       if (key !== "year") options.sort((a, b) => a.localeCompare(b, "zh-CN"));
       const chosen = select.value;
-      select.replaceChildren(new Option("全部", "", true), ...options.map(value => new Option(value, value)));
+      select.replaceChildren(new Option("全部", "", true), ...options.map(value => new Option(key === "theme" ? all.theme_labels[value] : value, value)));
       if (options.some(value => String(value) === chosen)) select.value = chosen;
     }
     const expand = $("cap-expand");
@@ -2826,6 +2850,11 @@
       $("cap-downloads").hidden = true;
       return runViewLoad("capital_filters", async ({ signal, isStale }) => {
         try {
+          if (params.get("from_year") && params.get("to_year") && params.get("from_year") > params.get("to_year")) {
+            $("cap-status").textContent = "起始年份不能晚于结束年份，请调整年份。";
+            $("cap-results").hidden = true;
+            return;
+          }
           const result = params.size ? await api(capitalEndpoint + "?" + params, { signal }) : all;
           if (isStale()) return;
           for (const [id, format] of [["cap-csv", "csv"], ["cap-excel", "xlsx"]]) {

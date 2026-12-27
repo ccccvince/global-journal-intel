@@ -55,6 +55,9 @@ class Event(BaseModel):
     sector: Literal["学术出版", "大众出版", "教育出版", "科研与技术平台"]
     kind: Literal["收购", "增资", "投资", "合并", "剥离", "回购", "IPO", "融资", "授权收入", "内部整合", "费用协议", "解约费", "经营结果"]
     status: Literal["已完成", "已终止", "已披露", "拟议"]
+    group_country: str = Field(default="", pattern=r"^[A-Z]{2}$|^$")
+    target_country: str = Field(default="", pattern=r"^[A-Z]{2}$|^$")
+    themes: list[Literal["concentration", "open-access", "research-infrastructure", "private-equity", "generative-ai", "divestiture", "china-outbound"]] = Field(default_factory=list)
     currency: Literal["USD", "EUR", "GBP", "CNY", "JPY", "HKD", ""] = ""
     amount: float | None = Field(default=None, gt=0, le=1e10)
     basis: Literal["交易对价", "现金净额", "拟议价格", "融资净额", "授信额度", "投资额", "增资额", "合并对价", "剥离对价", "回购金额", "收入", "解约费", "未披露", "不适用"]
@@ -72,9 +75,10 @@ class Event(BaseModel):
         has_value = self.amount is not None
         if has_value != bool(self.currency) or has_value != (self.basis not in {"未披露", "不适用"}):
             raise ValueError("请同时核对金额、币种与计量口径，未知金额应当留空")
-        if self.basis in {"交易对价", "现金净额", "投资额", "增资额", "合并对价", "剥离对价", "回购金额"}:
-            if self.status != "已完成" or self.kind not in {"收购", "投资", "增资", "合并", "剥离", "回购"}:
-                raise ValueError("仅已完成的股权或资产交易可计入交易对价、投资额或回购金额")
+        if self.basis in {"交易对价", "现金净额", "投资额", "增资额", "合并对价", "剥离对价", "回购金额"} and (
+            self.status != "已完成" or self.kind not in {"收购", "投资", "增资", "合并", "剥离", "回购"}
+        ):
+            raise ValueError("仅已完成的股权或资产交易可计入交易对价、投资额或回购金额")
         if self.basis == "融资净额" and (self.status != "已完成" or self.kind not in {"IPO", "增资", "融资"}):
             raise ValueError("仅已完成的 IPO、增资或融资可计入融资净额")
         if self.basis == "授信额度" and self.kind != "融资":
@@ -84,9 +88,7 @@ class Event(BaseModel):
         if self.kind == "收购" and self.status == "已完成" and self.basis not in {"交易对价", "现金净额", "未披露"}:
             raise ValueError("已完成收购请注明对价、现金净额或未披露")
         if self.kind in CAPITAL_COMPLETED_BASES:
-            allowed = {"拟议价格", "未披露"}
-            if self.status == "已完成":
-                allowed = CAPITAL_COMPLETED_BASES[self.kind] | {"未披露"}
+            allowed = CAPITAL_COMPLETED_BASES[self.kind] | {"未披露"} if self.status == "已完成" else {"拟议价格", "未披露"}
             if self.status != "已完成" and self.kind == "融资":
                 allowed.add("授信额度")
             if self.basis not in allowed:
@@ -113,6 +115,12 @@ def _current(conn, include_withdrawn=False):
     """):
         items[row["event_id"]] = dict(json.loads(row["payload"]), version=row["version"],
                                       withdrawn=bool(row["withdrawn"]), updated=row["updated"])
+    # Earlier revisions predate country and theme metadata.
+    for key, item in items.items():
+        seed = SEEDS.get(key, {})
+        if seed.get("group") == item["group"] and seed.get("target") == item["target"]:
+            for field in ("group_country", "target_country", "themes"):
+                item.setdefault(field, seed.get(field))
     return sorted((v for v in items.values() if include_withdrawn or not v["withdrawn"]),
                   key=lambda e: (e["day"], e["id"]), reverse=True)
 
@@ -144,6 +152,17 @@ def ledger(admin=False):
     return {"events": events, "market": DATA["market"], "topics": {
         k: {"label": v[0], **DATA["research"][k]} for k, v in TOPICS.items()
     }, "edition": DATA["edition"]}
+
+
+CAPITAL_THEMES = {
+    "concentration": "出版市场集中化",
+    "open-access": "开放获取商业化",
+    "research-infrastructure": "科研基础设施控制",
+    "private-equity": "私募股权进入出版业",
+    "generative-ai": "生成式人工智能",
+    "divestiture": "出版集团业务剥离",
+    "china-outbound": "中国出版资本国际化",
+}
 
 
 # The two corpora use the same reviewed workspaces' inclusion / duplicate rules.

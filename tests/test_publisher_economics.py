@@ -94,12 +94,13 @@ def test_capital_flow_direction_counterparty_and_instrument_distinctions():
     assert by_id["divest"]["destination"] == "收购方"
     assert by_id["divest"]["is_equity"] is False
     assert by_id["internal"]["direction"] == "集团内部划转"
+    assert by_id["internal"]["cash_transfer_completed"] is False
     assert "拟议" in by_id["proposed"]["direction"]
 
     summary = flows["summary"]
     assert summary["event_count"] == 7
     assert summary["completed_count"] == 6
-    assert summary["completed_transfer_count"] == 5
+    assert summary["completed_transfer_count"] == 4
     assert summary["completed_facility_count"] == 1
     assert summary["equity_count"] == 4
     assert summary["debt_count"] == 1
@@ -107,15 +108,15 @@ def test_capital_flow_direction_counterparty_and_instrument_distinctions():
     assert enterprise["enterprise"] == "收购方"
     assert enterprise["event_count"] == 7
     assert enterprise["completed_count"] == 6
-    assert enterprise["transfer_count"] == 5
+    assert enterprise["transfer_count"] == 4
     assert enterprise["outbound_count"] == 4
     assert enterprise["inbound_count"] == 3
     assert enterprise["equity_count"] == 4 and enterprise["debt_count"] == 1
     assert enterprise["latest_day"] == "2026-01-15"
     assert "卖方股东" in enterprise["counterparties"]
     assert flows["graph"]["metric"] == "已完成资本转移事件数（不含授信额度，不是金额）"
-    assert sum(link["events"] for link in flows["graph"]["links"]) == 5
-    assert all(link["source"] != "收购方" or link["destination"] != "标的公司" or link["events"] == 2 for link in flows["graph"]["links"])
+    assert sum(link["events"] for link in flows["graph"]["links"]) == 4
+    assert all(link["source"] != "收购方" or link["destination"] != "标的公司" or link["events"] == 1 for link in flows["graph"]["links"])
 
 
 def test_amount_totals_never_mix_currency_basis_or_unfinished_events():
@@ -143,6 +144,37 @@ def test_amount_totals_never_mix_currency_basis_or_unfinished_events():
     assert all(row["flow_type"] for row in totals.values())
     assert not any(row["basis"] == "未披露" for row in totals.values())
     assert flows["summary"]["disclosure_rate"] == round(8 / 9, 4)
+
+
+def test_completed_event_may_have_undisclosed_amount():
+    from app.services.economics import Event
+
+    item = event("unknown-price", "收购", amount=None, currency="", basis="未披露")
+    item.update(group="买方", target="标的", sector="学术出版", topic="ownership", detail="收购已完成但交易对价未公开披露。", question="未披露对价是否影响集中度研究？")
+    parsed = Event.model_validate(item)
+    assert parsed.amount is None and parsed.basis == "未披露"
+
+
+def test_capital_export_neutralizes_spreadsheet_formulas():
+    from app.services.frontier.routes import _safe_csv_value
+
+    for value in ("=HYPERLINK(\"https://example.com\")", "+SUM(A1)", "-1", "@SUM(A1)", "\t=1"):
+        assert _safe_csv_value(value).startswith("'")
+    assert _safe_csv_value("正常文本") == "正常文本"
+
+
+def test_reviewed_capital_dataset_scale_and_profile_coverage():
+    from app.services.economics import DATA, Event
+    from app.services.frontier.publisher_economics import PROFILES
+
+    events = [Event.model_validate(item).model_dump(mode="json") for item in DATA["events"]]
+    assert len(events) >= 100
+    assert len({item["id"] for item in events}) == len(events)
+    groups = {item["group"] for item in events}
+    assert len(groups) >= 30
+    assert set(PROFILES) <= groups
+    assert all(profile["sources"] for profile in PROFILES.values())
+    assert all(item["url"].startswith(("http://", "https://")) for item in events)
 
 
 def test_preview_sanitizer_preserves_totals_but_removes_full_aggregates():

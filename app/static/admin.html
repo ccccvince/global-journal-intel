@@ -1116,6 +1116,11 @@
       editor.onsubmit=async ev=>{
         ev.preventDefault();
         const item=Object.fromEntries(new FormData(editor));
+        if (current) {
+          if (current.group === item.group) item.group_country = current.group_country || "";
+          if (current.target === item.target) item.target_country = current.target_country || "";
+          if (current.group === item.group && current.target === item.target) item.themes = current.themes || [];
+        }
         item.id=current?.id||"evt-"+crypto.randomUUID();
         item.amount=item.amount===""?null:Number(item.amount);
         item.steps=Array.from(steps.children,row=>Object.fromEntries(Array.from(row.querySelectorAll("[data-part]"),i=>[i.dataset.part,i.value])));

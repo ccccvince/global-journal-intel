@@ -1,0 +1,1108 @@
+{
+  "profiles": [
+    {
+      "name": "威立 Wiley",
+      "aliases": [
+        "Wiley",
+        "John Wiley & Sons",
+        "约翰威立国际出版公司"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "纽约证券交易所：WLY（A 类）；WLYB（B 类）",
+      "ownership": "公众公司；无单一控股股东，主要机构持有人及持股比例应以最新监管申报为准。",
+      "business": "学术出版、科研软件、出版服务、教育课程与测评。",
+      "profile_note": "账本记录再融资、内容授权、内容与出版技术收购以及教育服务剥离，呈现业务组合与融资安排；这些记录本身不能证明收入、市场影响或协同效应的因果变化。",
+      "sources": [
+        {
+          "label": "Wiley 向 SEC 提交的 2026 财年年报",
+          "url": "https://www.sec.gov/Archives/edgar/data/107140/000162828026045111/jwa-20260430.htm"
+        },
+        {
+          "label": "Wiley 向 SEC 提交的 2024 年 Form 10-Q",
+          "url": "https://www.sec.gov/Archives/edgar/data/107140/000010714024000029/R12.htm"
+        }
+      ]
+    },
+    {
+      "name": "MDPI",
+      "aliases": [
+        "Multidisciplinary Digital Publishing Institute",
+        "MDPI AG",
+        "瑞士MDPI出版社"
+      ],
+      "country": "CH",
+      "region": "欧洲",
+      "listing": "非上市",
+      "ownership": "非上市出版企业；MDPI AG 当前股东名单与持股比例未完整官方披露，Shu-Kun Lin 为创始人兼董事会主席，最终控制关系须以公司正式披露为准。",
+      "business": "开放获取期刊出版与学术内容平台。",
+      "profile_note": "账本记录其对 PAGEPress 的收购，用于观察开放获取出版组合的扩张；仅凭公告不能判断整合成效或市场竞争后果，不作因果推断。",
+      "sources": [
+        {
+          "label": "MDPI 官方收购 PAGEPress 公告",
+          "url": "https://www.mdpi.com/news/19581"
+        },
+        {
+          "label": "MDPI 董事会介绍",
+          "url": "https://www.mdpi.com/about/board"
+        }
+      ]
+    },
+    {
+      "name": "Digital Science",
+      "aliases": [
+        "Digital Science Holdings",
+        "数字科学公司"
+      ],
+      "country": "DE",
+      "region": "欧洲",
+      "listing": "Holtzbrinck 集团旗下科研技术业务，非独立上市主体",
+      "ownership": "官方年报将其列为 Holtzbrinck company；Holtzbrinck 为德国家族持有集团，各产品通过旗下运营公司持有和提供。",
+      "business": "科研写作、文献管理、语义技术、研究者服务与出版技术平台。",
+      "profile_note": "账本记录科研写作、语义技术、作者服务与 AI 工具的投资及收购，呈现科研工作流产品组合形成；交易链条本身不能证明用户规模、市场绩效或因果影响。",
+      "sources": [
+        {
+          "label": "Digital Science 2025 年年报",
+          "url": "https://www.digital-science.com/wp-content/uploads/2026/10/digital-science-annual-report-2025.pdf"
+        },
+        {
+          "label": "Digital Science 收购 metaphacts",
+          "url": "https://www.digital-science.com/press-releases/digital-science-acquires-metaphacts"
+        },
+        {
+          "label": "Digital Science 收购 Writefull",
+          "url": "https://www.digital-science.com/press-releases/digital-science-acquires-writefull/"
+        }
+      ]
+    },
+    {
+      "name": "科睿唯安",
+      "aliases": [
+        "Clarivate",
+        "Clarivate Analytics",
+        "Clarivate PLC"
+      ],
+      "country": "JE",
+      "region": "欧洲",
+      "listing": "纽约证券交易所：CLVT",
+      "ownership": "Jersey 注册的上市公司，主要办公地位于伦敦；主要实益股东包括 Leonard Green & Partners、Clarkston Capital、Exor 与 Onex 等，具体持股以最新申报为准。",
+      "business": "科研信息、引文索引、专利与知识产权情报、学术数据库和图书馆系统。",
+      "profile_note": "账本记录科研信息、知识产权与生命科学数据资产收购及生命科学部门剥离，呈现业务组合调整；交易本身不能证明市场进入壁垒、经营绩效或因果影响。",
+      "sources": [
+        {
+          "label": "Clarivate 2025 财年 Form 10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1764046/000176404626000019/clvt-20251231.htm"
+        },
+        {
+          "label": "Clarivate 2026 年代理声明",
+          "url": "https://www.sec.gov/Archives/edgar/data/1764046/000176404626000046/clvt-20260401.htm"
+        },
+        {
+          "label": "Clarivate 生命科学部门剥离完成公告",
+          "url": "https://www.sec.gov/Archives/edgar/data/1764046/000176404626000117/clvt-20261006.htm"
+        }
+      ]
+    },
+    {
+      "name": "中国科传",
+      "aliases": [
+        "China Science Publishing & Media",
+        "CSPM",
+        "中国科技出版传媒股份有限公司",
+        "科学出版社"
+      ],
+      "country": "CN",
+      "region": "中国",
+      "listing": "上海证券交易所：601858",
+      "ownership": "中国科学院体系控股的上市公司；经中国科技出版传媒集团及中国科学院控股体系行使控制权，具体持股结构以最新定期报告为准。",
+      "business": "科技图书、期刊出版、知识服务与海外学术出版。",
+      "profile_note": "账本记录 EDP Sciences 收购、战略增资、IPO 与内部出版资源整合，用于观察境外资产和集团化安排；相关记录不构成协同效果的因果证明。",
+      "sources": [
+        {
+          "label": "中国科传 2026 年半年度报告",
+          "url": "https://static.cninfo.com.cn/finalpage/2026-08-26/1225502711.PDF"
+        },
+        {
+          "label": "中国科学院关于中科期刊出版集团挂牌的消息",
+          "url": "https://www.cas.cn/sygz/202609/t20260930_5121399.shtml"
+        }
+      ]
+    },
+    {
+      "name": "中国科学院",
+      "aliases": [
+        "Chinese Academy of Sciences",
+        "CAS",
+        "中科院"
+      ],
+      "country": "CN",
+      "region": "中国",
+      "listing": "公立科研机构",
+      "ownership": "国务院直属事业单位；对直接投资企业国有资产行使出资人权利，控股企业和出版单元应按具体法人及上市公司层级分别识别。",
+      "business": "科学研究、期刊出版、文献情报与科研基础设施。",
+      "profile_note": "账本记录读写协议及出版集团化重组，分别涉及费用机制和组织安排；两类记录均不能单独推出科研产出或作者行为的因果变化。",
+      "sources": [
+        {
+          "label": "中国科学院章程（2026 年）",
+          "url": "https://www.cas.cn/zj/yk/202605/t20260527_5111016.shtml"
+        },
+        {
+          "label": "中科院南海海洋研究所读写协议说明",
+          "url": "https://scsio.cas.cn/lib/zxxx/202605/t20260527_8209988.html"
+        }
+      ]
+    },
+    {
+      "name": "牛津大学出版社",
+      "aliases": [
+        "Oxford University Press",
+        "OUP"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "牛津大学下属出版机构，非独立上市主体",
+      "ownership": "牛津大学的一个部门，由大学授权出版部门运营，治理涉及大学及 OUP Delegates；不是独立商业上市公司。",
+      "business": "学术图书、期刊、词典、教材与教育测评。",
+      "profile_note": "账本记录 OUP 对 Karger Publishers 的收购，用于观察大学出版社的医学与生命科学内容扩张；公告信息本身不能证明整合绩效，不作因果推断。",
+      "sources": [
+        {
+          "label": "Oxford University Press 2025/26 年报",
+          "url": "https://fdslive.oup.com/www.oup.com/Group_comms/pdf/annualreport/Annual_Report_2025-26.pdf"
+        },
+        {
+          "label": "Oxford University Press 完成收购 Karger",
+          "url": "https://corp.oup.com/news/oxford-university-press-completes-acquisition-of-karger-publishers"
+        }
+      ]
+    },
+    {
+      "name": "企鹅兰登书屋",
+      "aliases": [
+        "Penguin Random House",
+        "PRH",
+        "Penguin Random House Group",
+        "企鹅兰登出版集团"
+      ],
+      "country": "DE",
+      "region": "欧洲",
+      "listing": "贝塔斯曼全资子公司，非独立上市主体",
+      "ownership": "由未上市的德国 Bertelsmann 集团全资持有；Bertelsmann 的资本份额与表决权安排应按集团正式披露分别理解。",
+      "business": "全球大众图书、少儿出版、有声书与内容授权。",
+      "profile_note": "账本记录童书、自助健康内容和独立出版商投资，以及西蒙与舒斯特交易终止与解约费，呈现直接投资、参股和未完成交易并存；不能据此推断市场集中度或竞争效应的变化，不作因果推断。",
+      "sources": [
+        {
+          "label": "Bertelsmann 与 Penguin Random House 关系",
+          "url": "https://www.bertelsmann.com/en/divisions/penguin-random-house/"
+        },
+        {
+          "label": "Penguin Random House 投资 Sourcebooks",
+          "url": "https://global.penguinrandomhouse.com/announcements/penguin-random-house-invests-in-growth-of-leading-independent-publisher-sourcebooks"
+        },
+        {
+          "label": "Bertelsmann 完成全资收购 Penguin Random House",
+          "url": "https://www.bertelsmann.com/en/media/news/bertelsmann-completes-full-acquisition-of-penguin-random-house.html"
+        }
+      ]
+    },
+    {
+      "name": "McGraw Hill",
+      "aliases": [
+        "McGraw-Hill",
+        "McGraw Hill Education",
+        "麦格劳希尔"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "纽约证券交易所：MH",
+      "ownership": "2025 年重新上市的公众公司；Platinum Equity 关联投资载体为控股股东，具体持股以最新监管申报为准。",
+      "business": "K-12 与高等教育课程、数字学习平台和专业出版。",
+      "profile_note": "账本覆盖私募股权易主、重新上市及数字学习资产收购，呈现教育出版资本结构演变；不能仅据这些交易推断产品效果或经营绩效，不作因果推断。",
+      "sources": [
+        {
+          "label": "McGraw Hill 2026 财年 Form 10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1951070/000195107026000022/mh-20260331.htm"
+        }
+      ]
+    },
+    {
+      "name": "圣智 Cengage",
+      "aliases": [
+        "Cengage Group",
+        "Cengage Learning",
+        "Cengage",
+        "圣智学习出版集团"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市；已秘密提交 IPO 注册草案，尚未完成上市",
+      "ownership": "非上市教育出版集团；由 Apollo、Apax、KKR 及 Searchlight 关联主体共同控制，不应归为任一机构单独全资拥有。",
+      "business": "高等教育课程、数字学习、职业技能培训与教育软件。",
+      "profile_note": "账本记录 STEM 作业、数字课程、网络安全培训和三维科学可视化等收购，显示课程与软件组合并行；交易存在本身不能证明学习效果改善，不作因果推断。",
+      "sources": [
+        {
+          "label": "Cengage 2026 财年年报",
+          "url": "https://cengage.widen.net/s/m79hzjf95s/annual-report-for-the-fiscal-year-ended-march-312026"
+        },
+        {
+          "label": "Cengage 保密 IPO 注册草案公告",
+          "url": "https://cengage.widen.net/s/zj7r9fbk8c/cengage---current-report---confidential-draft-registration-statement---final"
+        }
+      ]
+    },
+    {
+      "name": "SAGE",
+      "aliases": [
+        "SAGE Publishing",
+        "SAGE Publications",
+        "塞奇出版公司"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "私人独立公司，无上市代码",
+      "ownership": "独立非上市学术出版商；2021 年创始人 Sara Miller McCune 将表决权与控制权移交给独立的 SAGE-SMM Trust，当前经济权益比例应以正式披露为准。",
+      "business": "学术图书、期刊、医学与生命科学出版及学术传播服务。",
+      "profile_note": "账本记录 IOS Press 与 Mary Ann Liebert 两项收购，用于观察 STM 期刊组合扩展；仅凭交易公告不能推断出版质量或市场份额变化，不作因果推断。",
+      "sources": [
+        {
+          "label": "SAGE 创始人向 SAGE-SMM Trust 移交控制权",
+          "url": "https://www.sagepub.com/explore-our-content/press-office/press-releases/2021/12/07/sage-publishing-founder-sara-miller-mccune-passes-control-of-sage-to-the-sage-smm-trust"
+        },
+        {
+          "label": "SAGE 公司介绍",
+          "url": "https://www.sagepub.com/about"
+        },
+        {
+          "label": "SAGE 收购 Mary Ann Liebert",
+          "url": "https://sagepub.com/explore-our-content/press-office/press-releases/2024/12/13/sage-acquires-the-scientific-and-medical-publisher-mary-ann-liebert-inc"
+        }
+      ]
+    },
+    {
+      "name": "阿歇特图书集团 HBG",
+      "aliases": [
+        "Hachette Book Group",
+        "HBG",
+        "Hachette",
+        "阿歇特图书集团"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "Louis Hachette Group 旗下出版业务，非独立上市主体；上层上市平台为 Louis Hachette Group（Euronext Growth Paris：ALHG）",
+      "ownership": "Hachette Livre 旗下纽约出版业务，上层隶属 Louis Hachette Group／Lagardère 体系；重组后具体法人持股应以集团最新组织图为准。",
+      "business": "大众图书、少儿出版、非虚构与数字阅读。",
+      "profile_note": "账本记录其从 Barnes & Noble 收购 Sterling Publishing 相关品牌，用于观察零售与出版资产重组；交易记录不构成渠道集中度因果判断。",
+      "sources": [
+        {
+          "label": "Louis Hachette Group 简化组织图",
+          "url": "https://www.louishachettegroup.com/en/simplified-organization-chart-lhg/"
+        },
+        {
+          "label": "Hachette 完成收购 Sterling Publishing",
+          "url": "https://www.hachette.com/en/press/lagardere-publishing-strengthens-its-presence-united-states-acquisition-sterling-publishing/"
+        }
+      ]
+    },
+    {
+      "name": "Silverchair",
+      "aliases": [
+        "Silverchair Information Systems",
+        "Silverchair 学术出版平台"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市；Thompson Street Capital Partners 投资组合公司",
+      "ownership": "由 Thompson Street Capital Partners 进行成长性投资并列入当前投资组合；官方未披露完整持股或控制安排，不宜推定全资或控股。",
+      "business": "学术出版、投稿审稿、会议管理与研究者服务平台。",
+      "profile_note": "账本记录其收购 Clarivate 旗下 ScholarOne 业务，用于观察学术工作流平台组合变化；交易本身不能证明客户黏性、市场集中度或因果影响。",
+      "sources": [
+        {
+          "label": "TSCP 当前 Silverchair 投资组合页",
+          "url": "https://www.tscp.com/companies/silverchair/"
+        },
+        {
+          "label": "Silverchair 与 Thompson Street 成长投资公告",
+          "url": "https://www.silverchair.com/news/silverchair-thompson-street-partnership/"
+        }
+      ]
+    },
+    {
+      "name": "学乐 Scholastic",
+      "aliases": [
+        "Scholastic",
+        "Scholastic Corporation",
+        "学乐出版集团"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "纳斯达克：SCHL",
+      "ownership": "美国注册的上市公司；创始家族及关联主体具有重要影响力，具体控制与持股以最新委托书和 Form 10-K 为准。",
+      "business": "儿童图书、教育材料、内容制作与授权。",
+      "profile_note": "账本记录对 9 Story Media Group 经济权益与部分投票权的收购，适合考察儿童内容资产治理；交易结构本身不能证明制作或授权绩效变化，不作因果推断。",
+      "sources": [
+        {
+          "label": "Scholastic 2026 财年 Form 10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/866729/000086672926000018/schl-20260531.htm"
+        },
+        {
+          "label": "Scholastic 完成 9 Story Media Group 投资",
+          "url": "https://investor.scholastic.com/news-releases/news-release-details/scholastic-closes-investment-9-story-media-group-award-winning"
+        }
+      ]
+    },
+    {
+      "name": "英富曼 Informa",
+      "aliases": [
+        "Taylor & Francis",
+        "T&F",
+        "Taylor and Francis",
+        "泰勒弗朗西斯"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "Informa PLC 旗下学术出版业务，非独立上市主体；母公司伦敦证券交易所：INF",
+      "ownership": "Taylor & Francis 是 Informa Academic Markets 的核心组成部分；Informa 为上市公司，具体业务法人按集团披露识别。",
+      "business": "学术期刊、图书、开放获取出版与专业学术信息服务。",
+      "profile_note": "账本连续记录 Dove Medical Press、F1000 Research、Future Science Group 与 PeerJ 等收购，呈现开放获取与专业出版资产积累；不能据此直接推断价格或质量效应，不作因果推断。",
+      "sources": [
+        {
+          "label": "Informa 2025 年度报告",
+          "url": "https://www.informa.com/globalassets/documents/investor-relations/2026/2025-informa-annual-report.pdf"
+        },
+        {
+          "label": "Informa Taylor & Francis 部门页面",
+          "url": "https://www.informa.com/divisions/taylor-and-francis/"
+        },
+        {
+          "label": "Taylor & Francis 宣布 PeerJ 加入",
+          "url": "https://newsroom.taylorandfrancisgroup.com/peerj-joins-taylor-and-francis/"
+        }
+      ]
+    },
+    {
+      "name": "Ernst Klett Gruppe",
+      "aliases": [
+        "Klett Group",
+        "Klett Gruppe",
+        "恩斯特克莱特集团"
+      ],
+      "country": "DE",
+      "region": "欧洲",
+      "listing": "非上市",
+      "ownership": "Klett 家族所有的非上市教育出版集团，Klett AG 为战略控股公司；具体经营子公司按各国业务法人分别持有。",
+      "business": "学校教材、数字学习材料、科学与教育出版。",
+      "profile_note": "账本记录荷兰、捷克等教育出版资产收购，显示其通过本地品牌扩展欧洲业务；交易记录本身不能证明课程市场集中度或经营效果变化，不作因果推断。",
+      "sources": [
+        {
+          "label": "Klett 家族所有与集团历史",
+          "url": "https://www.klett-gruppe.de/en/about-the-klett-group/history"
+        },
+        {
+          "label": "Klett 集团收购 Nakladatelství Fraus",
+          "url": "https://www.klett-gruppe.de/newsroom/detailansicht/klett-gruppe-erwirbt-nakladatelstvi-fraus"
+        },
+        {
+          "label": "Klett 集团收购 ThiemeMeulenhoff",
+          "url": "https://www.klett-gruppe.de/newsroom/detailansicht/die-klett-gruppe-uebernimmt-niederlaendischen-bildungsmedienverlag-thieme-meulenhoff"
+        }
+      ]
+    },
+    {
+      "name": "Walter de Gruyter",
+      "aliases": [
+        "De Gruyter",
+        "Walter de Gruyter GmbH",
+        "德古意特出版社"
+      ],
+      "country": "DE",
+      "region": "欧洲",
+      "listing": "非上市",
+      "ownership": "独立、家族所有的学术出版集团；De Gruyter 与旗下 Brill 品牌的具体法人层级及表决权安排应以收购文件和最新披露为准。",
+      "business": "人文社科、科学医学学术图书与期刊出版。",
+      "profile_note": "账本记录对 Koninklijke Brill 的要约收购及后续退市，用于观察欧洲学术出版资产整合；交易完成不代表市场结果已发生可识别变化，不作因果推断。",
+      "sources": [
+        {
+          "label": "De Gruyter-Brill 集团介绍",
+          "url": "https://www.degruyterbrill.com/publishing/about-us/about-de-gruyter-brill"
+        },
+        {
+          "label": "Brill／De Gruyter 要约最终结果公告",
+          "url": "https://www.degruyterbrill.com/publishing/about-us/news-insights/press-releases/final-results-of-the-offer-for-brill?lang=en"
+        }
+      ]
+    },
+    {
+      "name": "HMH",
+      "aliases": [
+        "Houghton Mifflin Harcourt",
+        "Houghton Mifflin Harcourt Publishing Company",
+        "霍顿米夫林哈考特"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市；Veritas Capital 全资子公司",
+      "ownership": "2022 年由 Veritas Capital 完成私有化，成为其全资子公司并退市。",
+      "business": "K-12 课程、教育测评、教学软件与学习平台。",
+      "profile_note": "账本记录私有化及 NWEA、Classcraft、Writable 等教育资产收购，呈现课程、测评与软件组合扩展；交易记录不构成教学成效或治理改善的因果证据。",
+      "sources": [
+        {
+          "label": "HMH 完成出售给 Veritas Capital",
+          "url": "https://www.sec.gov/Archives/edgar/data/1580156/000119312522098302/d512024dex991.htm"
+        },
+        {
+          "label": "Veritas Capital 当前投资组合",
+          "url": "https://www.veritascapital.com/portfolio/"
+        }
+      ]
+    },
+    {
+      "name": "KKR 关联方",
+      "aliases": [
+        "KKR",
+        "KKR & Co.",
+        "KKR关联收购主体"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "KKR & Co. Inc. 在纽约证券交易所上市：KKR；交易特定收购主体不因此成为上市主体",
+      "ownership": "另类资产管理平台；账本所指标的实际权利由 KKR 管理的基金或交易特定收购实体持有，不应等同于 KKR 上市公司自身持股。",
+      "business": "私募股权、信贷与资产管理。",
+      "profile_note": "账本记录其关联方收购西蒙与舒斯特，用于观察大型出版资产的私募资本持有；交易文件中的具体基金与收购主体须另行识别，不作因果推断。",
+      "sources": [
+        {
+          "label": "KKR 2025 财年 Form 10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1404912/000140491226000007/kkr-20251231.htm"
+        },
+        {
+          "label": "Paramount 向 SEC 提交的年度报告",
+          "url": "https://www.sec.gov/Archives/edgar/data/813828/000081382824000007/R11.htm"
+        }
+      ]
+    },
+    {
+      "name": "施普林格·自然",
+      "aliases": [
+        "Springer Nature",
+        "Springer Nature Group",
+        "施普林格自然",
+        "Springer Science+Business Media"
+      ],
+      "country": "DE",
+      "region": "欧洲",
+      "listing": "法兰克福／Xetra：SPG",
+      "ownership": "上市公司；Holtzbrinck 与 BC Partners 相关投资主体及共同投资者为主要股东，具体控制安排以最新年报和上市披露为准。",
+      "business": "科学、技术、医学、人文社科图书与期刊及开放获取出版。",
+      "profile_note": "账本记录集团组建、数字图书馆收购及 Research Square 全资控股，呈现内容与科研服务组合演进；这些交易本身不能证明开放科学或市场结构的因果结果。",
+      "sources": [
+        {
+          "label": "Springer Nature 2025 年年报",
+          "url": "https://annualreport.springernature.com/2025/files/sn-annual-report-2025-en.pdf"
+        },
+        {
+          "label": "法兰克福交易所 Springer Nature 证券资料",
+          "url": "https://www.boerse-frankfurt.de/equity/springer-nature-ag-co-kgaa"
+        },
+        {
+          "label": "Springer Nature 股东结构",
+          "url": "https://www.ir.springernature.com/shareholder-structure"
+        }
+      ]
+    },
+    {
+      "name": "News Corp",
+      "aliases": [
+        "News Corporation",
+        "新闻集团",
+        "Twenty-First Century Fox (former name)"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "纳斯达克：NWSA（A 类）；NWS（B 类）",
+      "ownership": "双层股权上市公司；默多克家族信托及相关主体为重要 B 类股股东，具体持股与表决权以最新 Form 10-K 和委托书为准。",
+      "business": "新闻服务、出版、数字房地产信息及专业数据与分析。",
+      "profile_note": "账本记录 OPIS 专业数据资产与 Move 数字平台收购，用于观察内容集团向信息服务延伸；交易记录不构成平台黏性或估值变化的因果证据。",
+      "sources": [
+        {
+          "label": "News Corp 2026 财年 Form 10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1564708/000156470826000175/nws-20260630.htm"
+        },
+        {
+          "label": "News Corp 完成收购 OPIS",
+          "url": "https://newscorp.com/2022/02/28/news-corp-completes-acquisition-of-opis"
+        }
+      ]
+    },
+    {
+      "name": "培生 Pearson",
+      "aliases": [
+        "Pearson",
+        "Pearson PLC",
+        "培生集团"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "伦敦证券交易所：PSON",
+      "ownership": "公众公司；无单一控股股东，主要股东与持股应以最新年度报告和监管申报为准。",
+      "business": "测评、资格认证、虚拟学校、高等教育课程、英语学习与企业技能。",
+      "profile_note": "账本记录 Credly 与 Connections Education 收购及 FT Group、PowerSchool、GEDU、PRH 股权剥离，呈现教育、测评与媒体组合调整；交易记录本身不能证明资本配置或经营绩效的因果结果。",
+      "sources": [
+        {
+          "label": "Pearson 完成出售 FT Group",
+          "url": "https://www.sec.gov/Archives/edgar/data/938323/000119163815001408/pson201511306k.htm"
+        },
+        {
+          "label": "Pearson 2022 财务回顾",
+          "url": "https://plc.pearson.com/sites/pearson-corp/files/pearson/annual-report-2022/Financial_Review_2022.pdf#page=3"
+        },
+        {
+          "label": "Pearson 2025 年度报告",
+          "url": "https://plc.pearson.com/sites/pearson-corp/files/annual-reports/2025/pearson-annual-report-2025.pdf"
+        }
+      ]
+    },
+    {
+      "name": "布鲁姆斯伯里 Bloomsbury",
+      "aliases": [
+        "Bloomsbury Publishing",
+        "Bloomsbury",
+        "Bloomsbury Publishing PLC",
+        "布鲁姆斯伯里出版社"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "伦敦证券交易所：BMY",
+      "ownership": "伦敦证券交易所上市集团本身为运营主体，国际分部及子公司组织出版业务；不宜描述为某私人家族控股集团。",
+      "business": "大众图书、学术出版、参考资源与数字数据库。",
+      "profile_note": "账本记录 ABC-CLIO 与 Red Globe Press 学术资产收购，用于观察学术参考与数字产品组合调整；不能仅据交易推断业务协同或经营结果，不作因果推断。",
+      "sources": [
+        {
+          "label": "Bloomsbury 2026 年度报告",
+          "url": "https://www.bloomsbury-ir.co.uk/docs/librariesprovider16/archives/annual_reports/ar2026.pdf"
+        },
+        {
+          "label": "Bloomsbury 集团结构",
+          "url": "https://www.bloomsbury-ir.co.uk/about/a_structure.asp"
+        },
+        {
+          "label": "Bloomsbury 收购 ABC-CLIO 监管公告",
+          "url": "https://bloomsbury-ir.co.uk/media/press_releases/2021/161221.asp"
+        }
+      ]
+    },
+    {
+      "name": "哈珀柯林斯",
+      "aliases": [
+        "HarperCollins",
+        "HarperCollins Publishers",
+        "HarperCollins Publishers LLC"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "新闻集团旗下出版子公司，非独立上市主体",
+      "ownership": "新闻集团控股；通过旗下图书出版业务体系运营。",
+      "business": "大众图书、少儿出版、数字阅读与内容开发。",
+      "profile_note": "账本记录 HMH 图书与媒体业务及 Thomas Nelson 收购，用于观察大众出版内容组合扩展；交易存在本身不能证明版权、渠道或内容供给的因果变化。",
+      "sources": [
+        {
+          "label": "HarperCollins 完成收购 Thomas Nelson",
+          "url": "https://www.harpercollins.com/blogs/press-releases/harpercollins-finalizes-acquisition-of-thomas-nelson"
+        },
+        {
+          "label": "News Corp SEC 申报索引",
+          "url": "https://www.sec.gov/edgar/browse/?CIK=1564708&owner=exclude"
+        }
+      ]
+    },
+    {
+      "name": "Thieme",
+      "aliases": [
+        "Thieme Publishers",
+        "Thieme Group",
+        "蒂姆出版社"
+      ],
+      "country": "DE",
+      "region": "欧洲",
+      "listing": "非上市",
+      "ownership": "Hauff 家族持有的非上市医学与科学出版集团；具体子公司按业务和地区分别持有，当前家族持股比例不作推定。",
+      "business": "医学、科学图书与期刊及医学教育内容。",
+      "profile_note": "账本记录巴西 Revinter 收购与德国 frohberg 剥离，呈现地域扩张和业务收缩并存；不能仅据两笔交易推断组合调整的净效应，不作因果推断。",
+      "sources": [
+        {
+          "label": "Thieme 集团介绍",
+          "url": "https://shop.thieme.com/thieme-for-better-medicine-and-healthier-lives"
+        },
+        {
+          "label": "Thieme 管理团队",
+          "url": "https://www.thieme.com/en-us/who-we-are/management-team"
+        },
+        {
+          "label": "Thieme 出售 frohberg 公告",
+          "url": "https://www.thieme.com/de-de/wen-wir-unterstuetzen/journalist-in/news/thieme-frohberg-an-a-steinsche-mediengruppe"
+        }
+      ]
+    },
+    {
+      "name": "时代出版",
+      "aliases": [
+        "时代出版传媒",
+        "时代出版传媒股份有限公司",
+        "Time Publishing & Media Co., Ltd."
+      ],
+      "country": "CN",
+      "region": "中国",
+      "listing": "上海证券交易所：600551",
+      "ownership": "安徽出版集团控股的国有上市公司；最终控制关系为安徽省人民政府，具体持股以最新定期报告为准。",
+      "business": "图书期刊出版、教育服务、印刷包装、新媒体与文化贸易。",
+      "profile_note": "账本记录非公开发行融资及同一控制下印刷资产收购，用于观察上市出版集团的资本补充与关联整合；交易记录本身不能证明整合效益或因果影响。",
+      "sources": [
+        {
+          "label": "时代出版 2026 年半年度报告",
+          "url": "https://static.cninfo.com.cn/finalpage/2026-08-28/1225516880.PDF"
+        }
+      ]
+    },
+    {
+      "name": "Sanoma Learning",
+      "aliases": [
+        "Sanoma Learning Group",
+        "Sanoma Oppimisen palvelut",
+        "萨诺玛学习集团"
+      ],
+      "country": "FI",
+      "region": "欧洲",
+      "listing": "Sanoma Oyj 旗下学习业务；母公司在赫尔辛基证券交易所上市：SANOMA",
+      "ownership": "Sanoma Corporation 旗下业务集团；上市母公司的权益结构与学习业务法人持股应分别识别。",
+      "business": "K-12 学习材料、教育平台、学校管理与测评服务。",
+      "profile_note": "账本记录西班牙、挪威和荷兰教育内容与平台资产收购，显示从教材向数字学习服务延伸；交易本身不能证明平台整合或学习效果改善，不作因果推断。",
+      "sources": [
+        {
+          "label": "Sanoma 股票信息",
+          "url": "https://www.sanoma.com/en/investors/share-information/"
+        },
+        {
+          "label": "Sanoma 完成收购 Santillana Spain",
+          "url": "https://www.sanoma.com/en/news/2020/nasdaq/sanoma-completes-the-acquisition-of-santillana-spain-a-leading-spanish-provider-of-k-12-learning-materials"
+        },
+        {
+          "label": "Sanoma 收购 itslearning",
+          "url": "https://www.sanoma.com/en/news/2019/nasdaq/sanoma-acquires-itslearning-an-international-learning-platform-provider"
+        }
+      ]
+    },
+    {
+      "name": "贝塔斯曼",
+      "aliases": [
+        "Bertelsmann",
+        "Bertelsmann SE & Co. KGaA",
+        "Bertelsmann Group"
+      ],
+      "country": "DE",
+      "region": "欧洲",
+      "listing": "非上市",
+      "ownership": "未上市私人 KGaA；Bertelsmann Foundation 与 Mohn 家族相关主体分别持有资本份额，表决权由 Bertelsmann Verwaltungsgesellschaft 统一行使，具体比例以集团披露为准。",
+      "business": "教育、媒体、服务与出版投资。",
+      "profile_note": "账本记录企鹅兰登书屋剩余股权收购及 OnCourse Learning 收购，呈现出版与教育业务资本配置；交易本身不能证明跨境经营绩效或控制收益的因果结果。",
+      "sources": [
+        {
+          "label": "Bertelsmann 股东结构",
+          "url": "https://www.bertelsmann.com/en/investor-relations/bertelsmann-at-a-glance/shareholders/"
+        },
+        {
+          "label": "Bertelsmann 资本市场定位",
+          "url": "https://www.bertelsmann.com/en/investor-relations/financial-strategy/capital-market-orientation/"
+        },
+        {
+          "label": "Bertelsmann 收购 OnCourse Learning",
+          "url": "https://www.bertelsmann.com/en/media/news/bertelsmann-strengthens-education-business-with-acquisition-of-oncourse-learning.html"
+        }
+      ]
+    },
+    {
+      "name": "剑桥大学出版社与考评院",
+      "aliases": [
+        "Cambridge University Press & Assessment",
+        "CUP & Assessment",
+        "Cambridge University Press",
+        "Cambridge Assessment",
+        "剑桥大学出版社与考评部"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "剑桥大学下属出版与考评机构，非独立上市主体",
+      "ownership": "剑桥大学官网将其列为非学院机构；剑桥大学为普通法法人及慈善机构，CUP & Assessment 在大学治理框架内运作。",
+      "business": "学术与教育出版、英语考试、教育测评及评价服务。",
+      "profile_note": "账本记录与剑桥考评体系相关的 Centre for Evaluation and Monitoring 收购，用于观察教育评价资源整合；交易存在本身不能证明测评质量或教学效果变化，不作因果推断。",
+      "sources": [
+        {
+          "label": "剑桥大学机构与治理说明",
+          "url": "https://www.cam.ac.uk/about-the-university/how-the-university-and-colleges-work"
+        },
+        {
+          "label": "Cambridge Assessment 宣布 CEM 加入剑桥体系",
+          "url": "https://www.cambridgeassessment.org.uk/news/centre-for-evaluation-and-monitoring-joins-the-cambridge-family"
+        }
+      ]
+    },
+    {
+      "name": "Churchill Capital Corp",
+      "aliases": [
+        "Churchill Capital",
+        "丘吉尔资本"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "原纽约证券交易所 SPAC：CCC；2019 年合并完成后原代码失效，上市主体转为 Clarivate（纽约证券交易所：CLVT）",
+      "ownership": "特殊目的收购公司（SPAC）合并载体；合并后公众公司为 Clarivate，不应将 Churchill 视为持续控股股东，也不应与 Churchill Capital Corp X 混淆。",
+      "business": "特殊目的收购公司融资、并购与上市载体。",
+      "profile_note": "账本记录其与 Clarivate 的 SPAC 合并，用于观察科研信息资产进入公开市场；合并完成不构成治理改善或估值变化的因果证据。",
+      "sources": [
+        {
+          "label": "Churchill Capital Corp 合并完成 8-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1744895/000114420419025645/tv521426_8k.htm"
+        },
+        {
+          "label": "Churchill Capital Corp 终止注册申请",
+          "url": "https://www.sec.gov/Archives/edgar/data/1744895/000114420419028168/tv522337_1512b.htm"
+        }
+      ]
+    },
+    {
+      "name": "Atypon",
+      "aliases": [
+        "Atypon Systems",
+        "Atypon 出版平台"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "Wiley 旗下子公司，非独立上市主体",
+      "ownership": "由 Wiley 控股；通过出版技术业务体系运营，具体法人层级以最新披露为准。",
+      "business": "期刊投稿、同行评审、出版平台与科研写作协作工具。",
+      "profile_note": "账本记录其收购 Authorea 与 Manuscripts，用于观察出版技术供应商向科研写作前端延伸；交易安排本身不能证明平台竞争或整合绩效的因果变化。",
+      "sources": [
+        {
+          "label": "Atypon 收购 Authorea 与 Manuscripts",
+          "url": "https://www.prnewswire.com/news-releases/atypon-acquires-authorea-and-manuscripts-and-signals-its-plans-for-open-science-300800962.html"
+        },
+        {
+          "label": "Atypon 官方“Backed by Wiley”",
+          "url": "https://www.atypon.com/backed-by-wiley"
+        },
+        {
+          "label": "Wiley 2026 Exhibit 21 子公司清单",
+          "url": "https://www.sec.gov/Archives/edgar/data/107140/000162828026045111/exhibit21.htm"
+        }
+      ]
+    },
+    {
+      "name": "Cinven",
+      "aliases": [
+        "Cinven Limited",
+        "Cinven 私募股权"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "非上市；私募股权投资管理机构",
+      "ownership": "独立并由合伙人拥有的另类资产管理机构，通过其管理的基金进行投资；被投资产权由基金或交易特定主体持有，不将管理人等同于资产直接持有人。",
+      "business": "私募股权投资、控股收购与资产剥离。",
+      "profile_note": "账本记录其作为 CPA Global 卖方的剥离安排，用于观察知识产权服务资产的基金换手；交易公告本身不能证明估值提升或因果影响。",
+      "sources": [
+        {
+          "label": "Cinven 官方公司介绍",
+          "url": "https://www.cinven.com/company/"
+        },
+        {
+          "label": "Cinven 出售 CPA Global 公告",
+          "url": "https://www.cinven.com/news-insights/cinven-to-sell-cpa-global/"
+        }
+      ]
+    },
+    {
+      "name": "爱思唯尔 Elsevier",
+      "aliases": [
+        "Elsevier",
+        "Elsevier B.V.",
+        "Elsevier Ltd.",
+        "爱思唯尔"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "RELX 集团旗下出版业务，非独立上市主体；RELX PLC 于伦敦证券交易所 REL、Euronext Amsterdam REN 及纽约证券交易所 ADR RELX 上市",
+      "ownership": "隶属于 RELX PLC；通过集团旗下科学、技术与医学信息业务运营。",
+      "business": "科学、技术与医学期刊、图书、数据库及科研工作流工具。",
+      "profile_note": "账本记录 Mendeley、SSRN 与 bepress 收购，用于观察研究者工具和学术基础设施组合；交易记录本身不能证明平台锁定或科研行为变化的因果关系。",
+      "sources": [
+        {
+          "label": "RELX 2025 年度报告",
+          "url": "https://www.relx.com/~/media/Files/R/RELX-Group/documents/reports/annual-reports/relx-2025-annual-report.pdf"
+        },
+        {
+          "label": "RELX STM 业务与 Elsevier 介绍",
+          "url": "https://www.relx.com/our-business/market-segments/scientific-technical-and-medical"
+        },
+        {
+          "label": "RELX 宣布 Elsevier 收购 Mendeley",
+          "url": "https://www.relx.com/media/press-releases/archive/09-04-2013"
+        }
+      ]
+    },
+    {
+      "name": "Onex",
+      "aliases": [
+        "Onex Corporation",
+        "Onex 另类资产管理"
+      ],
+      "country": "CA",
+      "region": "北美",
+      "listing": "多伦多证券交易所：ONEX",
+      "ownership": "上市另类资产管理机构；Gerald W. Schwartz 通过持有全部 Multiple Voting Shares 控制公司，具体交易由 Onex 管理的基金或关联投资工具实施。",
+      "business": "私募股权、私募信贷与另类资产管理。",
+      "profile_note": "账本记录 Onex 与 Baring 关联基金收购 Thomson Reuters 知识产权与科学业务，用于观察科研信息平台的形成；交易本身不能证明后续治理或绩效的因果结果。",
+      "sources": [
+        {
+          "label": "Thomson Reuters 向 SEC 提交的交易完成公告",
+          "url": "https://sec.gov/Archives/edgar/data/1075124/000119312516729373/d183370dex991.htm"
+        },
+        {
+          "label": "Onex 2025 Annual Information Form",
+          "url": "https://assets.ctfassets.net/7t3z0dozr3aq/6FiFquvaucDbJggQuYOxjy/332c89ebd5d83307380caa3f2d2256d5/2025_Annual_Information_Form__FINAL_.pdf"
+        }
+      ]
+    },
+    {
+      "name": "ReadCube",
+      "aliases": [
+        "ReadCube Literature Management",
+        "ReadCube 文献管理"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "Digital Science 旗下 ReadCube 产品与品牌，非独立上市主体",
+      "ownership": "由 Digital Science 运营，相关权利归 Digital Science 及关联方；当前隐私政策所列运营主体为美国特拉华州公司，主要经营地为马萨诸塞州。",
+      "business": "文献管理、文献发现、研究者工作流与科研软件。",
+      "profile_note": "账本记录其从 Springer Nature 收购 Papers 文献管理业务，用于观察科研软件产品组合集中；交易本身不能证明用户迁移或市场效果的因果变化。",
+      "sources": [
+        {
+          "label": "ReadCube 当前隐私政策",
+          "url": "https://about.readcube.com/privacy/"
+        },
+        {
+          "label": "Digital Science 当前 ReadCube 产品页",
+          "url": "https://www.digital-science.com/products/readcube/"
+        }
+      ]
+    },
+    {
+      "name": "ProQuest",
+      "aliases": [
+        "ProQuest LLC",
+        "ProQuest 学术数据库"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "Clarivate 旗下子公司，非独立上市主体",
+      "ownership": "由 Clarivate 控股；通过集团旗下学术数据库与图书馆服务业务运营。",
+      "business": "学术数据库、馆藏资源、发现服务与图书馆管理平台。",
+      "profile_note": "账本记录其收购 Ex Libris，用于观察图书馆管理与发现产品组合；交易存在本身不能证明客户迁移成本或市场竞争的因果变化。",
+      "sources": [
+        {
+          "label": "ProQuest 完成收购 Ex Libris",
+          "url": "https://about.proquest.com/en/news/2015/ProQuest-Completes-Acquisition-of-Ex-Libris/"
+        },
+        {
+          "label": "Clarivate 2026 Exhibit 21 子公司清单",
+          "url": "https://www.sec.gov/Archives/edgar/data/1764046/000176404626000019/ex211listofsubsidiaries.htm"
+        }
+      ]
+    },
+    {
+      "name": "EBSCO",
+      "aliases": [
+        "EBSCO Information Services",
+        "EBSCO 学术信息"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市",
+      "ownership": "EBSCO Industries, Inc. 全资子公司；EBSCO Industries 为美国私营、家族所有公司，当前具体持股比例未作为稳定公开口径使用。",
+      "business": "学术数据库、期刊订购、馆藏采购与图书馆发现服务。",
+      "profile_note": "账本记录其收购 YBP Library Services，用于观察图书馆采购与加工工作流整合；交易本身不能证明采购成本、客户黏性或其他因果结果。",
+      "sources": [
+        {
+          "label": "EBSCO 官方 About 与所有权介绍",
+          "url": "https://about.ebsco.com/about/mission"
+        },
+        {
+          "label": "EBSCO 收购 YBP 并加强图书馆工作流",
+          "url": "https://ebsco.com/news-center/press-releases/ebsco-shows-major-commitment-library-workflows"
+        }
+      ]
+    },
+    {
+      "name": "凤凰出版传媒",
+      "aliases": [
+        "凤凰传媒",
+        "江苏凤凰出版传媒股份有限公司",
+        "Phoenix Publishing & Media"
+      ],
+      "country": "CN",
+      "region": "中国",
+      "listing": "上海证券交易所：601928",
+      "ownership": "江苏凤凰出版传媒集团控股的国有上市公司；最终控制关系为江苏省人民政府，具体持股以最新定期报告为准。",
+      "business": "图书、报刊、电子与音像出版发行，以及教育、数据和内容服务。",
+      "profile_note": "账本记录 IPO 及美国 PIL 童书业务收购，用于观察融资与跨境内容资产布局；交易存在本身不能证明国际化成效或经营绩效的因果变化。",
+      "sources": [
+        {
+          "label": "凤凰传媒 2026 年半年度报告",
+          "url": "https://static.cninfo.com.cn/finalpage/2026-08-27/1225512252.PDF"
+        },
+        {
+          "label": "凤凰传媒收购 PIL 童书业务完成公告",
+          "url": "http://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf"
+        }
+      ]
+    },
+    {
+      "name": "BC Partners",
+      "aliases": [
+        "BC Partners Limited",
+        "BC Partners 私募股权"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "非上市；私募股权投资管理机构",
+      "ownership": "独立合伙制另类资产管理机构；Blackstone Strategic Capital Group 持有被动少数股权且无日常经营或投资决策权，具体比例未公开稳定披露。",
+      "business": "私募股权、控股收购与企业分拆投资。",
+      "profile_note": "账本记录其基金收购 Springer Science+Business Media 的历史交易，用于观察学术出版资本结构；该历史记录不代表当前仍持有 Springer Nature，不作因果推断。",
+      "sources": [
+        {
+          "label": "BC Partners 官方法律主体说明",
+          "url": "https://www.bcpartners.com/legal/"
+        },
+        {
+          "label": "BC Partners Advisors L.P. 2026 Form ADV",
+          "url": "https://files.adviserinfo.sec.gov/IAPD/Content/Common/crd_iapd_Brochure.aspx?BRCHR_VRSN_ID=1036868"
+        },
+        {
+          "label": "BC Partners 收购 Springer Science+Business Media",
+          "url": "https://www.bcpartners.com/news/bc-partners-to-acquire-springer-science-business-media/"
+        }
+      ]
+    },
+    {
+      "name": "Nature Publishing Group",
+      "aliases": [
+        "NPG",
+        "Nature Publishing Group Ltd.",
+        "自然出版集团"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "Springer Nature 旗下学术出版业务，非独立上市主体",
+      "ownership": "现隶属 Springer Nature 集团；作为 Nature 品牌及相关期刊业务的运营主体。",
+      "business": "科学期刊、开放获取出版与科学内容服务。",
+      "profile_note": "账本记录对 Frontiers 的多数股权投资，并注明其继续独立运营；该历史标签用于观察开放获取策略，不能据交易推断当前持股或因果影响。",
+      "sources": [
+        {
+          "label": "Nature Publishing Group 与 Frontiers 联合公告",
+          "url": "https://www.prnewswire.com/news-releases/nature-publishing-group-and-frontiers-form-alliance-to-further-open-science-193676121.html"
+        }
+      ]
+    },
+    {
+      "name": "Wolters Kluwer Health",
+      "aliases": [
+        "Wolters Kluwer",
+        "WK Health",
+        "威科健康"
+      ],
+      "country": "NL",
+      "region": "欧洲",
+      "listing": "Wolters Kluwer N.V. 旗下健康业务，非独立上市主体；母公司 Euronext Amsterdam：WKL",
+      "ownership": "隶属于 Wolters Kluwer N.V.；通过集团旗下健康信息、教育与临床软件业务运营。",
+      "business": "医学、护理与健康信息、教育、临床决策支持和开放获取期刊。",
+      "profile_note": "账本记录 Medknow 收购，用于观察印度及新兴市场开放获取期刊布局；公告型交易本身不能证明区域市场影响或出版绩效变化，不作因果推断。",
+      "sources": [
+        {
+          "label": "Wolters Kluwer 股票信息",
+          "url": "https://www.wolterskluwer.com/en/investors/equity-and-debt-information/ordinary-shares"
+        },
+        {
+          "label": "Wolters Kluwer Health 收购 Medknow",
+          "url": "https://www.prnewswire.com/news-releases/wolters-kluwer-health-acquires-leading-open-access-stm-journal-publisher-in-india-135023808.html"
+        }
+      ]
+    },
+    {
+      "name": "北京师范大学出版集团",
+      "aliases": [
+        "北师大出版集团",
+        "北京师范大学出版社（集团）有限公司",
+        "Beijing Normal University Publishing Group",
+        "BNUPG"
+      ],
+      "country": "CN",
+      "region": "中国",
+      "listing": "非上市；北京师范大学体系国有出版企业",
+      "ownership": "由北京师范大学资产经营体系全资持有；高校办出版企业的治理与股权应按具体法人层级识别。",
+      "business": "教育图书、期刊、音像电子、数字出版与教育服务。",
+      "profile_note": "账本记录以增资入股方式参与安徽大学出版社重组，用于观察高校出版资源跨校合作；交易安排本身不能证明治理或经营协同的因果结果。",
+      "sources": [
+        {
+          "label": "北京师范大学资产经营公司简介",
+          "url": "https://zcgs.bnu.edu.cn/gywm/index.htm?mao=sub014"
+        },
+        {
+          "label": "北京师范大学出版集团官方简介",
+          "url": "https://www.bnupg.com/gywm/qygk/qyjj/index.htm"
+        }
+      ]
+    },
+    {
+      "name": "上海世纪出版集团",
+      "aliases": [
+        "世纪出版",
+        "上海世纪出版（集团）有限公司",
+        "Shanghai Century Publishing Group",
+        "Century Publishing Group"
+      ],
+      "country": "CN",
+      "region": "中国",
+      "listing": "非上市；上海国有文化出版企业",
+      "ownership": "上海国有出版集团；具体出资人与监管层级应以最新正式披露为准，不宜简单归为某一级国资委直接持有。",
+      "business": "图书出版、印刷、物流、书店、进出口与数字内容。",
+      "profile_note": "账本记录在香港设立全资境外平台，用于观察跨境出版与投资支点；投资设立事实本身不能证明国际化成效或因果影响。",
+      "sources": [
+        {
+          "label": "上海世纪出版集团官方简介",
+          "url": "http://www.shsjcb.com/sjcb/jtjj.aspx"
+        },
+        {
+          "label": "上海世纪出版集团“走出去”情况概述",
+          "url": "http://www.shsjcb.com/sjcb/bkview.aspx?bkid=262336&cid=778802"
+        }
+      ]
+    }
+  ],
+  "countries": {
+    "US": "美国",
+    "GB": "英国",
+    "DE": "德国",
+    "CN": "中国",
+    "FR": "法国",
+    "CH": "瑞士",
+    "IT": "意大利",
+    "JE": "泽西岛",
+    "CA": "加拿大",
+    "FI": "芬兰",
+    "IL": "以色列",
+    "NL": "荷兰",
+    "HK": "中国香港",
+    "IN": "印度",
+    "NO": "挪威",
+    "BR": "巴西",
+    "DK": "丹麦",
+    "ES": "西班牙",
+    "CZ": "捷克",
+    "NZ": "新西兰",
+    "SE": "瑞典"
+  }
+}

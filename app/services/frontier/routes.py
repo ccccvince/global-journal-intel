@@ -664,6 +664,9 @@ def frontier_north_south(
 @router.get("/publisher-capital")
 def publisher_capital(
     year: Optional[int] = Query(None, ge=1000, le=9999),
+    from_year: Optional[int] = Query(None, ge=1000, le=9999),
+    to_year: Optional[int] = Query(None, ge=1000, le=9999),
+    country: str = "", theme: str = "",
     market: str = "", enterprise: str = "", sector: str = "", instrument: str = "",
     status: str = "", currency: str = "", query: str = Query("", max_length=160),
     export: str = Query("", pattern="^(csv|xlsx)?$"),
@@ -673,8 +676,11 @@ def publisher_capital(
 
     if not access["is_vip"]:
         raise HTTPException(403, "当前仅可查看预览")
+    if from_year and to_year and from_year > to_year:
+        raise HTTPException(400, "起始年份不能晚于结束年份")
     result = capital_view(
-        economics.ledger()["events"], year=year, market=market, enterprise=enterprise,
+        from_year=from_year, to_year=to_year, country=country, theme=theme,
+        events=economics.ledger()["events"], year=year, market=market, enterprise=enterprise,
         sector=sector, instrument=instrument, status=status, currency=currency, query=query,
     )
     if not export:
@@ -686,6 +692,10 @@ def publisher_capital(
         "交易对手方": f["party"], "状态": f["status"], "计入转移": "是" if f["cash_transfer_completed"] else "否",
         "币种": f["currency"], "金额（百万原币）": f["amount"], "口径": f["basis"],
         "说明": f["detail"], "来源": f["source_name"], "披露链接": f["url"],
+        "标的国家或地区": f["target_market"],
+        "研究专题": "、".join(economics.CAPITAL_THEMES[t] for t in f["themes"]),
+        "研究问题": f["question"],
+        "补充披露": "\n".join(f"{step['when']} {step['note']} {step['url']}" for step in f["steps"]),
     } for f in result["flows"]]
     if not rows:
         raise HTTPException(404, "没有符合条件的资本事件")
@@ -703,9 +713,15 @@ def publisher_capital(
         sheet.append([_safe_csv_value(v) if isinstance(v, str) else v for v in row.values()])
     sheet.freeze_panes = "D2"
     sheet.auto_filter.ref = sheet.dimensions
-    for index, width in enumerate((32, 15, 32, 21, 20, 20, 32, 38, 36, 34, 12, 14, 10, 23, 16, 80, 36, 64), 1):
+    for index, width in enumerate((32, 15, 32, 21, 20, 20, 32, 38, 36, 34, 12, 14, 10, 23, 16, 80, 36, 64, 20, 40, 55, 75), 1):
         sheet.column_dimensions[get_column_letter(index)].width = width
     output = io.BytesIO()
+    notes = book.create_sheet("方法与边界")
+    notes.column_dimensions["B"].width = 100
+    notes.append(["样本", "本表仅包含当前筛选的交易。地区按企业主体或标的归类，未核实的标的地区留空。"])
+    notes.append(["金额", "单位为百万原币。请按币种、资本工具和金额口径分别汇总。缺失金额留空。"])
+    notes.append(["流向", "仅计入已完成的外部交易。授信协议和内部整合不计入转移。"])
+    notes.append(["披露", "同一笔交易的其他披露仅作参考，不能重复累计。"])
     book.save(output)
     return Response(
         output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

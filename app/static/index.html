@@ -702,7 +702,10 @@
               <label class="cap-search">查找交易<input type="search" name="query" placeholder="企业、标的或对手方" maxlength="160"></label>
               <button id="cap-expand" type="button" aria-expanded="false" aria-controls="cap-fields">更多筛选</button>
               <div id="cap-fields">
-                <label>年份<select name="year"></select></label>
+                <label>起始年份<select name="from_year"></select></label>
+                <label>结束年份<select name="to_year"></select></label>
+                <label>涉及地区（主体或标的）<select name="country"></select></label>
+                <label>研究专题<select name="theme"></select></label>
                 <label>主体所在国家或地区<select name="market"></select></label>
                 <label>企业主体<select name="enterprise"></select></label>
                 <label>业务领域<select name="sector"></select></label>
@@ -3488,6 +3491,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261226_pe5"></script>
+  <script src="/static/app.js?v=20261226_pe6"></script>
 </body>
 </html>

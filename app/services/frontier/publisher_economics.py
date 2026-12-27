@@ -7,6 +7,8 @@ None of them is treated as a global market-share estimate.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from collections import Counter, defaultdict
 from statistics import median
 from typing import Any, Dict, List, Optional, Sequence
@@ -32,6 +34,10 @@ CAPITAL_FLOW_TYPES = {
 }
 
 
+PROFILE_DATA = json.loads((Path(__file__).parents[1] / "publisher_profiles.json").read_text("utf-8"))
+PROFILES = {item["name"]: item for item in PROFILE_DATA["profiles"]}
+
+
 def _capital_flow(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     kind = event.get("kind", "")
     flow_type = CAPITAL_FLOW_TYPES.get(kind)
@@ -39,11 +45,15 @@ def _capital_flow(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     completed = event.get("status") == "已完成"
     # A signed credit facility is a completed agreement, not evidence of a drawdown.
-    cash_transfer_completed = completed and event.get("basis") != "授信额度"
+    cash_transfer_completed = completed and event.get("basis") != "授信额度" and kind != "内部整合"
     group = event.get("group") or "未标注主体"
     target = event.get("target") or "未标注标的"
     party = event.get("party") or "交易对手方"
-    if kind in {"收购", "投资", "增资", "合并"}:
+    if kind == "增资" and (event.get("basis") == "融资净额" or target.startswith(group)):
+        source, destination = party, group
+        direction = "认购方出资给增资企业"
+        is_equity = True
+    elif kind in {"收购", "投资", "增资", "合并"}:
         source, destination = group, target
         direction = "出资方 → 标的/被投方"
         is_equity = True
@@ -74,6 +84,10 @@ def _capital_flow(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "enterprise": group,
         "market": event.get("market") or "待核实",
         "target": target,
+        "target_market": PROFILE_DATA["countries"].get(event.get("target_country"), ""),
+        "themes": event.get("themes") or [],
+        "question": event.get("question", ""),
+        "steps": event.get("steps") or [],
         "day": event.get("day", ""),
         "year": int(str(event.get("day", ""))[:4]) if event.get("day") else None,
         "flow_type": flow_type,
@@ -106,6 +120,7 @@ def _summarize_enterprises(flows: Sequence[Dict[str, Any]]) -> List[Dict[str, An
         bucket = enterprises.setdefault(name, {
             "enterprise": name,
             "market": flow["market"],
+            "profile": PROFILES.get(name),
             "event_count": 0,
             "completed_count": 0,
             "transfer_count": 0,
@@ -228,17 +243,25 @@ def _summarize_capital_flows(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]
 
 
 def capital_view(events, *, year=None, market="", enterprise="", sector="", instrument="",
-                 status="", currency="", query=""):
+                 status="", currency="", query="", from_year=None, to_year=None, country="", theme=""):
     """Filter the reviewed ledger before computing any totals, independent of the corpus."""
     from .. import economics
 
     markets = economics.DATA.get("capital_markets", {})
+    country = PROFILE_DATA["countries"].get(country.strip().upper(), country.strip())
     needle = query.strip().casefold()
     selected = []
     for event in events:
         subject = event["group"]
         region = markets.get(subject, "待核实")
-        if year and not event["day"].startswith(f"{year}-"):
+        event_year = int(event["day"][:4])
+        if (from_year and event_year < from_year) or (to_year and event_year > to_year):
+            continue
+        if theme and theme not in (event.get("themes") or []):
+            continue
+        if country and country not in (region, PROFILE_DATA["countries"].get(event.get("target_country"))):
+            continue
+        if year and year != event_year:
             continue
         if (market and region != market) or (enterprise and subject != enterprise):
             continue
@@ -246,10 +269,13 @@ def capital_view(events, *, year=None, market="", enterprise="", sector="", inst
             continue
         if (status and event["status"] != status) or (currency and event["currency"] != currency):
             continue
-        if needle and not any(needle in event[key].casefold() for key in ("group", "target", "party", "detail")):
+        labels = [subject, event["target"], event["party"], event["detail"], *PROFILES.get(subject, {}).get("aliases", [])]
+        if needle and not any(needle in label.casefold() for label in labels):
             continue
         selected.append({**event, "market": region})
-    return _summarize_capital_flows(selected)
+    result = _summarize_capital_flows(selected)
+    result["theme_labels"] = economics.CAPITAL_THEMES
+    return result
 
 
 def _topic_name_map() -> Dict[str, str]:
@@ -420,7 +446,7 @@ def get_publisher_economics(
     events = [
         {
             key: event.get(key)
-            for key in ("id", "day", "group", "target", "party", "sector", "kind", "status", "currency", "amount", "basis", "detail", "topic", "question", "source", "url")
+            for key in ("id", "day", "group", "target", "party", "sector", "kind", "status", "currency", "amount", "basis", "detail", "topic", "question", "source", "url", "group_country", "target_country", "themes", "steps")
         }
         for event in economics.ledger()["events"]
     ]
