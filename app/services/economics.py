@@ -84,7 +84,9 @@ class Event(BaseModel):
         if self.kind == "收购" and self.status == "已完成" and self.basis not in {"交易对价", "现金净额", "未披露"}:
             raise ValueError("已完成收购请注明对价、现金净额或未披露")
         if self.kind in CAPITAL_COMPLETED_BASES:
-            allowed = CAPITAL_COMPLETED_BASES[self.kind] if self.status == "已完成" else {"拟议价格", "未披露"}
+            allowed = {"拟议价格", "未披露"}
+            if self.status == "已完成":
+                allowed = CAPITAL_COMPLETED_BASES[self.kind] | {"未披露"}
             if self.status != "已完成" and self.kind == "融资":
                 allowed.add("授信额度")
             if self.basis not in allowed:

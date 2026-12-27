@@ -1,0 +1,65 @@
+.capital { --ink:#002147; --line:#dfdfda; color:#272522; font-size:13px; line-height:1.6 }
+.capital [hidden] { display:none }
+.cap-header,.cap-actions,.cap-pages,.cap-metric,.cap-columns { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.cap-header,.cap-columns { justify-content:space-between }
+.capital h3 { color:var(--ink); font-size:clamp(21px,2vw,28px); font-weight:700 }
+.capital h4 { font-size:16px; font-weight:700; color:var(--ink) }
+.capital p,.cap-pages,.cap-columns,.capital small { color:#625e58; font-size:12px }
+.capital p { margin:4px 0 10px }
+.capital :is(select,input,button),.cap-actions a { border:1px solid #d6d5d0; border-radius:5px; background:white; padding:7px 10px; color:var(--ink); font:inherit; font-size:13px; min-height:36px; max-width:100% }
+.capital :is(select,button),.cap-actions a { cursor:pointer }
+.capital :is(button,a):hover { color:#a4351e; border-color:#bf462b }
+.capital button:disabled { opacity:.4; cursor:default }
+.capital .cap-primary { background:var(--ink); border-color:var(--ink); color:white }
+.capital .cap-primary:hover { color:white; background:#154163 }
+.cap-filter { padding:15px; background:#f2f1ed; border-radius:7px; display:grid; gap:10px 14px; grid-template-columns:repeat(5,minmax(0,1fr)); align-items:end; margin:8px 0 12px }
+.cap-filter label,.cap-metric { color:#524f49; font-size:12px; font-weight:500; min-width:0 }
+.cap-filter :is(input,select) { display:block; width:100%; margin-top:4px; font-weight:400 }
+#cap-expand { display:none }
+#cap-fields { display:contents }
+.cap-search { grid-column:span 2 }
+.cap-kpis,.cap-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+.cap-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); background:var(--ink); border-radius:7px; padding:18px 10px; color:#fff }
+.cap-kpis div { padding:0 16px; border-left:1px solid #ffffff36 }
+.cap-kpis div:first-child { border:0 }
+.cap-kpis strong { display:block; font:600 28px/1.35 Georgia,serif; font-variant-numeric:tabular-nums }
+.cap-kpis small { color:#d2dfea; font-size:11px }
+.cap-card { background:white; border:1px solid var(--line); border-radius:7px; padding:18px; min-width:0; margin-top:14px }
+.cap-scroll { overflow-x:auto }
+.cap-columns { padding:8px 5px; font-weight:600; color:#4c6070 }
+#frontier-pe-flow-chart,.cap-columns { min-width:690px }
+#frontier-pe-flow-chart { height:440px }
+#cap-years,#frontier-pe-flow-type-chart { height:238px }
+.capital table { width:100%; min-width:740px; font-size:12px; text-align:left }
+.capital th,.capital td { padding:10px; border-bottom:1px solid #ebeae6; vertical-align:top }
+.capital th { background:#f5f5f2; white-space:nowrap }
+.capital td:first-child,.capital .cap-number { white-space:nowrap; font-variant-numeric:tabular-nums }
+.capital .cap-number { text-align:right }
+.capital .cap-link,.capital summary,.capital a:not(.cap-primary) { color:#174e75; cursor:pointer; font-weight:500 }
+.capital .cap-link { border:0; padding:0; min-height:0; text-align:left; text-decoration:underline; text-underline-offset:3px }
+.capital summary { min-width:158px }
+.capital td p { max-width:390px; min-width:210px }
+.capital dialog { width:min(740px,94vw); max-height:86vh; margin:auto; border:1px solid var(--line); padding:0; border-radius:10px; color:inherit }
+.capital dialog::backdrop { background:#00162f77 }
+.capital dialog form { position:sticky; top:0; background:white; border-bottom:1px solid var(--line); padding:15px 22px }
+#cap-history { padding:18px 22px }
+#cap-history article { padding:14px 0; border-top:1px solid var(--line) }
+#cap-history strong { color:var(--ink); display:block; margin-top:5px }
+#cap-history a { text-decoration:underline }
+#frontier-pe-events { max-height:900px; overflow:auto }
+@media(max-width:900px) {
+  .cap-filter,.cap-kpis { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .cap-pair { display:block }
+  .cap-kpis div:nth-child(3) { border:0 }
+  .cap-card { padding:12px }
+  .cap-filter { padding:10px; gap:8px }
+  #cap-expand { display:block }
+  #cap-fields { grid-column:span 2; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  #cap-expand[aria-expanded="false"] + #cap-fields { display:none }
+  .cap-filter button[type="reset"] { grid-area:2 / 2 }
+  .cap-filter :is(input,select) { font-size:16px }
+  .cap-scroll { scrollbar-width:thin }
+  .cap-kpis div { padding:0 9px }
+  .cap-metric,.cap-metric select { width:100% }
+  .cap-pages { font-size:11px }
+}

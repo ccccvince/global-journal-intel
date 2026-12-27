@@ -71,7 +71,7 @@ from .jstage import (
     search_jstage_live,
     sync_jstage_corpus,
 )
-from .publisher_economics import get_publisher_economics
+from .publisher_economics import capital_view, get_publisher_economics
 
 DEFAULT_FRONTIER_ALLOWED_EMAILS = "vinceyuan@gmail.com"
 PREVIEW_TOP_LIMIT = 3
@@ -659,6 +659,58 @@ def frontier_north_south(
     if not access["is_vip"]:
         return _sanitize_north_south_preview(data)
     return {**data, "vip_locked": False}
+
+
+@router.get("/publisher-capital")
+def publisher_capital(
+    year: Optional[int] = Query(None, ge=1000, le=9999),
+    market: str = "", enterprise: str = "", sector: str = "", instrument: str = "",
+    status: str = "", currency: str = "", query: str = Query("", max_length=160),
+    export: str = Query("", pattern="^(csv|xlsx)?$"),
+    access: Dict[str, Any] = Depends(resolve_frontier_access),
+):
+    from .. import economics
+
+    if not access["is_vip"]:
+        raise HTTPException(403, "当前仅可查看预览")
+    result = capital_view(
+        economics.ledger()["events"], year=year, market=market, enterprise=enterprise,
+        sector=sector, instrument=instrument, status=status, currency=currency, query=query,
+    )
+    if not export:
+        return result
+    rows = [{
+        "事件编号": f["event_id"], "日期": f["day"], "主体": f["enterprise"],
+        "主体所在国家或地区": f["market"], "业务领域": f["sector"], "资本工具": f["flow_type"],
+        "出资方": f["source"], "标的": f["target"], "接受方": f["destination"],
+        "交易对手方": f["party"], "状态": f["status"], "计入转移": "是" if f["cash_transfer_completed"] else "否",
+        "币种": f["currency"], "金额（百万原币）": f["amount"], "口径": f["basis"],
+        "说明": f["detail"], "来源": f["source_name"], "披露链接": f["url"],
+    } for f in result["flows"]]
+    if not rows:
+        raise HTTPException(404, "没有符合条件的资本事件")
+    if export == "csv":
+        return _csv_response(rows, "publisher-capital.csv")
+
+    from openpyxl import Workbook
+    from openpyxl.utils import get_column_letter
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "资本流向台账"
+    sheet.append(list(rows[0]))
+    for row in rows:
+        sheet.append([_safe_csv_value(v) if isinstance(v, str) else v for v in row.values()])
+    sheet.freeze_panes = "D2"
+    sheet.auto_filter.ref = sheet.dimensions
+    for index, width in enumerate((32, 15, 32, 21, 20, 20, 32, 38, 36, 34, 12, 14, 10, 23, 16, 80, 36, 64), 1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    output = io.BytesIO()
+    book.save(output)
+    return Response(
+        output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="publisher-capital.xlsx"'},
+    )
 
 
 @router.get("/publisher-economics")

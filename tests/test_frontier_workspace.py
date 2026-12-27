@@ -1,4 +1,6 @@
+import csv
 import gzip
+import io
 import os
 import shutil
 import sys
@@ -23,6 +25,7 @@ def run_all_tests() -> None:
 
     try:
         from fastapi.testclient import TestClient
+        from openpyxl import load_workbook
         from app.database import init_db
         from app.main import app
         from app.services.auth_service import create_signed_token
@@ -352,6 +355,28 @@ def run_all_tests() -> None:
             assert ipo_flow["is_equity"] is True and ipo_flow["completed"] is True
             assert ipo_flow["basis"] == "融资净额" and ipo_flow["amount"] == 385.697545
             assert all(r["total_amount_m"] >= 0 for r in guest_pe["capital_flows"]["amount_totals"])
+            # Filtering must change totals and both exports together, independently of the corpus.
+            capital = "/api/frontier/publisher-capital"
+            assert client.get(capital).json() == guest_pe["capital_flows"]
+            filters = dict(year=2025, market="美国", enterprise="McGraw Hill", currency="USD",
+                           instrument="IPO", status="已完成", sector="教育出版", query="mcgraw")
+            selected = client.get(capital, params=filters).json()
+            assert selected["flows"] == [ipo_flow]
+            assert selected["amount_totals"][0]["total_amount_m"] == 385.697545
+            assert selected["summary"]["completed_transfer_count"] == 1
+            mismatch = client.get(capital, params={**filters, "currency": "GBP"}).json()
+            assert not mismatch["flows"] and not mismatch["amount_totals"] and not mismatch["graph"]["links"]
+            raw = client.get(capital, params={**filters, "export": "csv"})
+            records = list(csv.DictReader(io.StringIO(raw.content.decode("utf-8-sig"))))
+            assert len(records) == 1 and records[0]["事件编号"] == ipo_flow["event_id"]
+            raw = client.get(capital, params={**filters, "export": "xlsx"})
+            book = load_workbook(io.BytesIO(raw.content), read_only=True)
+            header, values = list(book.active.values)
+            book.close()
+            assert dict(zip(header, values))["金额（百万原币）"] == 385.697545
+            unknown = client.get(capital, params={"query": "Atlantis Press"}).json()
+            assert unknown["flows"][0]["amount"] is None and not unknown["amount_totals"]
+            assert unknown["summary"]["disclosure_rate"] == 0
             filtered_works = client.get("/api/frontier/works", params={"publisher_name": "Publisher big5_commercial"}).json()
             assert filtered_works["total"] == 2, filtered_works
 

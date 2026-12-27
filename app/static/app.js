@@ -293,8 +293,8 @@ window.openFrontierView = function openFrontierView(view) {
 };
 
 window.openPublisherCapital = function openPublisherCapital() {
+  state.currentPubSub = "publisher_capital";
   switchMainTab("publisher_hub");
-  switchPubSub("publisher_capital");
 };
 
 async function loadPublisherCapital() {
@@ -306,7 +306,7 @@ async function loadPublisherCapital() {
     if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261226_pe3";
+      script.src = "/static/frontier.js?v=20261226_pe5";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mountPublisherEconomics();
@@ -387,7 +387,7 @@ window.switchFrontierRegion = function switchFrontierRegion(region, cnSubView) {
   } else if (!state.frontierLoading) {
     state.frontierLoading = true;
     const script = document.createElement("script");
-    script.src = "/static/frontier.js?v=20261226_pe3";
+    script.src = "/static/frontier.js?v=20261226_pe5";
     script.onload = () => {
       state.frontierLoading = false;
       window.FrontierWorkspace?.mount();
@@ -422,6 +422,9 @@ async function openEconomics() {
 window.switchMainTab = function switchMainTab(tabName, opts = {}) {
   try { document.activeElement?.blur(); } catch {}
   const prevTab = state.currentMainTab;
+  if (prevTab === "publisher_hub" && tabName !== prevTab && state.currentPubSub === "publisher_capital") {
+    setCapitalUrl(false);
+  }
   if (prevTab === "economics" && tabName !== prevTab) {
     const u = new URL(location.href);
     for (const key of ["tab","view","topic","event"]) u.searchParams.delete(key);
@@ -467,7 +470,7 @@ window.switchMainTab = function switchMainTab(tabName, opts = {}) {
     } else if (!state.frontierLoading) {
       state.frontierLoading = true;
       const script = document.createElement("script");
-      script.src = "/static/frontier.js?v=20261226_pe3";
+      script.src = "/static/frontier.js?v=20261226_pe5";
       script.onload = () => {
         state.frontierLoading = false;
         window.FrontierWorkspace?.mount();
@@ -483,7 +486,21 @@ window.switchMainTab = function switchMainTab(tabName, opts = {}) {
   }
 };
 
+function setCapitalUrl(active) {
+  const url = new URL(location.href);
+  if (active) {
+    url.searchParams.set("tab", "publisher-capital");
+    url.hash = "";
+  } else if (url.searchParams.get("tab") === "publisher-capital") {
+    url.searchParams.delete("tab");
+  } else {
+    return;
+  }
+  history.replaceState(null, "", url);
+}
+
 function switchPubSub(subName) {
+  setCapitalUrl(subName === "publisher_capital");
   state.currentPubSub = subName;
   document.querySelectorAll(".pub-sub-panel").forEach((p) => p.classList.add("hidden"));
   const verticalTrack = VERTICAL_SUB_TO_TRACK[subName];
@@ -4684,7 +4701,7 @@ function bindEvents() {
   const prefetchFrontierAssets = () => {
     if (frontierPrefetched || window.FrontierWorkspace) return;
     frontierPrefetched = true;
-    ["/static/frontier.js?v=20261226_pe3", "/static/cn_frontier.js?v=20261222_23", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
+    ["/static/frontier.js?v=20261226_pe5", "/static/cn_frontier.js?v=20261222_23", "/static/echarts.min.js?v=20261209_06"].forEach((href) => {
       const link = document.createElement("link");
       link.rel = "prefetch";
       link.as = "script";
@@ -4981,6 +4998,9 @@ document.addEventListener("click", (e) => {
     if (window.dismissEditorialSplash) window.dismissEditorialSplash(false);
     if (new URLSearchParams(location.search).get("tab") === "economics" || location.hash === "#economics") {
       switchMainTab("economics");
+    }
+    if (new URLSearchParams(location.search).get("tab") === "publisher-capital") {
+      openPublisherCapital();
     }
     const wantsCnFrontier =
       window.location.hash === "#cn-frontier" ||

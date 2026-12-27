@@ -72,6 +72,8 @@ def _capital_flow(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {
         "event_id": event.get("id", ""),
         "enterprise": group,
+        "market": event.get("market") or "待核实",
+        "target": target,
         "day": event.get("day", ""),
         "year": int(str(event.get("day", ""))[:4]) if event.get("day") else None,
         "flow_type": flow_type,
@@ -103,6 +105,7 @@ def _summarize_enterprises(flows: Sequence[Dict[str, Any]]) -> List[Dict[str, An
             continue
         bucket = enterprises.setdefault(name, {
             "enterprise": name,
+            "market": flow["market"],
             "event_count": 0,
             "completed_count": 0,
             "transfer_count": 0,
@@ -124,7 +127,7 @@ def _summarize_enterprises(flows: Sequence[Dict[str, Any]]) -> List[Dict[str, An
         bucket["inbound_count"] += int(flow["destination"] == name)
         bucket["latest_day"] = max(bucket["latest_day"], flow["day"])
         bucket["instruments"].add(flow["flow_type"])
-        if flow["party"] and flow["party"] != "交易对手方":
+        if flow["party"] not in {"", "交易对手方", "未列明"}:
             bucket["counterparties"].add(flow["party"])
         if flow["completed"] and flow["amount"] is not None and flow["currency"]:
             key = (flow["currency"], flow["flow_type"], flow["basis"])
@@ -222,6 +225,31 @@ def _summarize_capital_flows(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]
             "事件账本是人工审核的示例集，不是完整市场数据库；集团内部重组不计为对外资本流入。",
         ],
     }
+
+
+def capital_view(events, *, year=None, market="", enterprise="", sector="", instrument="",
+                 status="", currency="", query=""):
+    """Filter the reviewed ledger before computing any totals, independent of the corpus."""
+    from .. import economics
+
+    markets = economics.DATA.get("capital_markets", {})
+    needle = query.strip().casefold()
+    selected = []
+    for event in events:
+        subject = event["group"]
+        region = markets.get(subject, "待核实")
+        if year and not event["day"].startswith(f"{year}-"):
+            continue
+        if (market and region != market) or (enterprise and subject != enterprise):
+            continue
+        if (sector and event["sector"] != sector) or (instrument and event["kind"] != instrument):
+            continue
+        if (status and event["status"] != status) or (currency and event["currency"] != currency):
+            continue
+        if needle and not any(needle in event[key].casefold() for key in ("group", "target", "party", "detail")):
+            continue
+        selected.append({**event, "market": region})
+    return _summarize_capital_flows(selected)
 
 
 def _topic_name_map() -> Dict[str, str]:
@@ -397,7 +425,7 @@ def get_publisher_economics(
         for event in economics.ledger()["events"]
     ]
     event_topic_labels = {key: value[0] for key, value in economics.TOPICS.items()}
-    capital_flows = _summarize_capital_flows(events)
+    capital_flows = capital_view(events)
     for event in events:
         event["topic_label"] = event_topic_labels.get(event["topic"], event["topic"])
 

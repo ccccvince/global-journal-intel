@@ -352,6 +352,7 @@
       .splash-rule { transform: scaleX(1); }
     }
   </style>
+  <link rel="stylesheet" href="/static/publisher-capital.css?v=2">
 </head>
 <body class="min-h-screen flex flex-col bg-white text-[#111827]">
 
@@ -686,53 +687,84 @@
 
         <!-- Publisher capital flows: independent from the research workspace -->
         <div id="pub-sub-publisher_capital" class="pub-sub-panel hidden space-y-4 sm:space-y-5">
-          <div class="frontier-caveat-banner bg-[#fffbeb] border border-amber-200 px-3.5 py-3 text-xs text-stone-800 leading-relaxed">
-            <span class="font-bold text-[#92400e]">先读口径：</span>
-            本页以<strong>国际出版企业的资本流动</strong>为主：谁出资、谁取得股权或资产、使用何种金融工具、是否完成。资本事件独立于论文筛选；金额按原币和口径分列。下方研究语料与 OA/APC 仅作辅助证据，不代表全球市场份额。
-          </div>
-
-          <div class="border-t border-[#e5e2dc] pt-4 sm:pt-5">
-            <div class="flex flex-wrap items-end justify-between gap-2 mb-3">
+          <section class="capital" aria-labelledby="capital-heading">
+            <header class="cap-header">
               <div>
-                <div class="text-[10px] sm:text-[11px] font-semibold tracking-[0.14em] text-[#bf462b] uppercase">CAPITAL FLOW LEDGER</div>
-                <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">国际出版企业资本流动</h3>
-                <p class="text-xs text-stone-500 mt-1">覆盖并购控股、少数股权投资、增资、合并、剥离、回购、IPO 与债务融资。事件独立于论文研究筛选，已完成与拟议/终止分开。</p>
+                <h3 id="capital-heading" class="font-editorial">国际出版商资本流动</h3>
+                <p id="cap-coverage" role="status">正在读取交易记录…</p>
               </div>
-            </div>
-            <div id="frontier-pe-capital-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3"></div>
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-              <div class="flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h4 class="font-editorial text-sm font-bold text-[#1c1917]">出版企业资本行为一览</h4>
-                  <p class="text-[11px] text-stone-400 mt-0.5">以资本事件的出资/融资企业为主体，汇总其最新交易、金融工具、对手方与分口径金额；不是企业实力排名。</p>
+              <div class="cap-actions" id="cap-downloads" hidden>
+                <a id="cap-csv" download>导出 CSV</a>
+                <a id="cap-excel" class="cap-primary" download>导出 Excel</a>
+              </div>
+            </header>
+            <form id="cap-filter" class="cap-filter" hidden>
+              <label class="cap-search">查找交易<input type="search" name="query" placeholder="企业、标的或对手方" maxlength="160"></label>
+              <button id="cap-expand" type="button" aria-expanded="false" aria-controls="cap-fields">更多筛选</button>
+              <div id="cap-fields">
+                <label>年份<select name="year"></select></label>
+                <label>主体所在国家或地区<select name="market"></select></label>
+                <label>企业主体<select name="enterprise"></select></label>
+                <label>业务领域<select name="sector"></select></label>
+                <label>资本工具<select name="instrument"></select></label>
+                <label>交易状态<select name="status"></select></label>
+                <label>交易币种<select name="currency"></select></label>
+              </div>
+              <button type="reset">清空筛选</button>
+            </form>
+            <p id="cap-status" aria-live="polite"></p>
+            <div id="cap-results">
+              <div id="frontier-pe-capital-kpis" class="cap-kpis"></div>
+              <section class="cap-card">
+                <div class="cap-header">
+                  <h4>已完成资本流向</h4>
+                  <label class="cap-metric">连线宽度
+                    <select id="cap-weight" aria-label="连线宽度"></select>
+                  </label>
                 </div>
-                <span id="frontier-pe-enterprise-total" class="text-[11px] text-stone-400 font-mono"></span>
+                <p id="frontier-pe-flow-cap-note"></p>
+                <div class="cap-scroll">
+                  <div class="cap-columns"><span>出资方</span><span>标的或接受方</span><span>业务领域</span></div>
+                  <div id="frontier-pe-flow-chart"></div>
+                </div>
+              </section>
+              <div class="cap-pair">
+                <section class="cap-card">
+                  <h4>年度事件</h4>
+                  <div id="cap-years"></div>
+                </section>
+                <section class="cap-card">
+                  <h4>资本工具分布</h4>
+                  <div id="frontier-pe-flow-type-chart"></div>
+                </section>
               </div>
-              <div class="overflow-x-auto -mx-1 px-1 mt-3"><table class="w-full min-w-[1100px] text-xs" id="frontier-pe-enterprise-table"></table></div>
+              <section class="cap-card">
+                <div class="cap-header">
+                  <h4>企业资本档案</h4><div id="cap-firms-pages" class="cap-pages"></div>
+                </div>
+                <p id="frontier-pe-enterprise-total"></p>
+                <div class="cap-scroll"><table id="frontier-pe-enterprise-table"></table></div>
+              </section>
+              <section class="cap-card">
+                <div class="cap-header">
+                  <h4>资本流向台账</h4><div id="cap-deals-pages" class="cap-pages"></div>
+                </div>
+                <p>金额单位为百万原币。日期取自交割日或公告日，年度回购按财年末列示。点开交易可查看计量说明。</p>
+                <div class="cap-scroll"><table id="frontier-pe-flow-table"></table></div>
+              </section>
+              <section class="cap-card">
+                <h4>同币种、同口径金额合计</h4>
+                <p>仅汇总已完成且金额有记录的事件。授信额度单列，未计入资本流向图。缺失金额不计为零。</p>
+                <div class="cap-scroll"><table id="frontier-pe-amount-table"></table></div>
+              </section>
             </div>
-            <div class="grid lg:grid-cols-2 gap-4 mt-4">
-              <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#1c1917]">企业间已完成资本转移网络</h4>
-                <p class="text-[11px] text-stone-400 mt-0.5">连线粗细表示实际转移事件数，不表示金额；授信协议不计入，一笔交易只计一次。<span id="frontier-pe-flow-cap-note"></span></p>
-                <div id="frontier-pe-flow-chart" class="h-80 sm:h-96 mt-3 w-full"></div>
-              </div>
-              <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
-                <h4 class="font-editorial text-sm font-bold text-[#1c1917]">按资本工具查看</h4>
-                <p class="text-[11px] text-stone-400 mt-0.5">区分控股权收购、少数股权投资、IPO 与债务融资，避免把不同金融工具当作同一种钱。</p>
-                <div id="frontier-pe-flow-type-chart" class="h-80 sm:h-96 mt-3 w-full"></div>
-              </div>
-            </div>
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 mt-4">
-              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">资本流向台账</h4>
-              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">日期为披露、签约或交割日，以原始来源为准；金额单位为百万原币。</p>
-              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[960px] text-xs" id="frontier-pe-flow-table"></table></div>
-            </div>
-            <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5 mt-4">
-              <h4 class="font-editorial text-sm font-bold text-[#1c1917]">同币种、同口径金额合计</h4>
-              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">仅汇总已完成且金额已披露的事件；按币种、资本工具与口径分开。授信额度、交易对价与融资净额不相加。</p>
-              <div class="overflow-x-auto -mx-1 px-1"><table class="w-full min-w-[520px] text-xs" id="frontier-pe-amount-table"></table></div>
-            </div>
-          </div>
+            <dialog id="cap-profile" aria-labelledby="cap-name">
+              <form method="dialog" class="cap-header">
+                <h4 id="cap-name"></h4><button>关闭</button>
+              </form>
+              <div id="cap-history"></div>
+            </dialog>
+          </section>
 
           <div class="border-t border-[#e5e2dc] pt-4 sm:pt-5">
             <div class="mb-3">
@@ -740,7 +772,7 @@
               <h3 class="font-editorial text-base sm:text-lg font-bold text-[#1c1917] mt-0.5">研究语料辅助证据</h3>
               <p class="text-xs text-stone-500 mt-1">以下内容使用固定的 2016–2026 年论文参照切片，只用于观察出版学研究中的出版商与 OA/APC 结构，不代表企业资本规模或全球市场份额。</p>
             </div>
-            <div id="frontier-pe-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3"></div>
+            <div id="frontier-pe-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3"></div>
             <div class="grid lg:grid-cols-2 gap-4 mt-4">
               <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
                 <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">出版商阵营的研究语料画像</h3>
@@ -768,7 +800,7 @@
           <div class="grid lg:grid-cols-2 gap-4">
             <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
               <h3 class="font-editorial text-sm sm:text-base font-bold text-[#1c1917]">经济事件时间轴</h3>
-              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">含授权、费用协议与组织调整；每条均可回溯至原始披露。</p>
+              <p class="text-[11px] text-stone-400 mt-0.5 mb-3">展示全部经济事件，含授权和费用协议，独立于资本台账筛选。</p>
               <div id="frontier-pe-events" class="space-y-2.5"></div>
             </div>
             <div class="bg-white border border-[#e5e2dc] rounded p-3.5 sm:p-5">
@@ -3456,6 +3488,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261226_pe3"></script>
+  <script src="/static/app.js?v=20261226_pe5"></script>
 </body>
 </html>
