@@ -61,6 +61,10 @@ class Event(BaseModel):
     currency: Literal["USD", "EUR", "GBP", "CNY", "JPY", "HKD", ""] = ""
     amount: float | None = Field(default=None, gt=0, le=1e10)
     basis: Literal["交易对价", "现金净额", "拟议价格", "融资净额", "授信额度", "投资额", "增资额", "合并对价", "剥离对价", "回购金额", "收入", "解约费", "未披露", "不适用"]
+    consideration_type: Literal["cash", "stock", "mixed", "unknown"] = "unknown"
+    investment_type: Literal["majority", "minority", "unknown", "not_applicable"] = "not_applicable"
+    divestiture_type: Literal["equity", "asset", "unknown", "not_applicable"] = "not_applicable"
+    amount_status: Literal["disclosed", "undisclosed", "not_applicable"] = "undisclosed"
     detail: str = Field(min_length=4, max_length=1200)
     topic: str
     question: str = Field(min_length=4, max_length=280)
@@ -68,10 +72,45 @@ class Event(BaseModel):
     url: HttpUrl
     steps: list[Step] = Field(default_factory=list, max_length=30)
 
+    @model_validator(mode="before")
+    @classmethod
+    def infer_classification_defaults(cls, value):
+        if not isinstance(value, dict):
+            return value
+        value = dict(value)
+        basis = value.get("basis")
+        if "amount_status" not in value:
+            if basis == "不适用":
+                value["amount_status"] = "not_applicable"
+            elif value.get("amount") is not None:
+                value["amount_status"] = "disclosed"
+            else:
+                value["amount_status"] = "undisclosed"
+        if "investment_type" not in value:
+            value["investment_type"] = "unknown" if value.get("kind") in {"投资", "增资", "收购"} else "not_applicable"
+        if "divestiture_type" not in value:
+            value["divestiture_type"] = "unknown" if value.get("kind") == "剥离" else "not_applicable"
+        return value
+
     @model_validator(mode="after")
     def consistent(self):
         if self.topic not in TOPICS:
             raise ValueError("请选择研究议题")
+        expected_amount_status = (
+            "not_applicable" if self.basis == "不适用"
+            else "disclosed" if self.amount is not None
+            else "undisclosed"
+        )
+        if self.amount_status != expected_amount_status:
+            raise ValueError("金额状态必须与金额及计量口径一致")
+        if self.investment_type != "not_applicable" and self.kind not in {"投资", "增资", "收购"}:
+            raise ValueError("投资类型仅用于投资、增资或收购事件")
+        if self.kind in {"投资", "增资", "收购"} and self.investment_type == "not_applicable":
+            raise ValueError("投资、增资或收购事件必须注明多数、少数或未确认")
+        if self.divestiture_type != "not_applicable" and self.kind != "剥离":
+            raise ValueError("剥离类型仅用于剥离事件")
+        if self.kind == "剥离" and self.divestiture_type == "not_applicable":
+            raise ValueError("剥离事件必须注明股权、资产或未确认")
         has_value = self.amount is not None
         if has_value != bool(self.currency) or has_value != (self.basis not in {"未披露", "不适用"}):
             raise ValueError("请同时核对金额、币种与计量口径，未知金额应当留空")
@@ -115,12 +154,31 @@ def _current(conn, include_withdrawn=False):
     """):
         items[row["event_id"]] = dict(json.loads(row["payload"]), version=row["version"],
                                       withdrawn=bool(row["withdrawn"]), updated=row["updated"])
-    # Earlier revisions predate country and theme metadata.
+    # Earlier revisions predate country, theme, and capital-classification metadata.
     for key, item in items.items():
         seed = SEEDS.get(key, {})
-        if seed.get("group") == item["group"] and seed.get("target") == item["target"]:
+        same_entity = seed.get("group") == item["group"] and seed.get("target") == item["target"]
+        same_transaction = same_entity and seed.get("kind") == item.get("kind") and seed.get("day") == item.get("day")
+        if same_entity:
             for field in ("group_country", "target_country", "themes"):
                 item.setdefault(field, seed.get(field))
+        # Never inherit a classification across an edited transaction identity.
+        # Missing fields are normalized from the revision's own facts instead.
+        for field in ("consideration_type", "investment_type", "divestiture_type"):
+            if field not in item:
+                item[field] = seed.get(field) if same_transaction else None
+        if item["investment_type"] is None:
+            item["investment_type"] = "unknown" if item.get("kind") in {"投资", "增资", "收购"} else "not_applicable"
+        if item["divestiture_type"] is None:
+            item["divestiture_type"] = "unknown" if item.get("kind") == "剥离" else "not_applicable"
+        if item["consideration_type"] is None:
+            item["consideration_type"] = "unknown"
+        if "amount_status" not in item:
+            item["amount_status"] = (
+                "not_applicable" if item.get("basis") == "不适用"
+                else "disclosed" if item.get("amount") is not None
+                else "undisclosed"
+            )
     return sorted((v for v in items.values() if include_withdrawn or not v["withdrawn"]),
                   key=lambda e: (e["day"], e["id"]), reverse=True)
 

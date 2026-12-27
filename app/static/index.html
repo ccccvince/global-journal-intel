@@ -712,6 +712,10 @@
                 <label>资本工具<select name="instrument"></select></label>
                 <label>交易状态<select name="status"></select></label>
                 <label>交易币种<select name="currency"></select></label>
+                <label>对价形式<select name="consideration_type"></select></label>
+                <label>投资类型<select name="investment_type"></select></label>
+                <label>剥离类型<select name="divestiture_type"></select></label>
+                <label>金额状态<select name="amount_status"></select></label>
               </div>
               <button type="reset">清空筛选</button>
             </form>
@@ -720,7 +724,7 @@
               <div id="frontier-pe-capital-kpis" class="cap-kpis"></div>
               <section class="cap-card">
                 <div class="cap-header">
-                  <h4>已完成资本流向</h4>
+                  <h4>已完成资本与控制权流向</h4>
                   <label class="cap-metric">连线宽度
                     <select id="cap-weight" aria-label="连线宽度"></select>
                   </label>
@@ -757,7 +761,7 @@
               </section>
               <section class="cap-card">
                 <h4>同币种、同口径金额合计</h4>
-                <p>仅汇总已完成且金额有记录的事件。授信额度单列，未计入资本流向图。缺失金额不计为零。</p>
+                <p>仅汇总已完成且金额有记录的事件。授信额度单列，未计入资本与控制权流向图。缺失金额不计为零；不适用金额不进入披露率。</p>
                 <div class="cap-scroll"><table id="frontier-pe-amount-table"></table></div>
               </section>
             </div>

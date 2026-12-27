@@ -9,11 +9,14 @@ services:
       - .env
     environment:
       - GPI_SLOT=publisher-blue
+      - GPI_ROUTER_STATE_FILE=/etc/nginx/router/active_upstream.inc
     volumes:
       - ./data:/app/data
+      - ./deploy-state/router:/etc/nginx/router:ro
     security_opt:
       - no-new-privileges:true
     mem_limit: 1024m
+    init: true
 
   publisher-green:
     image: ${GREEN_IMAGE:-global-journal-intel:latest}
@@ -26,11 +29,14 @@ services:
       - .env
     environment:
       - GPI_SLOT=publisher-green
+      - GPI_ROUTER_STATE_FILE=/etc/nginx/router/active_upstream.inc
     volumes:
       - ./data:/app/data
+      - ./deploy-state/router:/etc/nginx/router:ro
     security_opt:
       - no-new-privileges:true
     mem_limit: 1024m
+    init: true
 
   router:
     image: nginx:alpine
@@ -40,9 +46,8 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./data/router:/etc/nginx/router
-    command: >
-      sh -c 'mkdir -p /etc/nginx/router && [ -f /etc/nginx/router/active_upstream.inc ] || echo "set $$active_backend \"publisher-blue\";" > /etc/nginx/router/active_upstream.inc; exec nginx -g "daemon off;"'
+      - ./deploy-state/router:/etc/nginx/router:ro
+    command: exec nginx -g "daemon off;"
     security_opt:
       - no-new-privileges:true
     mem_limit: 64m

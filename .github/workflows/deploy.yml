@@ -1,6 +1,7 @@
 name: Auto Deploy to GCP
 
 on:
+  pull_request:
   push:
     branches:
       - main
@@ -12,7 +13,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   test:
@@ -35,20 +35,31 @@ jobs:
       - name: Run isolated regression suites
         run: python -m pytest -q tests/test_regression_scripts.py
 
+      - name: Run script-style integration suites directly
+        run: |
+          python tests/test_deployment_safety.py
+          python tests/test_economics.py
+          python tests/test_publisher_economics.py
+          python tests/test_frontier_workspace.py
+
   deploy:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compute image tag
+      - name: Compute immutable image tag
         id: meta
         run: |
-          SHA7="${GITHUB_SHA::7}"
           REPO_LOWER=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
-          echo "sha7=${SHA7}" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/${REPO_LOWER}:${SHA7}" >> "$GITHUB_OUTPUT"
+          echo "sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${REPO_LOWER}:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -60,14 +71,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push slim immutable image on 4-core runner
+      - name: Build and push immutable image on 4-core runner
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: ${{ steps.meta.outputs.image }}
           build-args: |
-            GIT_SHA=${{ steps.meta.outputs.sha7 }}
+            GIT_SHA=${{ steps.meta.outputs.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -76,16 +87,23 @@ jobs:
           GCP_HOST: ${{ secrets.GCP_HOST }}
           GCP_USER: ${{ secrets.GCP_USER }}
           GCP_SSH_KEY: ${{ secrets.GCP_SSH_KEY }}
+          GCP_SSH_KNOWN_HOSTS: ${{ secrets.GCP_SSH_KNOWN_HOSTS }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          DEPLOY_SHA: ${{ steps.meta.outputs.sha }}
           PREBUILT_IMAGE: ${{ steps.meta.outputs.image }}
-          NEW_SHA: ${{ steps.meta.outputs.sha7 }}
+          NEW_SHA: ${{ steps.meta.outputs.sha }}
           GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          test -n "$GCP_SSH_KNOWN_HOSTS" || { echo "Missing GCP_SSH_KNOWN_HOSTS secret"; exit 1; }
+          test -n "$GHCR_READ_TOKEN" || { echo "Missing GHCR_READ_TOKEN secret"; exit 1; }
           mkdir -p ~/.ssh
           printf '%s\n' "$GCP_SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/id_deploy \
-            -o StrictHostKeyChecking=no \
+          printf '%s\n' "$GCP_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          printf '%s\n' "$GHCR_READ_TOKEN" | ssh -i ~/.ssh/id_deploy \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -o ConnectTimeout=20 \
             -o ServerAliveInterval=30 \
             -o ServerAliveCountMax=6 \
@@ -97,6 +115,7 @@ jobs:
               exec 9>/tmp/gji_deploy.lock
               flock -w 600 9
               OLD_HEAD=\$(git rev-parse HEAD)
-              git pull --ff-only origin main
-              GJI_LOCK_HELD=1 OLD_HEAD=\"\$OLD_HEAD\" NEW_SHA=\"${NEW_SHA}\" PREBUILT_IMAGE=\"${PREBUILT_IMAGE}\" GHCR_USER=\"${GHCR_USER}\" bash scripts/zero_downtime_deploy.sh
+              git fetch --no-tags origin '${DEPLOY_SHA}'
+              git checkout --detach '${DEPLOY_SHA}'
+              GJI_LOCK_HELD=1 OLD_HEAD=\"\$OLD_HEAD\" DEPLOY_SHA='${DEPLOY_SHA}' NEW_SHA='${NEW_SHA}' PREBUILT_IMAGE='${PREBUILT_IMAGE}' GHCR_USER='${GHCR_USER}' bash scripts/zero_downtime_deploy.sh
             "

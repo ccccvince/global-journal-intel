@@ -2,7 +2,7 @@
 const money = {USD:"美元", EUR:"欧元", GBP:"英镑", CNY:"人民币", HKD:"港元", JPY:"日元"};
 const screens = {capital:"资本流向", apc:"中国作者发表支出", topics:"研究前沿", leads:"最新线索"};
 const data = {tab:"capital", cur:"USD", selected:"wiley-emerald", topic:"price", metric:"fee",
-  publisher:"Wiley", sector:"", year:"", kind:"", search:"", change:0, discount:10};
+  publisher:"Wiley", sector:"", year:"", kind:"", consideration:"", amountStatus:"", search:"", change:0, discount:10};
 let root, db, sample, signals, pending, offline;
 const esc = v => String(v ?? "").replace(/[&<>"']/g, s=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[s]));
 const f = (x,d=2) => Number(x).toLocaleString("zh-CN",{maximumFractionDigits:d});
@@ -13,12 +13,18 @@ const url = v => /^https?:\/\/[^\s]+$/i.test(v||"") ? esc(v) : "";
 const link = (href,label) => url(href) ? '<a rel="noopener noreferrer" target="_blank" href="'+url(href)+'">'+esc(label)+' <span aria-hidden="true">↗</span></a>' : esc(label);
 const btn = (key,id,label,active=false,cls="") => '<button type="button" class="'+cls+'" data-key="'+key+'" data-value="'+esc(id)+'" aria-pressed="'+active+'">'+label+'</button>';
 const stat = (label,value,unit,detail) => '<div><small>'+esc(label)+'</small><b>'+esc(value)+' <i>'+esc(unit)+'</i></b><small>'+esc(detail)+'</small></div>';
-function select(key,label,opts){
+function select(key,label,opts,labels={}){
   return '<select aria-label="'+label+'" data-filter="'+key+'"><option value="">'+label+'</option>'+
-    opts.map(v=>'<option '+(data[key]===v?'selected':'')+'>'+esc(v)+'</option>').join("")+'</select>';
+    opts.map(v=>'<option '+(data[key]===v?'selected':'')+' value="'+esc(v)+'">'+esc(labels[v]||v)+'</option>').join("")+'</select>';
 }
+const considerationLabels={cash:"现金",stock:"股票",mixed:"现金与股票混合",unknown:"未披露/未确认"};
+const investmentLabels={majority:"多数股权",minority:"少数股权",unknown:"持股比例未确认",not_applicable:"不适用"};
+const divestitureLabels={equity:"股权出售",asset:"资产或业务出售",unknown:"出售标的不确认",not_applicable:"不适用"};
+const amountStatusLabels={disclosed:"已披露",undisclosed:"未披露",not_applicable:"不适用"};
+const label=(map,key)=>map[key]||key||"";
 function amount(e){
-  return e.amount == null ? e.basis : f(e.amount,5)+" 百万"+money[e.currency];
+  const state=e.amount_status||(e.basis==="不适用"?"not_applicable":e.amount==null?"undisclosed":"disclosed");
+  return state==="not_applicable"?"不适用":state==="undisclosed"||e.amount==null?"未披露":f(e.amount,5)+" 百万"+money[e.currency];
 }
 function download(rows,name){
   const cell=v=>{
@@ -34,7 +40,7 @@ function download(rows,name){
 function filterRows(){
   const q=data.search.trim().toLowerCase();
   return db.events.filter(e=>(!data.sector||data.sector===e.sector)&&(!data.year||e.day.startsWith(data.year))&&
-    (!data.kind||data.kind===e.kind)&&(!q||[e.group,e.target,e.party,e.detail].join(" ").toLowerCase().includes(q)));
+    (!data.kind||data.kind===e.kind)&&(!data.consideration||e.consideration_type===data.consideration)&&(!data.amountStatus||e.amount_status===data.amountStatus)&&(!q||[e.group,e.target,e.party,e.detail].join(" ").toLowerCase().includes(q)));
 }
 function eligible(e){return e.kind==="收购"&&e.status==="已完成"&&e.basis==="交易对价"&&e.amount>0}
 function cashView(items) {
@@ -43,25 +49,29 @@ function cashView(items) {
   const currencies=Array.from(new Set(valid.map(e=>e.currency))).sort((a,b)=>valid.filter(x=>x.currency===b).length-valid.filter(x=>x.currency===a).length);
   if(!currencies.includes(data.cur)&&currencies.length) data.cur=currencies[0];
   const subset=valid.filter(e=>e.currency===data.cur).sort((a,b)=>b.amount-a.amount);
-  const sum=total(subset,"amount");
-  const title='<div class="ec-row"><h2>收购资金投向</h2><div class="ec-switch">'+currencies.map(c=>btn("currency",c,money[c],c===data.cur)).join("")+'</div></div>';
-  if(!sum)return title+'<div class="ec-muted">筛选范围内没有可按交易对价汇总的收购。其他事件和未披露金额仍显示在下方。</div>';
-  const summary='<div class="ec-stats">'+stat("当前币种的收购对价",f(sum,4),"百万"+money[data.cur],"按最近披露口径，含初步估值")+
+  const groups=new Map();
+  subset.forEach(e=>{const key=e.basis+" · "+label(considerationLabels,e.consideration_type);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(e)});
+  const title='<div class="ec-row"><h2>已完成收购对价（按币种、口径与对价形式分组）</h2><div class="ec-switch">'+currencies.map(c=>btn("currency",c,money[c],c===data.cur)).join("")+'</div></div>';
+  if(!subset.length)return title+'<div class="ec-muted">筛选范围内没有可按交易对价汇总的收购。其他事件和未披露金额仍显示在下方。</div>';
+  const summary='<div class="ec-stats">'+stat("当前币种",data.cur,"","不同金额口径与对价形式不跨组合计")+
     stat("计入本图",subset.length,"笔","筛选结果中共 "+acquisitions.length+" 笔已完成收购")+
-    stat("最大单笔占比",n(100*subset[0].amount/sum)+"%","",subset[0].target)+
-    stat("全部事件",items.length,"条",valid.length+" 笔有对价，按币种分别合计")+'</div>';
-  const legend='<div class="ec-flowhead"><span>出资集团</span><span>对价占比</span><span>取得的资产</span><span>百万'+money[data.cur]+'</span></div>';
-  const plot=subset.map(e=>btn("asset",e.id,
-    '<span>'+esc(e.group)+'</span><span class="ec-track"><i style="width:'+e.amount/sum*100+'%"></i></span><span>'+esc(e.target)+'</span><b>'+f(e.amount,5)+'</b>',e.id===data.selected,"ec-flowrow")).join("");
-  return title+summary+legend+plot+'<p class="ec-muted">条长表示单笔对价占该币种样本合计的比例。点选交易可查看卖方与原始披露。跨年名义金额未作通胀调整。</p>';
+    stat("分组数",groups.size,"组","按金额口径和对价形式拆分")+'</div>';
+  const sections=Array.from(groups,([key,rows])=>{
+    const sum=total(rows,"amount");
+    return '<section class="ec-box"><h3>'+esc(key)+' · '+f(sum,4)+' 百万'+money[data.cur]+'</h3>'+
+      '<div class="ec-flowhead"><span>出资集团</span><span>组内占比</span><span>取得的资产</span><span>百万'+money[data.cur]+'</span></div>'+
+      rows.map(e=>btn("asset",e.id,'<span>'+esc(e.group)+'</span><span class="ec-track"><i style="width:'+e.amount/sum*100+'%"></i></span><span>'+esc(e.target)+'</span><b>'+f(e.amount,5)+'</b>',e.id===data.selected,"ec-flowrow")).join("")+'</section>';
+  }).join("");
+  return title+summary+sections+'<p class="ec-muted">条长表示单笔对价在本组（同币种、同口径、同对价形式）内的占比。点选交易可查看卖方与原始披露。跨年名义金额未作通胀调整。</p>';
 }
 function record(e){
   if(!e)return '<p class="ec-muted">没有符合条件的事件，请调整筛选。</p>';
   const related=db.events.filter(x=>x.id!==e.id&&x.group===e.group);
   const history=e.steps.map(s=>'<li><small>'+link(s.url,s.when)+'</small><p>'+esc(s.note)+'</p></li>').join("");
   return '<div class="ec-kicker">'+esc(e.day)+'　/　'+esc(e.status)+'　/　'+esc(e.kind)+'</div><h2>'+esc(e.target)+'</h2>'+
-    '<strong class="ec-amount">'+esc(amount(e))+'</strong><small>'+esc(e.amount==null?"金额口径":e.basis)+' · '+esc(e.sector)+'</small>'+
-    '<dl><dt>主体</dt><dd>'+esc(e.group)+'</dd><dt>'+(e.kind==="收购"?"卖方":"关联方")+'</dt><dd>'+esc(e.party)+'</dd></dl>'+
+    '<strong class="ec-amount">'+esc(amount(e))+'</strong><small>'+esc(e.basis)+' · '+esc(e.sector)+'</small>'+
+    '<dl><dt>主体</dt><dd>'+esc(e.group)+'</dd><dt>'+(e.kind==="收购"?"卖方":e.kind==="剥离"?"买方":"关联方")+'</dt><dd>'+esc(e.party)+'</dd></dl>'+
+    '<p>对价形式　'+esc(label(considerationLabels,e.consideration_type))+'<br>投资类型　'+esc(label(investmentLabels,e.investment_type))+'<br>剥离类型　'+esc(label(divestitureLabels,e.divestiture_type))+'<br>金额状态　'+esc(label(amountStatusLabels,e.amount_status))+'</p>'+
     '<p>'+esc(e.detail)+'</p><div class="ec-source">'+link(e.url,e.source)+'</div>'+
     (history?'<h3>相关披露</h3><ol class="ec-history">'+history+'</ol>':"")+
     '<div class="ec-ask"><small>可检验的问题</small><p>'+esc(e.question)+'</p>'+btn("go",e.topic,"查看"+esc(db.topics[e.topic].label)+"研究",false,"ec-text")+'</div>'+
@@ -87,7 +97,9 @@ function capital(){
   const opt=k=>Array.from(new Set(db.events.map(e=>e[k])));
   return '<div class="ec-tools"><input type="search" aria-label="查找集团、标的或交易方" placeholder="查找集团、标的或交易方" maxlength="90" value="'+esc(data.search)+'" data-filter="search">'+
     select("year","所有年份",Array.from(new Set(db.events.map(e=>e.day.slice(0,4)))))+select("sector","全部领域",opt("sector"))+
-    select("kind","全部事件类型",opt("kind"))+btn("clear","","清除筛选",false,"ec-text")+'</div>'+
+    select("kind","全部事件类型",opt("kind"))+
+    select("consideration","全部对价形式",Object.keys(considerationLabels),considerationLabels)+
+    select("amountStatus","全部金额状态",Object.keys(amountStatusLabels),amountStatusLabels)+btn("clear","","清除筛选",false,"ec-text")+'</div>'+
     '<div id="ec-results">'+capitalParts()+'</div>';
 }
 function decompose(r){
@@ -183,8 +195,8 @@ function csv(which){
        const s=sample[k];return s?sample.years.map((yr,i)=>[db.topics[data.topic].label,k==="cn"?"中国":"国际",yr,s.counts[data.topic][i],s.totals[i],s.totals[i]?100*s.counts[data.topic][i]/s.totals[i]:"",sample.asof]):[];
     })],"出版经济-"+db.topics[data.topic].label);
   }else{
-    download([["编号","事件日期","主体","交易标的或事项","对方","领域","类型","状态","金额（百万原币）","币种","口径","计入同币种收购对价","说明","研究问题","来源","网址","版本","关联披露"],
-      ...filterRows().map(e=>[e.id,e.day,e.group,e.target,e.party,e.sector,e.kind,e.status,e.amount,e.currency,e.basis,eligible(e)?"是":"否",e.detail,e.question,e.source,e.url,e.version,e.steps.map(h=>[h.when,h.note,h.url].join(" ")).join("\n")])],"全球出版经济事件");
+    download([["编号","事件日期","主体","交易标的或事项","对方","领域","类型","状态","对价形式","投资类型","剥离类型","金额（百万原币）","币种","金额状态","口径","计入同币种收购对价","说明","研究问题","来源","网址","版本","关联披露"],
+      ...filterRows().map(e=>[e.id,e.day,e.group,e.target,e.party,e.sector,e.kind,e.status,label(considerationLabels,e.consideration_type),label(investmentLabels,e.investment_type),label(divestitureLabels,e.divestiture_type),e.amount,e.currency,label(amountStatusLabels,e.amount_status),e.basis,eligible(e)?"是":"否",e.detail,e.question,e.source,e.url,e.version,e.steps.map(h=>[h.when,h.note,h.url].join(" ")).join("\n")])],"全球出版经济事件");
   }
 }
 function render(){
@@ -226,7 +238,7 @@ function scrollTo(target){
   const el=root.querySelector(target);
   if(el)el.scrollIntoView({block:"start"});
 }
-function clear(){Object.assign(data,{search:"",kind:"",year:"",sector:""})}
+function clear(){Object.assign(data,{search:"",kind:"",year:"",sector:"",consideration:"",amountStatus:""})}
 function act(evt){
   const b=evt.target.closest("button[data-key]");
   if(!b)return;

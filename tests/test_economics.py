@@ -1,4 +1,5 @@
 """Run as a separate process, like the other integration tests in this directory."""
+import json
 import os
 import secrets
 import sys
@@ -48,7 +49,10 @@ def run_all_tests():
             assert submit(item).status_code == 409
             assert submit(dict(item, id="duplicate")).status_code == 409
             for invalid in (dict(currency=""), dict(amount=-1), dict(status="拟议"),
-                            dict(url="javascript:alert(1)"), dict(basis="未披露")):
+                            dict(url="javascript:alert(1)"), dict(basis="未披露"),
+                            dict(amount_status="undisclosed"), dict(kind="回购", investment_type="minority"),
+                            dict(kind="投资", investment_type="not_applicable"),
+                            dict(kind="剥离", basis="剥离对价", divestiture_type="not_applicable")):
                 assert submit(dict(item, **invalid), 1).status_code == 422
             assert submit(item, 1).json() == {"version": 2}
             assert submit(dict(item, id="bad-ipo", kind="IPO", basis="授信额度"), 0).status_code == 422
@@ -61,6 +65,33 @@ def run_all_tests():
             assert any(e["withdrawn"] for e in client.get(admin).json()["events"])
             assert submit(item, 3).is_success
             assert submit(dict(item, id="new-entry", target="新案例")).json() == {"version": 1}
+
+            # Legacy revisions gain only missing fields from the identity-matched
+            # seed; an explicitly revised consideration is never overwritten.
+            legacy = dict(item)
+            for field in ("consideration_type", "investment_type", "divestiture_type", "amount_status"):
+                legacy.pop(field, None)
+            revised = dict(legacy, consideration_type="stock")
+            with get_db() as conn:
+                conn.execute("INSERT INTO economics_revisions (event_id,version,payload,withdrawn,updated) VALUES (?,?,?,0,?)",
+                             (item["id"], 50, json.dumps(legacy), "2026-01-01T00:00:00+00:00"))
+                conn.execute("INSERT INTO economics_revisions (event_id,version,payload,withdrawn,updated) VALUES (?,?,?,0,?)",
+                             (item["id"], 51, json.dumps(revised), "2026-01-02T00:00:00+00:00"))
+            current = next(e for e in rows() if e["id"] == item["id"])
+            assert current["amount_status"] == "disclosed"
+            assert current["consideration_type"] == "stock"
+            assert current["investment_type"] == "unknown"
+            changed = dict(revised, target="修订后的标的", kind="剥离", basis="剥离对价")
+            for field in ("consideration_type", "investment_type", "divestiture_type", "amount_status"):
+                changed.pop(field, None)
+            with get_db() as conn:
+                conn.execute("INSERT INTO economics_revisions (event_id,version,payload,withdrawn,updated) VALUES (?,?,?,0,?)",
+                             (item["id"], 52, json.dumps(changed), "2026-01-03T00:00:00+00:00"))
+            current = next(e for e in rows() if e["id"] == item["id"])
+            assert current["amount_status"] == "disclosed"
+            assert current["consideration_type"] == "unknown"
+            assert current["investment_type"] == "not_applicable"
+            assert current["divestiture_type"] == "unknown"
 
             with get_db() as conn:
                 publisher = conn.execute("SELECT id FROM publishers LIMIT 1").fetchone()[0]
@@ -99,6 +130,23 @@ def run_all_tests():
                 for topic in ("price", "rights"):
                     assert group["counts"][topic][index] == 1
                     assert len(group["papers"][topic]) == 1
+            from app.main import _is_active_slot
+            old_slot = os.environ.get("GPI_SLOT")
+            old_router_state = os.environ.get("GPI_ROUTER_STATE_FILE")
+            try:
+                os.environ["GPI_SLOT"] = "publisher-blue"
+                os.environ["GPI_ROUTER_STATE_FILE"] = str(Path(tmp) / "missing-router.inc")
+                assert _is_active_slot() is False
+                Path(os.environ["GPI_ROUTER_STATE_FILE"]).write_text('set $active_backend "publisher-green";\n')
+                assert _is_active_slot() is False
+                os.environ["GPI_SLOT"] = "publisher-green"
+                assert _is_active_slot() is True
+            finally:
+                for key, value in (("GPI_SLOT", old_slot), ("GPI_ROUTER_STATE_FILE", old_router_state)):
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
         print("Publishing economics tests passed")
 
 

@@ -294,13 +294,14 @@ def _is_active_slot() -> bool:
     slot = (os.getenv("GPI_SLOT") or "").strip()
     if not slot:
         return True
-    upstream_file = DB_PATH.parent / "router" / "active_upstream.inc"
+    router_state = (os.getenv("GPI_ROUTER_STATE_FILE") or "").strip()
+    upstream_file = Path(router_state) if router_state else DB_PATH.parent / "router" / "active_upstream.inc"
     if not upstream_file.is_file():
-        return True
+        return False
     try:
         return slot in upstream_file.read_text(encoding="utf-8", errors="ignore")
     except Exception:
-        return True
+        return False
 
 
 def _create_all_backups() -> Dict[str, Any]:

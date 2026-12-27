@@ -9,7 +9,7 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Literal, Optional, Set
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response
@@ -310,7 +310,7 @@ def _sanitize_publisher_economics_preview(data: Dict[str, Any]) -> Dict[str, Any
     flows["flows"], flows["flows_total"] = _preview_slice(flows.get("flows", []), 5)
     flows["by_year"] = []
     flows["amount_totals"] = []
-    flows["graph"] = {"nodes": [], "links": [], "metric": "已完成资本转移事件数（不含授信额度，不是金额）"}
+    flows["graph"] = {"nodes": [], "links": [], "metric": "已完成资本或控制权对价事件数（不含授信额度，不是现金金额）"}
     out["capital_flows"] = flows
     return out
 
@@ -669,6 +669,10 @@ def publisher_capital(
     country: str = "", theme: str = "",
     market: str = "", enterprise: str = "", sector: str = "", instrument: str = "",
     status: str = "", currency: str = "", query: str = Query("", max_length=160),
+    consideration_type: Optional[Literal["cash", "stock", "mixed", "unknown"]] = Query(None),
+    investment_type: Optional[Literal["majority", "minority", "unknown", "not_applicable"]] = Query(None),
+    divestiture_type: Optional[Literal["equity", "asset", "unknown", "not_applicable"]] = Query(None),
+    amount_status: Optional[Literal["disclosed", "undisclosed", "not_applicable"]] = Query(None),
     export: str = Query("", pattern="^(csv|xlsx)?$"),
     access: Dict[str, Any] = Depends(resolve_frontier_access),
 ):
@@ -682,15 +686,18 @@ def publisher_capital(
         from_year=from_year, to_year=to_year, country=country, theme=theme,
         events=economics.ledger()["events"], year=year, market=market, enterprise=enterprise,
         sector=sector, instrument=instrument, status=status, currency=currency, query=query,
+        consideration_type=consideration_type, investment_type=investment_type,
+        divestiture_type=divestiture_type, amount_status=amount_status,
     )
     if not export:
         return result
     rows = [{
         "事件编号": f["event_id"], "日期": f["day"], "主体": f["enterprise"],
         "主体所在国家或地区": f["market"], "业务领域": f["sector"], "资本工具": f["flow_type"],
+        "对价形式": f["consideration_label"], "投资类型": f["investment_label"], "剥离类型": f["divestiture_label"],
         "出资方": f["source"], "标的": f["target"], "接受方": f["destination"],
-        "交易对手方": f["party"], "状态": f["status"], "计入转移": "是" if f["cash_transfer_completed"] else "否",
-        "币种": f["currency"], "金额（百万原币）": f["amount"], "口径": f["basis"],
+        "交易对手方": f["party"], "状态": f["status"], "计入资本或控制权流向": "是" if f["capital_transfer_completed"] else "否",
+        "币种": f["currency"], "金额（百万原币）": f["amount"], "金额状态": f["amount_status_label"], "口径": f["basis"],
         "说明": f["detail"], "来源": f["source_name"], "披露链接": f["url"],
         "标的国家或地区": f["target_market"],
         "研究专题": "、".join(economics.CAPITAL_THEMES[t] for t in f["themes"]),
@@ -713,14 +720,14 @@ def publisher_capital(
         sheet.append([_safe_csv_value(v) if isinstance(v, str) else v for v in row.values()])
     sheet.freeze_panes = "D2"
     sheet.auto_filter.ref = sheet.dimensions
-    for index, width in enumerate((32, 15, 32, 21, 20, 20, 32, 38, 36, 34, 12, 14, 10, 23, 16, 80, 36, 64, 20, 40, 55, 75), 1):
+    for index, width in enumerate((32, 15, 32, 21, 20, 20, 18, 18, 18, 32, 38, 36, 34, 12, 20, 10, 23, 16, 16, 80, 36, 64, 20, 40, 55, 75), 1):
         sheet.column_dimensions[get_column_letter(index)].width = width
     output = io.BytesIO()
     notes = book.create_sheet("方法与边界")
     notes.column_dimensions["B"].width = 100
     notes.append(["样本", "本表仅包含当前筛选的交易。地区按企业主体或标的归类，未核实的标的地区留空。"])
-    notes.append(["金额", "单位为百万原币。请按币种、资本工具和金额口径分别汇总。缺失金额留空。"])
-    notes.append(["流向", "仅计入已完成的外部交易。授信协议和内部整合不计入转移。"])
+    notes.append(["金额", "单位为百万原币。请按币种、资本工具、金额口径和对价形式分别汇总。缺失金额留空。"])
+    notes.append(["流向", "计入已完成的外部资本或控制权对价事件，不要求全部为现金。授信协议和内部整合不计入。"])
     notes.append(["披露", "同一笔交易的其他披露仅作参考，不能重复累计。"])
     book.save(output)
     return Response(

@@ -373,10 +373,23 @@ def run_all_tests() -> None:
             book = load_workbook(io.BytesIO(raw.content), read_only=True)
             header, values = list(book.active.values)
             assert "方法与边界" in book.sheetnames
+            assert len(header) == 26 and "对价形式" in header and "金额状态" in header
+            assert dict(zip(header, values))["计入资本或控制权流向"] == "是"
             book.close()
+            mixed = client.get(capital, params={"consideration_type": "mixed"}).json()
+            assert {r["event_id"] for r in mixed["flows"]} == {
+                "clarivate-proquest", "decision-resources-group-20200302", "the-learning-house-20181101",
+            }
+            not_applicable = client.get(capital, params={"amount_status": "not_applicable"}).json()
+            assert {r["event_id"] for r in not_applicable["flows"]} == {
+                "cspm-integration", "infra-cas-science-publishing-group-launch",
+            }
+            assert not_applicable["summary"]["undisclosed_amount_count"] == 0
             scoped = client.get(capital, params=dict(from_year=2019, to_year=2019, country="FR", theme="china-outbound")).json()
             assert any(r["event_id"] == "cspm-edp" for r in scoped["flows"])
             assert all(r["year"] == 2019 and "china-outbound" in r["themes"] for r in scoped["flows"])
+            assert client.get(capital, params={"consideration_type": "invalid"}).status_code == 422
+            assert client.get(capital, params={"amount_status": "invalid"}).status_code == 422
             assert client.get(capital, params=dict(from_year=2024, to_year=2021)).status_code == 400
             assert dict(zip(header, values))["金额（百万原币）"] == 385.697545
             unknown = client.get(capital, params={"query": "Atlantis Press"}).json()

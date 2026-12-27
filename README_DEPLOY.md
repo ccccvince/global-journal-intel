@@ -2,6 +2,18 @@
 
 本应用采用 **Python (FastAPI) + SQLite 单文件数据库 + 零构建静态前端**，单进程常驻内存仅约 **70–90 MB**，专为 **Google Cloud Always Free (`e2-micro`, 1GB RAM)** 永久免费层优化。
 
+## 部署安全约定（2026-12-27 起）
+
+- 应用容器以非 root 用户 `10001:10001` 运行；部署脚本会在启动候选版本前把 `./data` 的所有权移交给该用户。
+- Nginx 路由状态存放在 `deploy-state/router/`，不再放在应用可写的 `data/` 中。首次运行新脚本时会从旧的 `data/router/` 迁移；在旧路由器容器仍挂载 `data/router` 的过渡期，脚本会双写两个位置，避免切换后无法收敛。下次正常重建路由器容器后，只读新目录生效。
+- 两个应用槽位都以只读方式挂载 `deploy-state/router/`，并通过 `GPI_ROUTER_STATE_FILE` 读取当前上游。槽位状态缺失或读取失败时，定时任务按非活动槽位处理（fail closed），避免蓝绿双跑。
+- CI 使用完整 40 位提交 SHA 作为不可变镜像标签，并在宿主机 checkout 同一个提交；不再执行 `git pull`。候选镜像的 revision 必须精确匹配请求 SHA，验证发生在挂载生产数据执行备份代码之前。
+- 候选版本启动前会通过离线备份容器备份 SQLite；只有精确 slot/SHA、`/api/bootstrap` 和外部 HTTPS 都验证成功后，才停止旧容器。
+- GitHub Actions 需要配置以下 Secrets：
+  - `GCP_HOST`、`GCP_USER`、`GCP_SSH_KEY`
+  - `GCP_SSH_KNOWN_HOSTS`：该服务器的 SSH 主机公钥记录（不要关闭主机密钥校验）
+  - `GHCR_READ_TOKEN`：只读拉取 GHCR 镜像的 token；不要把具有 `packages:write` 权限的 `GITHUB_TOKEN` 通过 SSH 传给服务器
+
 ## 一、 本地启动
 
 ```powershell

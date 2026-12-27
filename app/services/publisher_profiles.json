@@ -1010,7 +1010,6 @@
     {
       "name": "Wolters Kluwer Health",
       "aliases": [
-        "Wolters Kluwer",
         "WK Health",
         "威科健康"
       ],
@@ -1078,6 +1077,572 @@
         {
           "label": "上海世纪出版集团“走出去”情况概述",
           "url": "http://www.shsjcb.com/sjcb/bkview.aspx?bkid=262336&cid=778802"
+        }
+      ]
+    },
+    {
+      "name": "2U",
+      "aliases": [
+        "2U, Inc.",
+        "2U Inc"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市；2024 年 9 月完成财务重组后停止上市",
+      "ownership": "2024 年 9 月完成 Chapter 11 财务重组后成为私人持有实体。官方公告称其获得包括 Mudrick Capital Management、Greenvale Capital 与 Bayside Capital 所管理基金在内的现有贷款人及票据持有人支持；完整最新股权与控制安排未由该公告披露。",
+      "business": "在线教育服务、在线项目管理、学位与课程项目支持，以及 edX 在线课程平台业务。",
+      "profile_note": "账本记录 2U 于 2021 年收购 edX 的经营资产。edX Inc. 先将相关资产转入其全资子公司，再由 2U 收购该子公司权益，不能将非营利的 edX Inc. 本身理解为营利性买方。交易记录用于观察在线教育产品组合，不证明用户规模、入学人数或经营绩效的因果变化。",
+      "sources": [
+        {
+          "label": "2U 官方财务重组完成公告",
+          "url": "https://2u.com/newsroom/2u-successfully-completes-transaction"
+        },
+        {
+          "label": "2U 官方财务重组支持方说明",
+          "url": "https://2u.com/newsroom/strengthening-2us-financial-position-for-sustained-innovation-and-growth"
+        },
+        {
+          "label": "2U 向 SEC 提交的 2023 年 Form 10-K（edX 收购说明）",
+          "url": "https://www.sec.gov/Archives/edgar/data/1459417/000145941724000011/twou-20231231.htm"
+        }
+      ]
+    },
+    {
+      "name": "Baker Publishing Group",
+      "aliases": [
+        "Baker Publishing",
+        "贝克出版集团"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市",
+      "ownership": "官方 2025 年收购公告将 Baker Publishing Group 描述为家族持有的独立公司。公告未披露当前完整股东名单或各家族成员持股比例，具体控制关系应以公司正式披露为准。",
+      "business": "基督教图书出版，涵盖大众基督教阅读、学术出版、神学资源及灵修类内容。",
+      "profile_note": "账本记录 2025 年从 Logos 收购其内部出版部门 Lexham Press。官方公告特别说明 Logos 保留 Lexham Press 内容在 Logos 平台内的使用权，因此不能将收购理解为全部相关数字权利的排他转移，也不据此推断市场影响。",
+      "sources": [
+        {
+          "label": "Baker Publishing Group 官方 Lexham Press 收购公告",
+          "url": "https://bakerpublishinggroup.com/pages/baker-publishing-group-acquires-lexham-press-strengthening-partnership-in-christian-publishing"
+        },
+        {
+          "label": "Baker Publishing Group 官方公司历史",
+          "url": "https://bakerpublishinggroup.com/pages/about"
+        }
+      ]
+    },
+    {
+      "name": "Barnes & Noble Education",
+      "aliases": [
+        "BNED",
+        "Barnes & Noble College",
+        "巴诺教育",
+        "Barnes and Noble Education"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "纽约证券交易所：BNED",
+      "ownership": "上市公司，但并非由 Barnes & Noble 图书零售集团控制。2026 年 Form 10-K 披露，Immersion Corporation 通过私募投资及配售取得控制性权益；截至 2026 年 5 月 2 日，Immersion 与 VitalSource 分别持有约 32.9% 和 9.5% 股份，具体权益以最新申报为准。",
+      "business": "高校校园实体及虚拟书店运营、课程材料供应、教材批发、校园零售和学生数字服务。",
+      "profile_note": "账本记录对 MBS Textbook Exchange 和 Student Brands 的收购，用于观察校园零售、二手教材及学生数字服务组合变化。BNED 与 Barnes & Noble 图书零售业务应分别识别；收购记录本身不能证明教材价格、市场份额或协同效果的因果变化。",
+      "sources": [
+        {
+          "label": "Barnes & Noble Education 2026 财年 Form 10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1634117/000163411726000070/bned-20260502.htm"
+        },
+        {
+          "label": "BNED 官方公司介绍",
+          "url": "https://www.bned.com/about"
+        }
+      ]
+    },
+    {
+      "name": "Chegg",
+      "aliases": [
+        "Chegg, Inc.",
+        "Chegg Study"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "纽约证券交易所：CHGG",
+      "ownership": "上市公司。2026 年委托书列示 Galloway Capital Partners 与 The Vanguard Group 等主要实益股东；主要持有人及表决权应以最新监管申报为准，不据此推定单一控股股东。",
+      "business": "学习与职业技能平台，当前业务包括 Chegg Skilling、语言学习及学术服务，历史上亦提供作业帮助、教材和相关学习工具。",
+      "profile_note": "账本记录 StudyBlue、WriteLab、Cogeon、Thinkful、Mathway 与 Busuu 等收购，呈现从学术学习工具向技能和语言学习扩展的路径。官方 2025 年年报已将业务划分为 Chegg Skilling 与 Academic Services；历史收购不构成当前收入结构、用户规模或市场地位的因果证明。",
+      "sources": [
+        {
+          "label": "Chegg 2025 年 Form 10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1364954/000136495426000021/chgg-20251231.htm"
+        },
+        {
+          "label": "Chegg 2026 年委托书",
+          "url": "https://www.sec.gov/Archives/edgar/data/1364954/000136495426000040/chgg-20260428.htm"
+        },
+        {
+          "label": "Chegg 向 SEC 提交的 Busuu 收购完成文件",
+          "url": "https://www.sec.gov/Archives/edgar/data/1364954/000136495422000002/chgg-20220113.htm"
+        }
+      ]
+    },
+    {
+      "name": "Coursera",
+      "aliases": [
+        "Coursera, Inc."
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "纽约证券交易所：COUR",
+      "ownership": "上市公司。2026 年 5 月 11 日完成与 Udemy 的全股票合并，交割时原 Coursera 股东与原 Udemy 股东分别约持有合并后完全稀释股份的 59% 和 41%；该比例是交割时口径，不应视为当前稳定持股结构。",
+      "business": "在线课程、学位与职业证书平台，服务个人学习者、企业、高校及政府机构。",
+      "profile_note": "账本记录 2021 年 IPO；官方披露显示公司于 2026 年完成与 Udemy 的合并，且两个平台并未在交割当日立即整合。融资、合并与后续平台整合应分开研究，不能以交易规模直接推断学习人数、内容供给或竞争效果。",
+      "sources": [
+        {
+          "label": "Coursera 官方 Udemy 合并完成公告",
+          "url": "https://investor.coursera.com/news/news-details/2026/Coursera-Completes-Combination-with-Udemy-to-Build-the-Worlds-Most-Comprehensive-Skills-Platform"
+        },
+        {
+          "label": "Coursera 2026 年第三季度 Form 10-Q",
+          "url": "https://www.sec.gov/Archives/edgar/data/1651562/000165156226000072/cour-20260930.htm"
+        }
+      ]
+    },
+    {
+      "name": "Emerald Publishing",
+      "aliases": [
+        "Emerald",
+        "Emerald Group Publishing",
+        "Emerald Publishing Limited",
+        "绿宝石出版"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "Wiley 旗下出版业务，非独立上市主体",
+      "ownership": "Wiley 于 2026 年 6 月 2 日宣布已从 Cambridge Information Group 收购 Emerald Publishing。Emerald 现作为 Wiley 旗下业务运营；具体运营法人层级应以集团最新披露为准。",
+      "business": "学术期刊、学术图书、商业案例及专业内容出版，重点领域包括经济、商业、金融、工程和社会科学。",
+      "profile_note": "账本既记录 2023 年收购 ICE Publishing 多数图书及全部期刊，也记录 Wiley 于 2026 年对 Emerald 的收购。两次交易处于不同所有权阶段，应分别识别；组合扩张不代表编辑权、作者权利或市场绩效发生可归因的变化。",
+      "sources": [
+        {
+          "label": "Wiley 官方 Emerald 收购完成公告",
+          "url": "https://newsroom.wiley.com/press-releases/press-release-details/2026/Wiley-Acquires-Emerald-Expanding-Research-Scale-and-Deepening-Proprietary-Content-Across-the-AI-Driven-Knowledge-Economy/default.aspx"
+        },
+        {
+          "label": "ICE 官方 ICE Publishing 出售给 Emerald 的确认",
+          "url": "https://ice.org.uk/news-views-insights/latest-news/ice-publishing-sold-to-emerald-publishing"
+        }
+      ]
+    },
+    {
+      "name": "Ex Libris",
+      "aliases": [
+        "Ex Libris Group",
+        "Ex Libris, a ProQuest Company"
+      ],
+      "country": "IL",
+      "region": "中东",
+      "listing": "Clarivate 旗下 Ex Libris 产品家族，非独立上市主体",
+      "ownership": "Ex Libris 源于以色列，2015 年被 ProQuest 收购；ProQuest 于 2021 年并入 Clarivate。Ex Libris 官方现将其列为 Clarivate 旗下产品家族，具体运营法人层级应以集团最新披露为准。",
+      "business": "图书馆管理与发现软件、资源共享、数字保存、阅读列表和学术研究服务。",
+      "profile_note": "账本记录 RapidILL 与 Innovative 的收购，用于观察图书馆工作流和资源服务平台组合形成。平台所有权应与所托管内容、期刊产权及编辑权分开；收购本身不能证明迁移成本、议价能力或竞争后果。",
+      "sources": [
+        {
+          "label": "Ex Libris 官方公司历史与 Clarivate 归属",
+          "url": "https://exlibrisgroup.com/about-us/our-story-about-ex-libris"
+        },
+        {
+          "label": "Ex Libris 官方 RapidILL 收购公告",
+          "url": "https://exlibrisgroup.com/press-release/ex-libris-acquires-rapidill-provider-of-leading-resource-sharing-solutions/"
+        },
+        {
+          "label": "ProQuest 官方 Innovative 收购完成公告",
+          "url": "https://about.proquest.com/en/news/2020/Ex-Libris-Completes-the-Acquisition-of-Innovative"
+        }
+      ]
+    },
+    {
+      "name": "Follett",
+      "aliases": [
+        "Follett Corporation",
+        "Follett Higher Education",
+        "富莱特"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市",
+      "ownership": "Follett Corporation 及 Follett Higher Education 于 2022 年出售给由 Jefferson River Capital LLC 牵头的私人投资集团；官方称 Jefferson River Capital 由 James 家族控制。完整最新持股与控制安排未由公告披露。",
+      "business": "高校校园书店运营、课程材料解决方案、校园零售及相关教育服务。",
+      "profile_note": "账本记录 2016 年收购 Baker & Taylor，但 Follett 于 2021 年宣布将 Baker & Taylor 剥离给 Aman Kochar 牵头的私人投资集团，因此不能把 Baker & Taylor 视为当前 Follett 资产。Follett Higher Education、Follett Content 与 Baker & Taylor 也应分别识别。",
+      "sources": [
+        {
+          "label": "Follett 官方 2022 年公司出售公告",
+          "url": "https://follett.com/press-release/follett-corporation-the-parent-of-follett-higher-education-acquired-by-private-investor-group"
+        },
+        {
+          "label": "Follett 官方 Baker & Taylor 剥离公告",
+          "url": "https://follett.com/press-release/follett-to-divest-baker-taylor"
+        },
+        {
+          "label": "Follett 官方 2016 年 Baker & Taylor 收购新闻稿",
+          "url": "https://www.prnewswire.com/news-releases/follett-acquires-baker--taylor-300252897.html"
+        }
+      ]
+    },
+    {
+      "name": "IXL Learning",
+      "aliases": [
+        "IXL",
+        "IXL Learning, Inc."
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市",
+      "ownership": "非上市公司；官方资料确认 Paul Mishkin 为创始人兼首席执行官。本次所引官方资料未披露完整最新股东名单及控制结构，因此不宜推定单一控股股东或具体持股比例。",
+      "business": "K-12 个性化学习、课程练习与测评，以及语言学习、词典参考、教师资源和教育内容平台。",
+      "profile_note": "账本记录 Rosetta Stone 语言业务、Education.com、Carson Dellosa Education、Teachers Pay Teachers、Dictionary.com、ABCya、Vocabulary.com、Curiosity Media、Emmersion 与 NoRedInk 等收购，用于观察教育品牌组合形成；不据此推断用户规模、市场份额或整合成效。",
+      "sources": [
+        {
+          "label": "IXL Learning 官方公司历史",
+          "url": "https://www.ixl.com/company/story"
+        },
+        {
+          "label": "IXL Learning 官方 NoRedInk 收购新闻稿",
+          "url": "https://www.prnewswire.com/news-releases/ixl-learning-acquires-noredink-302912835.html"
+        },
+        {
+          "label": "Cambium Learning 官方 Rosetta Stone 语言业务出售完成公告",
+          "url": "https://www.cambiumlearning.com/about-us/news/5838/cambium-learningsup-sup-group-completes-its-sale-of-rosetta-stone-languages"
+        }
+      ]
+    },
+    {
+      "name": "Kendall Hunt",
+      "aliases": [
+        "Kendall Hunt Publishing",
+        "Kendall Hunt Publishing Company"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市",
+      "ownership": "官方公司历史称，Kendall Hunt 自 1994 年成为独立公司，并继续由 Brown 家族持有；当前页面亦将其描述为独立的家族所有出版商。具体最新持股比例未作稳定公开披露。",
+      "business": "高等教育及 PreK-12 教育出版、课程材料、定制出版和数字学习资源。",
+      "profile_note": "账本记录 2020 年收购 Paradigm Education Solutions，用于观察教育出版与课程材料组合扩展。交易本身不能证明采用率、收入或市场竞争效果，且应将被收购品牌与母公司权益分别识别。",
+      "sources": [
+        {
+          "label": "Kendall Hunt 官方公司历史",
+          "url": "https://he.kendallhunt.com/about-us/history"
+        },
+        {
+          "label": "Kendall Hunt 官方 K-12 公司与所有权介绍",
+          "url": "https://k12.kendallhunt.com/about-kendall-hunt-k-12"
+        },
+        {
+          "label": "Kendall Hunt 官方 Paradigm Education Solutions 收购新闻稿",
+          "url": "https://www.prnewswire.com/news-releases/kendall-hunt-publishing-company-acquires-paradigm-education-solutions-301000838.html"
+        }
+      ]
+    },
+    {
+      "name": "Kortext",
+      "aliases": [
+        "Kortext Limited",
+        "Kortext Group"
+      ],
+      "country": "GB",
+      "region": "欧洲",
+      "listing": "非上市",
+      "ownership": "机构支持的非上市公司，由创始人 James Gray 领导。Committed Capital 在 2026 年官方材料中称其自 2016 年投资 Kortext，并为最大机构股东；官方资料未提供完整最新持股表或明确单一控制结论，不应将 Kortext 归为 Sage 所有。",
+      "business": "数字教材、电子书采购、内容发现、图书馆工作流、学习分析与学生参与平台。",
+      "profile_note": "账本记录 2025 年从 Sage 收购 Talis。Sage 是交易卖方，而非 Kortext 的当前所有者；该交易用于观察图书馆与课程资源工作流整合，不能据此推断平台锁定效应、市场份额或整合成效。",
+      "sources": [
+        {
+          "label": "Kortext 官方 Talis 收购公告",
+          "url": "https://www.kortext.com/news/kortext-acquires-talis"
+        },
+        {
+          "label": "Committed Capital 官方 Kortext 投资说明",
+          "url": "https://committedcapital.co.uk/eisa-awards-2026-winner"
+        },
+        {
+          "label": "Kortext 官方公司介绍",
+          "url": "https://kortext.com/about-us"
+        }
+      ]
+    },
+    {
+      "name": "OCLC",
+      "aliases": [
+        "Online Computer Library Center",
+        "联机计算机图书馆中心"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非营利会员组织，无上市代码",
+      "ownership": "非营利、会员驱动的图书馆组织，没有股东。OCLC 官方明确说明其不属于任何个人或投资者所有，由董事会、Leaders Council 与会员参与治理。",
+      "business": "图书馆共享技术服务、编目与元数据、资源发现、图书馆管理、数字馆藏和文献传递。",
+      "profile_note": "账本记录 cloudLibrary 纳入 OCLC，用于观察非营利图书馆服务组织的数字阅读平台组合。平台运营与内容权利应分开分析；交易记录不能直接证明图书馆成本、用户规模或竞争效果的变化。",
+      "sources": [
+        {
+          "label": "OCLC 官方财务与治理说明",
+          "url": "https://www.oclc.org/en/about/finance.html"
+        },
+        {
+          "label": "OCLC 官方 cloudLibrary 纳入公告",
+          "url": "https://www.oclc.org/en/news/releases/2024/20240402-cloudlibrary-now-part-of-oclc.html"
+        }
+      ]
+    },
+    {
+      "name": "Platinum Equity",
+      "aliases": [
+        "Platinum",
+        "Platinum Equity Advisors"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市；私募股权投资管理机构",
+      "ownership": "另类资产管理机构，由 Tom Gores 于 1995 年创立并担任董事长兼首席执行官。投资由其所管理的基金或交易特定主体实施，不应将管理人本身等同于被投资资产的直接持有人；官方介绍未披露完整管理公司股权表。",
+      "business": "私募股权投资、并购与运营改善，同时涉及信贷等投资策略。",
+      "profile_note": "账本记录 2021 年从 Apollo 管理基金收购 McGraw Hill。应区分投资管理人、基金和持有 McGraw Hill 权益的交易主体；历史收购对价不能直接等同当前企业价值、管理规模或持股比例。",
+      "sources": [
+        {
+          "label": "Platinum Equity 官方公司介绍",
+          "url": "https://www.platinumequity.com/about-us"
+        },
+        {
+          "label": "McGraw Hill／Platinum Equity 官方收购完成公告",
+          "url": "https://www.mheducation.com/news-insights/press-releases/platinum-equity-acquires-mcgraw-hill.html"
+        }
+      ]
+    },
+    {
+      "name": "RBmedia",
+      "aliases": [
+        "RBmedia Global",
+        "RB Media"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市",
+      "ownership": "2023 年 Francisco Partners 官方公告称，Francisco Partners 与 H.I.G. Capital 收购并投资 RBmedia，管理层亦参与投资。具体持股比例与控制安排未由所引公告披露。",
+      "business": "有声书出版、制作与数字发行，覆盖消费、图书馆及商业市场。",
+      "profile_note": "账本记录 RBmedia 于 2017 年收购 Audiobooks.com，而 Storytel 于 2022 年完成对 Audiobooks.com 的收购，表明该资产后来易手；不能把 2017 年买方视为当前所有者。两笔记录可用于追踪资产流转，不构成市场份额或协同效应的因果证明。",
+      "sources": [
+        {
+          "label": "Francisco Partners 官方 RBmedia 收购完成公告",
+          "url": "https://www.franciscopartners.com/media/francisco-partners-joins-forces-with-hig-capital-to-acquire-and-invest-in-rbmedia"
+        },
+        {
+          "label": "RBmedia 官方 2017 年 Audiobooks.com 收购新闻稿",
+          "url": "https://www.prnewswire.com/news-releases/rbmedia-acquires-audiobookscom-to-enhance-its-digital-media-distribution-platform-and-consumer-reach-300437457.html"
+        },
+        {
+          "label": "Storytel 官方 Audiobooks.com 收购完成公告",
+          "url": "https://news.cision.com/storytel/r/storytel-completes-acquisition-of-streaming-service-audiobooks-com%2Cc3482569"
+        }
+      ]
+    },
+    {
+      "name": "Spotify",
+      "aliases": [
+        "Spotify Technology S.A.",
+        "Spotify Audiobooks"
+      ],
+      "country": "SE",
+      "region": "欧洲",
+      "listing": "纽约证券交易所：SPOT",
+      "ownership": "上市公司。法律注册实体 Spotify Technology S.A. 注册于卢森堡，主要经营与业务联系地位于瑞典；本配置的 country 沿用 economics.json 的瑞典运营归属口径。主要股东与表决权应以最新 Form 20-F 为准。",
+      "business": "音频流媒体服务，涵盖音乐、播客及有声书，并通过 Findaway 等资产提供有声书发行服务。",
+      "profile_note": "账本记录 2022 年完成对数字有声书发行商 Findaway 的收购，用于观察音频平台向有声书发行环节延伸。发行服务、内容版权与流媒体平台所有权应分开识别；交易本身不能证明有声书市场份额或议价力的因果变化。",
+      "sources": [
+        {
+          "label": "Spotify 2025 年 Form 20-F",
+          "url": "https://www.sec.gov/Archives/edgar/data/1639920/000162828026006874/ck0001639920-20251231.htm"
+        },
+        {
+          "label": "Spotify 官方 Findaway 收购完成公告",
+          "url": "https://newsroom.spotify.com/2022-06-16/spotify-closes-acquisition-of-findaway-a-global-leader-in-audiobooks/"
+        }
+      ]
+    },
+    {
+      "name": "Storytel",
+      "aliases": [
+        "Storytel Group",
+        "Storytel AB",
+        "Storytel AB (publ)"
+      ],
+      "country": "SE",
+      "region": "欧洲",
+      "listing": "纳斯达克斯德哥尔摩主板：STORY B；2026 年 6 月由 First North 转入",
+      "ownership": "上市公司，设有 A 类与 B 类股。2025 年年报披露 B 类股当时在 Nasdaq First North 交易，A 类股每股 10 票、B 类股每股 1 票；2026 年 6 月 B 类股已转入 Nasdaq Stockholm 主板。具体股东与表决权以最新披露为准。",
+      "business": "有声书与电子书订阅流媒体，并通过旗下出版业务出版和运营有声内容。",
+      "profile_note": "账本记录 Gummerus Kustannus、Ztory 与 Audiobooks.com 的收购，用于观察流媒体、出版和资产目录组合变化。历史交易与当前上市板块应分开识别，不能以收购数量推断用户规模、市场份额或经营绩效。",
+      "sources": [
+        {
+          "label": "Storytel 官方 2026 年 Nasdaq Stockholm 上市转移公告",
+          "url": "https://www.storytelgroup.com/en/trading-in-storytels-b-shares-on-nasdaq-stockholms-main-market-commences"
+        },
+        {
+          "label": "Storytel Group 2025 年年报",
+          "url": "https://www.storytelgroup.com/en/wp-content/uploads/sites/2/2026/06/storytel-group-annual-report-2025-260326.pdf"
+        },
+        {
+          "label": "Storytel 官方 Audiobooks.com 收购完成公告",
+          "url": "https://news.cision.com/storytel/r/storytel-completes-acquisition-of-streaming-service-audiobooks-com%2Cc3482569"
+        }
+      ]
+    },
+    {
+      "name": "Udemy",
+      "aliases": [
+        "Udemy, Inc.",
+        "Udemy Business"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "原纳斯达克：UDMY；2026 年 5 月 11 日退市，现为 Coursera 全资子公司",
+      "ownership": "2026 年 5 月 11 日完成与 Coursera 的全股票合并，Udemy 作为存续主体成为 Coursera 的直接全资子公司。原 Udemy 股份按每股兑换 0.800 股 Coursera 普通股的安排处理，具体细节以合并文件为准。",
+      "business": "在线学习平台与课程市场，服务个人学习者、教师和企业客户，并包含企业学习及高管培训业务。",
+      "profile_note": "账本记录 2021 年收购面向混合式高管培训的 CorpU；官方文件显示 Udemy 于 2026 年并入 Coursera。历史收购与后续母公司变化应分别研究，不能把 CorpU 交易视为当前所有权证据，也不能据此推断合并后的市场效果。",
+      "sources": [
+        {
+          "label": "Udemy 向 SEC 提交的 Coursera 合并完成 Form 8-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1607939/000114036126020398/ef20072946_8k.htm"
+        },
+        {
+          "label": "Udemy 2021 年第三季度 Form 10-Q（CorpU 收购说明）",
+          "url": "https://www.sec.gov/Archives/edgar/data/1607939/000160793921000010/udmy-20210930.htm"
+        },
+        {
+          "label": "Coursera 官方 Udemy 合并完成公告",
+          "url": "https://investor.coursera.com/news/news-details/2026/Coursera-Completes-Combination-with-Udemy-to-Build-the-Worlds-Most-Comprehensive-Skills-Platform"
+        }
+      ]
+    },
+    {
+      "name": "Veritas Capital 关联方",
+      "aliases": [
+        "Veritas Capital",
+        "Veritas Capital 基金",
+        "Veritas"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非上市；私募股权投资与信贷管理机构",
+      "ownership": "另类资产管理平台，通过其管理的基金及交易特定投资载体持有资产。HMH 官方出售文件称，2022 年交易完成后 HMH 成为 Veritas Capital 全资子公司；不应将 Veritas 管理人本身与上市主体或具体收购法人混同。",
+      "business": "投资技术服务、政府相关及受监管行业的企业，覆盖国防、航空航天、医疗、教育、基础设施、能源和金融科技等领域。",
+      "profile_note": "账本记录 Veritas Capital 关联方于 2022 年私有化收购 HMH。应区分私募基金管理人、收购基金与 HMH 的运营权益；交易完成不代表教育出版内容、定价或经营绩效发生可归因变化。",
+      "sources": [
+        {
+          "label": "Veritas Capital 官方公司介绍",
+          "url": "https://www.veritascapital.com/about"
+        },
+        {
+          "label": "HMH 向 SEC 提交的 Veritas 出售完成公告",
+          "url": "https://www.sec.gov/Archives/edgar/data/1580156/000119312522098302/d512024dex991.htm"
+        }
+      ]
+    },
+    {
+      "name": "威科集团 Wolters Kluwer",
+      "aliases": [
+        "Wolters Kluwer N.V.",
+        "威科"
+      ],
+      "country": "NL",
+      "region": "欧洲",
+      "listing": "阿姆斯特丹交易所／Euronext Amsterdam：WKL",
+      "ownership": "荷兰注册的上市公司，总部位于 Alphen aan den Rijn。主要股东及持股应以最新年报、股东申报和委托书为准；各业务部门不是独立上市主体。",
+      "business": "面向医疗、税务与会计、金融与企业合规、法律监管以及企业绩效与 ESG 领域的专业信息、软件和服务。",
+      "profile_note": "账本记录 2022 年收购 Della AI，用于观察法律与监管工作流中的 AI 能力组合。Wolters Kluwer Health 等业务部门应与集团母公司及具体运营法人分别识别；技术收购不能直接证明内容质量、市场进入壁垒或竞争效果。",
+      "sources": [
+        {
+          "label": "Wolters Kluwer 2025 年年报",
+          "url": "https://assets.contenthub.wolterskluwer.com/api/public/content/3210406-wolters-kluwer-2025-annual-report-pdf-8bb01b4e47"
+        },
+        {
+          "label": "Wolters Kluwer 官方 Della AI 收购公告",
+          "url": "https://www.wolterskluwer.com/en/news/wolters-kluwer-acquires-della-ai"
+        }
+      ]
+    },
+    {
+      "name": "美国化学会 ACS",
+      "aliases": [
+        "American Chemical Society",
+        "ACS",
+        "ACS Publications",
+        "美国化学会"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "非营利科学组织，无上市代码",
+      "ownership": "美国非营利法人，依据美国国会批准的国家章程成立，一般适用《国内税收法典》501(c)(3) 免税地位。ACS 由会员、选举产生的理事会、董事会及委员会治理，没有商业公司股东。",
+      "business": "化学科学学会、学术期刊与科学信息出版、化学文摘社 CAS、教育、会议及会员服务。",
+      "profile_note": "账本记录 2023 年收购开放获取管理平台 ChronosHub，用于观察非营利学会的数字出版基础设施组合。ACS Publications、CAS 与 ChronosHub 的功能应分别识别；平台收购不构成收费、发文量或审稿质量变化的因果证明。",
+      "sources": [
+        {
+          "label": "ACS 官方组织与出版业务介绍",
+          "url": "https://www.acs.org/about/aboutacs.html"
+        },
+        {
+          "label": "ACS 官方财务与法人性质说明",
+          "url": "https://acs.org/about/aboutacs/financial/overview.html"
+        },
+        {
+          "label": "ACS 官方 ChronosHub 收购公告",
+          "url": "https://www.acs.org/pressroom/newsreleases/2023/september/acs-acquires-chronoshub-open-access-management-platform.html"
+        }
+      ]
+    },
+    {
+      "name": "蒙达多利 Mondadori",
+      "aliases": [
+        "Mondadori",
+        "Mondadori Group",
+        "Arnoldo Mondadori Editore",
+        "蒙达多利集团"
+      ],
+      "country": "IT",
+      "region": "欧洲",
+      "listing": "意大利证券交易所／Borsa Italiana Euronext STAR Milan：MN",
+      "ownership": "上市公司，Fininvest S.p.A. 为控股股东。公司存在增强表决权安排，持股比例与表决权比例应分别理解；具体比例以最新股东披露和年报为准。",
+      "business": "大众图书、教育出版、数字与社交媒体、杂志及图书零售。",
+      "profile_note": "账本记录 Chelsea Green Publishing、Edizioni Star Comics、Star Shop Distribuzione、De Agostini Libri 和 Edilportale.com 等收购，也记录 Marsilio Editori 与 Bompiani 等剥离。应逐项区分收购、增持和剥离，不能将集团整体描述为单向扩张，也不据此推断市场集中效果。",
+      "sources": [
+        {
+          "label": "Mondadori 2025 年年度财务报告",
+          "url": "https://www.mondadorigroup.com/content/uploads/2026/04/Annual-financial-report-2025_compressed.pdf"
+        },
+        {
+          "label": "Mondadori 官方股本与股东页面",
+          "url": "https://www.mondadorigroup.com/investors-rel/share-capital-and-shareholders"
+        },
+        {
+          "label": "Mondadori 官方 Chelsea Green Publishing 收购完成公告",
+          "url": "https://www.mondadorigroup.com/media-room/news-and-press-releases/2024/mondadori-group-acquisition-of-100-of-chelsea-green-publishing-company-completed"
+        }
+      ]
+    },
+    {
+      "name": "麦克米伦 Macmillan",
+      "aliases": [
+        "Macmillan Publishers",
+        "Macmillan US",
+        "Holtzbrinck Publishers, LLC",
+        "美国麦克米伦"
+      ],
+      "country": "US",
+      "region": "北美",
+      "listing": "Holtzbrinck 旗下美国大众出版业务，非独立上市主体",
+      "ownership": "美国大众出版公司，隶属德国家族持有的 Holtzbrinck 集团。具体经营法人为 Holtzbrinck Publishers, LLC 等主体；不应与已并入 Springer Nature 的 Macmillan Science and Education 混同。",
+      "business": "美国大众图书出版，涵盖成人小说与非小说、儿童图书、推理、奇幻、科技及有声书等类别。",
+      "profile_note": "账本记录 2025 年收购 Sounds True 的图书、电子书、有声书及音频原创目录，用于观察身心灵与健康类内容组合扩展。该交易针对特定目录，不能扩大解释为收购 Sounds True 全部业务，也不能据此推断市场影响。",
+      "sources": [
+        {
+          "label": "Macmillan 官方 Sounds True 目录收购新闻稿",
+          "url": "https://www.prnewswire.com/news-releases/macmillan-publishers-acquires-sounds-trues-book-e-book-audiobook-and-audio-original-catalogs-to-expand-in-the-mind-body-spirit-space-302601246.html"
+        },
+        {
+          "label": "Holtzbrinck 官方 Macmillan 组织与业务说明",
+          "url": "https://holtzbrinck.com/en/media/macmillan-publishers-appoints-darryll-colthrust-as-chief-technology-officer"
         }
       ]
     }

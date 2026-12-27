@@ -2562,6 +2562,12 @@
 
   const capitalEndpoint = "/api/frontier/publisher-capital";
   const capitalAmount = (value) => value.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
+  const capitalFilterLabels = {
+    consideration_type: { cash: "现金", stock: "股票", mixed: "现金与股票混合", unknown: "未披露/未确认" },
+    investment_type: { majority: "多数股权", minority: "少数股权", unknown: "持股比例未确认", not_applicable: "不适用" },
+    divestiture_type: { equity: "股权出售", asset: "资产或业务出售", unknown: "出售标的未确认", not_applicable: "不适用" },
+    amount_status: { disclosed: "已披露", undisclosed: "未披露", not_applicable: "不适用" },
+  };
 
   function capitalSource(row) {
     return /^https?:\/\//i.test(row.url || "")
@@ -2570,7 +2576,9 @@
   }
 
   function capitalPrice(row) {
-    return row.amount == null ? "未列金额" : `${esc(row.currency)} ${capitalAmount(row.amount)}`;
+    if (row.amount_status === "not_applicable" || row.amount == null && row.basis === "不适用") return "不适用";
+    if (row.amount_status === "undisclosed" || row.amount == null) return "未披露";
+    return `${esc(row.currency)} ${capitalAmount(row.amount)}`;
   }
 
   function showCapitalProfile(name, all, financials) {
@@ -2586,15 +2594,22 @@
       <p>${esc(profile.profile_note)}</p>
       <p>资料以各来源披露时点为准。</p>
       <p>${profile.sources.map(source => capitalSource({ url: source.url, source_name: source.label })).join("　")}</p>
-    ` : "";
+    ` : "<p>暂无企业背景档案。交易事实与来源仍完整保留。</p>";
     const totals = firm.amount_totals.map(row =>
-      `<div>${esc(row.flow_type)} · ${esc(row.basis)}　${esc(row.currency)} ${capitalAmount(row.total_amount_m)} 百万（${row.events} 笔）</div>`
+      `<div>${esc(row.flow_type)} · ${esc(row.basis)} · ${esc(capitalFilterLabels.consideration_type[row.consideration_type] || row.consideration_type)}　${esc(row.currency)} ${capitalAmount(row.total_amount_m)} 百万（${row.events} 笔）</div>`
     );
     const aliases = {
-      "威立 Wiley": "约翰威立", "培生 Pearson": "培生集团", "威科集团 Wolters Kluwer": "威科集团",
-      "英富曼 Informa": "英富曼（泰勒与弗朗西斯）", "中国科传": "中国科技出版传媒（科学出版社）",
+      "威立 Wiley": ["约翰威立"], "培生 Pearson": ["培生集团"], "威科集团 Wolters Kluwer": ["威科集团"],
+      "英富曼 Informa": ["英富曼（泰勒与弗朗西斯）"], "中国科传": ["中国科技出版传媒（科学出版社）"],
+      "爱思唯尔 Elsevier": ["励讯集团（爱思唯尔）", "RELX (Elsevier)", "RELX", "Elsevier B.V."], "科睿唯安": ["科睿唯安（科研评价对照）"],
+      "Digital Science": ["Digital Science（科研工具对照）"], "SAGE": ["赛吉出版"],
+      "阿歇特图书集团 HBG": ["阿歇特出版集团"], "Walter de Gruyter": ["德古意特·博睿（人文社科专著巨头）"],
+      "凤凰出版传媒": ["Phoenix Publishing & Media", "凤凰出版传媒集团（中国）", "凤凰传媒"],
+      "麦克米伦 Macmillan": ["麦克米伦出版"],
     };
-    const segments = financials.filter(f => f.publisher_name_zh === (aliases[name] || name));
+    const normalize = value => String(value || "").casefold().replace(/[\s（）()·.-]+/g, "");
+    const names = new Set([name, ...(aliases[name] || [])].map(normalize));
+    const segments = financials.filter(f => names.has(normalize(f.publisher_name_zh)) || names.has(normalize(f.publisher_name)));
     const recent = segments.filter(f => f.fiscal_year === segments[0].fiscal_year);
     $("cap-name").textContent = name + " · 资本档案";
     $("cap-history").innerHTML = `
@@ -2641,6 +2656,7 @@
   function capitalDetails(row, labels) {
     const topics = row.themes.map(code => labels[code]).filter(Boolean);
     return `<p>${esc(row.detail)}</p>
+      <p>对价形式　${esc(row.consideration_label || "未披露/未确认")}　投资类型　${esc(row.investment_label || "不适用")}　剥离类型　${esc(row.divestiture_label || "不适用")}</p>
       ${row.target_market ? `<p>标的所在地区　${esc(row.target_market)}</p>` : ""}
       ${topics.length ? `<p>研究专题　${esc(topics.join("、"))}</p>` : ""}
       ${row.question ? `<p>研究问题　${esc(row.question)}</p>` : ""}
@@ -2658,27 +2674,28 @@
         <td>${esc(firm.instruments.join("、"))}</td><td>${esc(firm.counterparties.join("、") || "未列明")}</td>
       </tr>`);
     capitalTable("frontier-pe-flow-table", "cap-deals-pages",
-      ["日期", "标的与交易说明", "出资方", "接受方", "交易对手方", "状态", "金额", "口径", "来源"],
+      ["日期", "标的与交易说明", "出资方", "接受方", "交易对手方", "状态", "对价形式", "金额", "口径", "来源"],
       data.flows, row => `<tr>
         <td>${esc(row.day)}<br><small>${esc(row.flow_type)}</small></td>
         <td><details><summary>${esc(row.target)}</summary>${capitalDetails(row, data.theme_labels)}</details>${esc(row.sector)}</td>
         <td>${esc(row.source)}</td><td>${esc(row.destination)}</td><td>${esc(row.party)}</td>
         <td>${esc(row.status)}${row.basis === "授信额度" ? "（授信）" : ""}</td>
+        <td>${esc(row.consideration_label || "未披露/未确认")}</td>
         <td class="cap-number">${capitalPrice(row)}</td><td>${esc(row.basis)}</td>
         <td>${capitalSource(row)}</td>
       </tr>`);
     $("frontier-pe-amount-table").innerHTML = data.amount_totals.length
-      ? tableShell(["币种", "资本工具", "金额口径", "已完成事件", "合计（百万原币）"],
+      ? tableShell(["币种", "资本工具", "金额口径", "对价形式", "已完成事件", "合计（百万原币）"],
         data.amount_totals.map(r => `<tr><td>${esc(r.currency)}</td><td>${esc(r.flow_type)}</td>
-          <td>${esc(r.basis)}</td><td>${r.events}</td><td>${capitalAmount(r.total_amount_m)}</td></tr>`))
+          <td>${esc(r.basis)}</td><td>${esc(capitalFilterLabels.consideration_type[r.consideration_type] || r.consideration_type)}</td><td>${r.events}</td><td>${capitalAmount(r.total_amount_m)}</td></tr>`))
       : "<tbody><tr><td>当前筛选下没有可加总的已完成交易。</td></tr></tbody>";
   }
 
   function capitalSankey(rows) {
     const chartId = "frontier-pe-flow-chart";
     const select = $("cap-weight");
-    const completed = rows.filter(row => row.cash_transfer_completed);
-    const unit = row => [row.currency, row.flow_type, row.basis].join(" · ");
+    const completed = rows.filter(row => row.capital_transfer_completed);
+    const unit = row => [row.currency, row.flow_type, row.basis, row.consideration_type].join(" · ");
     const units = [...new Set(completed.filter(row => row.amount != null).map(unit))].sort();
     const previous = select.value;
     select.replaceChildren(new Option("按事件数", ""), ...units.map(key => new Option("按金额 · " + key, key)));
@@ -2688,11 +2705,11 @@
       const metric = select.value;
       const shown = metric ? completed.filter(row => row.amount != null && unit(row) === metric) : completed;
       const note = $("frontier-pe-flow-cap-note");
-      note.textContent = `计入 ${shown.length} 笔已完成交易，排除授信额度和内部整合。` +
-        (metric ? "金额以百万原币计，缺失金额已排除。" : "每笔交易等宽，含未列金额的交易。") +
+      note.textContent = `计入 ${shown.length} 笔已完成的资本或控制权对价事件，排除授信额度和内部整合；不要求对价全部为现金。` +
+        (metric ? "金额以百万原币计，缺失金额已排除。" : "每笔交易等宽，含未披露金额的交易。") +
         "收购连至标的企业，剥离连至卖方。";
       if (!shown.length) {
-        emptyChart(chartId, "当前筛选下没有已完成的资本转移。");
+        emptyChart(chartId, "当前筛选下没有已完成的资本或控制权对价事件。");
         return;
       }
       // Keep all transactions in the totals, including those grouped for legibility.
@@ -2763,8 +2780,8 @@
     const stats = [
       ["资本事件", fmt(s.event_count), "含拟议、已披露及终止事件"],
       ["企业主体", fmt(data.enterprises_total ?? data.enterprises.length), "按出资或融资主体统计"],
-      ["已完成转移", fmt(s.completed_transfer_count), `完成或签约 ${s.completed_count} 笔，含授信和内部整合 ${s.completed_count - s.completed_transfer_count} 笔`],
-      ["金额记录率", pct(s.disclosure_rate), `${s.undisclosed_amount_count} 笔未列金额`],
+      ["已完成对外事件", fmt(s.completed_transfer_count), `状态为已完成 ${s.completed_count} 笔；已确认纯现金对价 ${s.completed_cash_transfer_count} 笔，其余含未确认形式`],
+      ["金额披露率", pct(s.disclosure_rate), `${s.undisclosed_amount_count} 笔未披露；${s.not_applicable_amount_count} 笔不适用（不计入分母）`],
     ];
     $("frontier-pe-capital-kpis").innerHTML = stats.map(([title, value, note]) =>
       `<div>${title}<strong>${value}</strong><small>${note}</small></div>`).join("");
@@ -2792,7 +2809,7 @@
       xAxis: { type: "value", minInterval: 1, axisLabel: { fontSize: 10 } },
       yAxis: { type: "category", data: types.map(r => r.flow_type), axisLabel: { fontSize: 11 } },
       series: [
-        { name: "已完成或签约", type: "bar", stack: "events", barMaxWidth: 23, itemStyle: { color: PALETTE.accent }, data: types.map(r => r.completed_events) },
+        { name: "状态为已完成", type: "bar", stack: "events", barMaxWidth: 23, itemStyle: { color: PALETTE.accent }, data: types.map(r => r.completed_events) },
         { name: "其他状态", type: "bar", stack: "events", itemStyle: { color: "#d6a889" }, data: types.map(r => r.events - r.completed_events) },
       ],
     });
@@ -2804,7 +2821,7 @@
     const form = $("cap-filter");
     const years = all.flows.map(row => row.year).filter(Boolean);
     const period = years.length ? `${Math.min(...years)} 至 ${Math.max(...years)} 年 · ` : "";
-    $("cap-coverage").textContent = period + "人工整理的公开交易样本。涉及地区按主体或标的匹配，部分标的地区待核实。专题可多选归类，未列金额不计入合计。";
+    $("cap-coverage").textContent = period + "人工整理的公开交易样本。涉及地区按主体或标的匹配，部分标的地区待核实。专题可多选归类；未披露金额不计入合计，不适用金额不计入披露率。资本页不含授权收入、费用协议和解约费。";
     form.hidden = locked;
     $("frontier-pe-enterprise-table").onclick = event => {
       const button = event.target.closest("[data-firm]");
@@ -2824,7 +2841,10 @@
       if (select.name === "from_year") options.reverse();
       if (key !== "year") options.sort((a, b) => a.localeCompare(b, "zh-CN"));
       const chosen = select.value;
-      select.replaceChildren(new Option("全部", "", true), ...options.map(value => new Option(key === "theme" ? all.theme_labels[value] : value, value)));
+      select.replaceChildren(new Option("全部", "", true), ...options.map(value => new Option(
+        key === "theme" ? all.theme_labels[value] : capitalFilterLabels[key]?.[value] || value,
+        value
+      )));
       if (options.some(value => String(value) === chosen)) select.value = chosen;
     }
     const expand = $("cap-expand");
@@ -2929,7 +2949,7 @@
         </div>
         <div class="text-xs font-semibold text-[#1c1917] mt-1">${esc(event.group || "")} → ${esc(event.target || "")}</div>
         <p class="text-[11px] text-stone-600 leading-relaxed mt-1">${esc(event.detail || "")}</p>
-        <div class="text-[10px] text-stone-400 mt-1">${event.amount != null ? `${esc(event.currency)} ${fmt(event.amount)}m · ${esc(event.basis)} · ` : ""}${/^https?:\/\//i.test(event.url || "") ? `<a href="${esc(event.url)}" target="_blank" rel="noopener" class="text-[#002147] hover:underline">${esc(event.source || "来源")} ↗</a>` : esc(event.source || "")}</div>
+        <div class="text-[10px] text-stone-400 mt-1">${event.amount != null ? `${esc(event.currency)} ${fmt(event.amount)}m · ${esc(event.basis)} · ` : esc(event.amount_status === "not_applicable" ? "金额不适用 · " : "金额未披露 · ")}${event.consideration_type ? `${esc(capitalFilterLabels.consideration_type[event.consideration_type] || event.consideration_type)} · ` : ""}${/^https?:\/\//i.test(event.url || "") ? `<a href="${esc(event.url)}" target="_blank" rel="noopener" class="text-[#002147] hover:underline">${esc(event.source || "来源")} ↗</a>` : esc(event.source || "")}</div>
       </article>`).join("") || `<div class="text-xs text-stone-400 py-6 text-center">暂无经济事件。</div>`;
 
     $("frontier-pe-financial-note").textContent = ` 显示 ${fmt(Math.min((data.financials || []).length, 40))} / ${fmt(data.financials_total ?? (data.financials || []).length)} 条${data.financials_capped ? "（API 按财年从新到旧截取前 300 条）" : ""}。`;

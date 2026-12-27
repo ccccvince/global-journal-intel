@@ -176,7 +176,8 @@
         "research-infrastructure"
       ],
       "target_country": "US",
-      "group_country": "GB"
+      "group_country": "GB",
+      "consideration_type": "mixed"
     },
     {
       "id": "pearson-credly",
@@ -413,7 +414,8 @@
       ],
       "themes": [],
       "target_country": "CN",
-      "group_country": "CN"
+      "group_country": "CN",
+      "amount_status": "not_applicable"
     },
     {
       "id": "wiley-credit",
@@ -640,7 +642,8 @@
         "research-infrastructure"
       ],
       "target_country": "CA",
-      "group_country": "US"
+      "group_country": "US",
+      "investment_type": "unknown"
     },
     {
       "id": "learning-ovations-20220901",
@@ -760,7 +763,8 @@
       "target_country": "",
       "themes": [
         "divestiture"
-      ]
+      ],
+      "divestiture_type": "equity"
     },
     {
       "id": "bompiani-20161201",
@@ -784,7 +788,8 @@
       "target_country": "",
       "themes": [
         "divestiture"
-      ]
+      ],
+      "divestiture_type": "asset"
     },
     {
       "id": "edilportale-com-58-84-20260115",
@@ -942,7 +947,8 @@
         "research-infrastructure"
       ],
       "target_country": "GB",
-      "group_country": "GB"
+      "group_country": "GB",
+      "consideration_type": "stock"
     },
     {
       "id": "publons-20170601",
@@ -973,7 +979,8 @@
         "research-infrastructure"
       ],
       "target_country": "NZ",
-      "group_country": "GB"
+      "group_country": "GB",
+      "consideration_type": "cash"
     },
     {
       "id": "decision-resources-group-20200302",
@@ -1004,7 +1011,8 @@
         "research-infrastructure"
       ],
       "target_country": "US",
-      "group_country": "GB"
+      "group_country": "GB",
+      "consideration_type": "mixed"
     },
     {
       "id": "interfolio-20220607",
@@ -1709,7 +1717,8 @@
         "private-equity"
       ],
       "target_country": "US",
-      "group_country": "US"
+      "group_country": "US",
+      "consideration_type": "mixed"
     },
     {
       "id": "mbs-textbook-exchange-20170227",
@@ -1733,7 +1742,8 @@
       "target_country": "",
       "themes": [
         "concentration"
-      ]
+      ],
+      "consideration_type": "cash"
     },
     {
       "id": "de-agostini-libri-50-20220401",
@@ -2001,7 +2011,7 @@
       "topic": "ownership",
       "question": "收购企鹅兰登书屋新增股权后，贝塔斯曼在大众出版领域的业务结构发生了哪些变化？",
       "source": "贝塔斯曼 · 财务披露",
-      "url": "https://www.bertelsmann.com/media/news-und-media/pressemitteilungen-als-pdf/2017/pm-20171005-prh-closing-eng.pdf#page=1",
+      "url": "https://www.bertelsmann.com/en/news-and-media/news/bertelsmann-completes-its-share-increase-at-penguin-random-house-to-75-percent.jsp",
       "steps": [
         {
           "when": "2017-10-05",
@@ -2014,7 +2024,8 @@
         "divestiture"
       ],
       "target_country": "US",
-      "group_country": "DE"
+      "group_country": "DE",
+      "investment_type": "majority"
     },
     {
       "id": "della-ai-20221230",
@@ -2163,7 +2174,8 @@
         "research-infrastructure"
       ],
       "target_country": "US",
-      "group_country": "US"
+      "group_country": "US",
+      "consideration_type": "cash"
     },
     {
       "id": "healthdecision-20190124",
@@ -2507,7 +2519,13 @@
       "question": "收购ICE Publishing 多数图书及全部期刊后，Emerald Publishing在学术出版领域的业务结构发生了哪些变化？",
       "source": "Emerald Publishing · 交易公告",
       "url": "https://www.emeraldgrouppublishing.com/emerald-publishing-ltd-acquires-ice-publishing-portfolio",
-      "steps": [],
+      "steps": [
+        {
+          "when": "2023-05-25",
+          "note": "英国土木工程师学会 ICE 官方确认 Thomas Telford 已将 ICE Publishing 大部分组合出售给 Emerald；作为原权利方的交叉披露。",
+          "url": "https://ice.org.uk/news-views-insights/latest-news/ice-publishing-sold-to-emerald-publishing"
+        }
+      ],
       "group_country": "GB",
       "target_country": "",
       "themes": [
@@ -2943,7 +2961,8 @@
           "note": "Clarivate保留Academia & Government与Intellectual Property两大板块，并使用所得减债。",
           "url": "https://www.sec.gov/Archives/edgar/data/1764046/000176404626000117/clvt-20261006.htm"
         }
-      ]
+      ],
+      "divestiture_type": "asset"
     },
     {
       "id": "edtrade-prh-cherry-lake-2025",
@@ -3033,7 +3052,8 @@
           "note": "2025财年年报披露3050万美元现金净对价。",
           "url": "https://cengage.widen.net/content/rskgpy4ziq/original/Annual-Report-for-the-Fiscal-Year-Ended-March-31-2025.pdf?download=true&u=6ctkux"
         }
-      ]
+      ],
+      "consideration_type": "cash"
     },
     {
       "id": "stm-sage-mary-ann-liebert-2024",
@@ -3098,7 +3118,8 @@
           "note": "Clarivate保留部分作者与审稿人服务，并通过转售安排继续提供。",
           "url": "https://www.sec.gov/Archives/edgar/data/1764046/000176404625000011/clvt-20241231.htm"
         }
-      ]
+      ],
+      "consideration_type": "cash"
     },
     {
       "id": "infra-wiley-crossknowledge-divestiture",
@@ -3139,7 +3160,8 @@
           "note": "交易完成，Regent关联公司成为买方。",
           "url": "https://www.sec.gov/Archives/edgar/data/107140/000010714024000237/R12.htm"
         }
-      ]
+      ],
+      "divestiture_type": "asset"
     },
     {
       "id": "edtrade-klett-fraus-2024",
@@ -3323,7 +3345,8 @@
           "note": "完成出售；后续申报披露出售日对价公允价值1.226亿美元。",
           "url": "https://www.sec.gov/Archives/edgar/data/107140/000010714024000029/R12.htm"
         }
-      ]
+      ],
+      "divestiture_type": "asset"
     },
     {
       "id": "stm-tandf-future-science-2023",
@@ -3717,7 +3740,8 @@
       "question": "剥离frohberg反映了Thieme怎样的业务组合调整？",
       "source": "Thieme官方公告",
       "url": "https://www.thieme.com/de-de/wen-wir-unterstuetzen/journalist-in/news/thieme-frohberg-an-a-steinsche-mediengruppe",
-      "steps": []
+      "steps": [],
+      "divestiture_type": "asset"
     },
     {
       "id": "infra-time-publishing-anhui-group-acquisition",
@@ -3740,22 +3764,22 @@
       "topic": "ownership",
       "question": "上市出版集团如何通过关联收购整合印刷资产并解决同业竞争？",
       "source": "时代出版2020年年度报告“关联交易”附注；上交所公告",
-      "url": "http://www.sse.com.cn/disclosure/listedinfo/announcement/c/new/2021-04-23/600551_20210423_9.pdf",
+      "url": "https://www.sse.com.cn/disclosure/listedinfo/announcement/c/new/2021-04-23/600551_20210423_9.pdf",
       "steps": [
         {
           "when": "2020年12月7日",
           "note": "时代出版董事会审议收购4家公司100%股权的关联交易。",
-          "url": "http://www.sse.com.cn/disclosure/listedinfo/announcement/c/new/2021-04-23/600551_20210423_9.pdf"
+          "url": "https://www.sse.com.cn/disclosure/listedinfo/announcement/c/new/2021-04-23/600551_20210423_9.pdf"
         },
         {
           "when": "时间未单列",
           "note": "交易以自有资金支付，合计对价7262.51万元。",
-          "url": "http://www.sse.com.cn/disclosure/listedinfo/announcement/c/new/2021-04-23/600551_20210423_9.pdf"
+          "url": "https://www.sse.com.cn/disclosure/listedinfo/announcement/c/new/2021-04-23/600551_20210423_9.pdf"
         },
         {
           "when": "2020年12月31日",
           "note": "控制权转移并完成后续登记，纳入同一控制下企业合并。",
-          "url": "http://www.sse.com.cn/disclosure/listedinfo/announcement/c/new/2021-04-23/600551_20210423_9.pdf"
+          "url": "https://www.sse.com.cn/disclosure/listedinfo/announcement/c/new/2021-04-23/600551_20210423_9.pdf"
         }
       ]
     },
@@ -3824,7 +3848,8 @@
           "note": "Sanoma确认完成Clickedu收购并持有67%。",
           "url": "https://www.sanoma.com/en/investors/sanoma-as-an-investment/acquisitions-and-divestments"
         }
-      ]
+      ],
+      "investment_type": "majority"
     },
     {
       "id": "edtrade-sanoma-itslearning-2019",
@@ -3886,7 +3911,8 @@
           "note": "剑桥官方宣布CUP与Cambridge Assessment联合收购CEM。",
           "url": "https://www.cambridgeassessment.org.uk/news/centre-for-evaluation-and-monitoring-joins-the-cambridge-family"
         }
-      ]
+      ],
+      "consideration_type": "cash"
     },
     {
       "id": "edtrade-prh-sourcebooks-2019",
@@ -3916,7 +3942,8 @@
           "note": "宣布PRH取得Sourcebooks 45%股权，条款未披露。",
           "url": "https://global.penguinrandomhouse.com/announcements/penguin-random-house-invests-in-growth-of-leading-independent-publisher-sourcebooks"
         }
-      ]
+      ],
+      "investment_type": "minority"
     },
     {
       "id": "infra-churchill-clarivate-spac-merger",
@@ -3957,7 +3984,8 @@
           "note": "Clarivate普通股于2019年5月14日在NYSE开始交易。",
           "url": "https://www.sec.gov/Archives/edgar/data/1744895/000114420419025645/tv521426_ex99-1.htm"
         }
-      ]
+      ],
+      "consideration_type": "stock"
     },
     {
       "id": "infra-atypon-authoring-platform-acquisitions",
@@ -4106,7 +4134,8 @@
           "note": "公告时交易尚待常规监管批准，官方对价未披露。",
           "url": "https://www.cinven.com/news-insights/cinven-to-sell-cpa-global/"
         }
-      ]
+      ],
+      "divestiture_type": "unknown"
     },
     {
       "id": "edtrade-pearson-gedu-2017",
@@ -4136,7 +4165,8 @@
           "note": "完成GEDU出售，未披露成交价。",
           "url": "https://www.pearson.com/content/dam/one-dot-com/one-dot-com/global/Files/cosec/2018/Final-2017-20-F.pdf"
         }
-      ]
+      ],
+      "divestiture_type": "asset"
     },
     {
       "id": "stm-elsevier-bepress-2017",
@@ -4266,7 +4296,8 @@
           "note": "Peerwith加入Digital Science产品组合，Steve Scott加入其监事会。",
           "url": "https://www.digital-science.com/press-releases/digital-science-invests-peerwith-platform-offering-quality-author-services"
         }
-      ]
+      ],
+      "investment_type": "unknown"
     },
     {
       "id": "infra-onex-baring-thomson-reuters-ip-science",
@@ -4446,7 +4477,8 @@
       "question": "剥离FT Group后，Pearson的业务组合和资本配置发生了什么变化？",
       "source": "Pearson完成FT Group出售的Form 6-K",
       "url": "https://www.sec.gov/Archives/edgar/data/938323/000119163815001408/pson201511306k.htm",
-      "steps": []
+      "steps": [],
+      "divestiture_type": "asset"
     },
     {
       "id": "stm-cengage-learning-objects-2015",
@@ -4506,7 +4538,9 @@
           "note": "完成出售；年报按当日汇率记2.22亿英镑对价。",
           "url": "https://www.pearson.com/content/dam/corporate/global/pearson-dot-com/files/annual-reports/ar2015/Pearson_AR2015.pdf"
         }
-      ]
+      ],
+      "divestiture_type": "asset",
+      "consideration_type": "cash"
     },
     {
       "id": "stm-springer-nature-jv-2015",
@@ -4643,7 +4677,8 @@
       "question": "Digital Science对WriteLaTeX的投资如何嵌入其科研工作流平台战略？",
       "source": "Overleaf官方博客",
       "url": "https://www.overleaf.com/blog/171-digital-science-invests-in-writelatex",
-      "steps": []
+      "steps": [],
+      "investment_type": "unknown"
     },
     {
       "id": "infra-phoenix-pil-childrens-acquisition",
@@ -4667,22 +4702,22 @@
       "topic": "ownership",
       "question": "中国出版集团如何通过跨境资产收购进入欧美童书和有声书市场？",
       "source": "凤凰传媒收购PIL童书业务完成公告；凤凰传媒2014年年度报告",
-      "url": "http://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf",
+      "url": "https://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf",
       "steps": [
         {
           "when": "2014年5月13日",
           "note": "凤凰传媒与PIL签署童书业务收购协议，公告对价8000万美元。",
-          "url": "http://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf"
+          "url": "https://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf"
         },
         {
           "when": "2014年7月15日",
           "note": "（芝加哥时间），相关资产与股权交割完成。",
-          "url": "http://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf"
+          "url": "https://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf"
         },
         {
           "when": "时间未单列",
           "note": "公司随后整合PIL海外童书、配书及有声书业务。",
-          "url": "http://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf"
+          "url": "https://static.cninfo.com.cn/finalpage/2014-07-17/1200058462.pdf"
         }
       ]
     },
@@ -4715,7 +4750,8 @@
           "note": "宣布已收购剩余80%股权，条款未披露；此前2013年1月已购入20%股权。",
           "url": "https://www.prnewswire.com/news-releases/mcgraw-hill-education-acquires-area9-developer-of-adaptive-learning-technologies-for-k-12-and-higher-education-244042951.html"
         }
-      ]
+      ],
+      "investment_type": "majority"
     },
     {
       "id": "infra-bc-partners-springer-acquisition",
@@ -4842,7 +4878,8 @@
       "question": "NPG对Frontiers的多数股权投资反映了传统出版商怎样的开放获取策略？",
       "source": "Nature Publishing Group与Frontiers联合新闻稿",
       "url": "https://www.prnewswire.com/news-releases/nature-publishing-group-and-frontiers-form-alliance-to-further-open-science-193676121.html",
-      "steps": []
+      "steps": [],
+      "investment_type": "majority"
     },
     {
       "id": "stm-wiley-deltak-2012",
@@ -4976,7 +5013,8 @@
           "note": "完成增资的工商变更登记，注册资本增至6.6亿元。",
           "url": "https://www.cspm.com.cn/tzzgx2017/lsgg/201710/P020241208467812903111.pdf"
         }
-      ]
+      ],
+      "investment_type": "minority"
     },
     {
       "id": "stm-wolters-kluwer-medknow-2011",
@@ -5117,7 +5155,8 @@
           "note": "股份公司被定位为集团核心企业和未来上市主体。",
           "url": "https://www.cas.cn/zt/hyzt/2012ndgzhy/2011ywhg/201201/t20120110_3425667.html"
         }
-      ]
+      ],
+      "amount_status": "not_applicable"
     },
     {
       "id": "infra-time-publishing-private-placement",
@@ -5140,22 +5179,22 @@
       "topic": "ownership",
       "question": "上市出版企业如何通过定向增发为内容、渠道和数字业务扩张补充资本？",
       "source": "上海证券交易所公告（全景网转载）；时代出版2025年半年度报告回顾",
-      "url": "http://static.cninfo.com.cn/finalpage/2025-08-29/1224602188.PDF",
+      "url": "https://static.cninfo.com.cn/finalpage/2025-08-29/1224602188.PDF",
       "steps": [
         {
           "when": "2010年3月29日",
           "note": "非公开发行申请获中国证监会发审委审核通过。",
-          "url": "http://static.cninfo.com.cn/finalpage/2025-08-29/1224602188.PDF"
+          "url": "https://static.cninfo.com.cn/finalpage/2025-08-29/1224602188.PDF"
         },
         {
           "when": "2010年6月22日",
           "note": "前，认购资金到账并完成验资。",
-          "url": "http://static.cninfo.com.cn/finalpage/2025-08-29/1224602188.PDF"
+          "url": "https://static.cninfo.com.cn/finalpage/2025-08-29/1224602188.PDF"
         },
         {
           "when": "2010年6月25日",
           "note": "新增3091.50万股完成登记托管。",
-          "url": "http://static.cninfo.com.cn/finalpage/2025-08-29/1224602188.PDF"
+          "url": "https://static.cninfo.com.cn/finalpage/2025-08-29/1224602188.PDF"
         }
       ]
     },
@@ -5215,17 +5254,17 @@
       "topic": "ownership",
       "question": "中国出版集团如何通过香港全资平台构建跨境出版与资本运作的支点？",
       "source": "上海世纪出版集团《“走出去”情况概述》；香港公司注册资料镜像（具体成立日）",
-      "url": "http://www.shsjcb.com/sjcb/bkview.aspx?bkid=262336&cid=778802",
+      "url": "https://www.shsjcb.com/sjcb/bkview.aspx?bkid=262336&cid=778802",
       "steps": [
         {
           "when": "2010年3月",
           "note": "上海世纪出版集团公布设立香港全资平台及800万美元投资。",
-          "url": "http://www.shsjcb.com/sjcb/bkview.aspx?bkid=262336&cid=778802"
+          "url": "https://www.shsjcb.com/sjcb/bkview.aspx?bkid=262336&cid=778802"
         },
         {
           "when": "时间未单列",
           "note": "世纪传媒有限公司于2010年3月9日注册成立，后作为集团境外出版与投资平台运营。",
-          "url": "http://www.shsjcb.com/sjcb/bkview.aspx?bkid=262336&cid=778802"
+          "url": "https://www.shsjcb.com/sjcb/bkview.aspx?bkid=262336&cid=778802"
         }
       ]
     }

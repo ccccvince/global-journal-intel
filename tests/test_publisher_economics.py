@@ -8,11 +8,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.services.frontier.analytics import UNNAMED_PUBLISHER, _filters
 from app.services.frontier.db import _sql_casefold
-from app.services.frontier.publisher_economics import _summarize, _summarize_capital_flows
+from app.services.frontier.publisher_economics import _summarize, _summarize_capital_flows, capital_view
 from app.services.frontier.routes import _sanitize_publisher_economics_preview
 
 
-def event(event_id, kind, *, amount=None, currency="USD", basis="交易对价", status="已完成", party="交易对手"):
+def event(event_id, kind, *, amount=None, currency="USD", basis="交易对价", status="已完成", party="交易对手", **extra):
     return {
         "id": event_id,
         "day": "2026-01-15",
@@ -26,6 +26,7 @@ def event(event_id, kind, *, amount=None, currency="USD", basis="交易对价", 
         "basis": basis,
         "source": "官方公告",
         "url": "https://example.com/disclosure",
+        **extra,
     }
 
 
@@ -104,6 +105,7 @@ def test_capital_flow_direction_counterparty_and_instrument_distinctions():
     assert summary["completed_facility_count"] == 1
     assert summary["equity_count"] == 4
     assert summary["debt_count"] == 1
+    assert summary["completed_cash_transfer_count"] == 0
     enterprise = flows["enterprises"][0]
     assert enterprise["enterprise"] == "收购方"
     assert enterprise["event_count"] == 7
@@ -114,7 +116,7 @@ def test_capital_flow_direction_counterparty_and_instrument_distinctions():
     assert enterprise["equity_count"] == 4 and enterprise["debt_count"] == 1
     assert enterprise["latest_day"] == "2026-01-15"
     assert "卖方股东" in enterprise["counterparties"]
-    assert flows["graph"]["metric"] == "已完成资本转移事件数（不含授信额度，不是金额）"
+    assert flows["graph"]["metric"] == "已完成资本或控制权对价事件数（不含授信额度，不是现金金额）"
     assert sum(link["events"] for link in flows["graph"]["links"]) == 4
     assert all(link["source"] != "收购方" or link["destination"] != "标的公司" or link["events"] == 1 for link in flows["graph"]["links"])
 
@@ -155,6 +157,100 @@ def test_completed_event_may_have_undisclosed_amount():
     assert parsed.amount is None and parsed.basis == "未披露"
 
 
+def test_capital_classification_and_consideration_are_explicit():
+    flows = _summarize_capital_flows([
+        event("cash", "收购", amount=100, consideration_type="cash"),
+        event("stock", "收购", amount=100, consideration_type="stock"),
+        event("mixed", "收购", amount=100, consideration_type="mixed"),
+        event("equity-sale", "剥离", amount=20, divestiture_type="equity", consideration_type="cash"),
+        event("asset-sale", "剥离", amount=30, divestiture_type="asset", consideration_type="cash"),
+        event("facility", "融资", amount=500, basis="授信额度", consideration_type="unknown"),
+    ])
+    by_id = {flow["event_id"]: flow for flow in flows["flows"]}
+    assert by_id["cash"]["cash_transfer_completed"] is True
+    assert by_id["stock"]["capital_transfer_completed"] is True
+    assert by_id["stock"]["cash_transfer_completed"] is False
+    assert by_id["mixed"]["cash_transfer_completed"] is False
+    assert by_id["equity-sale"]["is_equity"] is True
+    assert by_id["equity-sale"]["divestiture_type"] == "equity"
+    assert by_id["asset-sale"]["is_equity"] is False
+    assert by_id["facility"]["capital_transfer_completed"] is False
+    assert flows["summary"]["consideration_counts"] == {"cash": 3, "stock": 1, "mixed": 1, "unknown": 1}
+    assert flows["summary"]["equity_divestiture_count"] == 1
+    assert flows["summary"]["completed_cash_transfer_count"] == 3
+
+
+def test_amount_status_excludes_not_applicable_from_disclosure_rate():
+    flows = _summarize_capital_flows([
+        event("disclosed", "收购", amount=100, consideration_type="cash"),
+        event("missing", "收购", amount=None, currency="", basis="未披露"),
+        event("not-applicable", "内部整合", amount=None, currency="", basis="不适用", amount_status="not_applicable"),
+    ])
+    assert flows["summary"]["amount_status_counts"] == {"disclosed": 1, "undisclosed": 1, "not_applicable": 1}
+    assert flows["summary"]["undisclosed_amount_count"] == 1
+    assert flows["summary"]["not_applicable_amount_count"] == 1
+    assert flows["summary"]["disclosure_rate"] == 0.5
+
+
+def test_reviewed_dataset_has_specific_capital_semantics():
+    from app.services.economics import SEEDS
+
+    flows = _summarize_capital_flows(list(SEEDS.values()))
+    by_id = {flow["event_id"]: flow for flow in flows["flows"]}
+    assert by_id["stm-npg-frontiers-2013"]["investment_type"] == "majority"
+    assert by_id["edtrade-sanoma-clickedu-2019"]["investment_type"] == "majority"
+    assert by_id["edtrade-mcgraw-area9-2014"]["investment_type"] == "majority"
+    assert by_id["9-story-media-group-20240620"]["investment_type"] == "unknown"
+    assert "25% 投票权" in by_id["9-story-media-group-20240620"]["detail"]
+    assert by_id["edtrade-prh-sourcebooks-2019"]["investment_type"] == "minority"
+    assert by_id["marsilio-editori-94-71-20160726"]["divestiture_type"] == "equity"
+    assert by_id["bompiani-20161201"]["divestiture_type"] == "asset"
+    assert by_id["edtrade-pearson-gedu-2017"]["divestiture_type"] == "asset"
+    assert by_id["edtrade-pearson-powerschool-2015"]["divestiture_type"] == "asset"
+    assert by_id["infra-cinven-cpa-global-sale"]["divestiture_type"] == "unknown"
+    assert by_id["infra-digital-science-peerwith-investment"]["investment_type"] == "unknown"
+    assert by_id["stm-digital-science-writelatex-2014"]["investment_type"] == "unknown"
+    assert by_id["clarivate-proquest"]["consideration_type"] == "mixed"
+    assert by_id["cpa-global-20201001"]["consideration_type"] == "stock"
+    assert by_id["edtrade-pearson-powerschool-2015"]["consideration_type"] == "cash"
+    assert by_id["cspm-integration"]["amount_status"] == "not_applicable"
+    assert by_id["infra-cas-science-publishing-group-launch"]["amount_status"] == "not_applicable"
+    assert all(not flow["completed"] and "尚未确认完成" in flow["direction"] for flow in flows["flows"] if flow["status"] == "已披露")
+
+
+def test_capital_filters_and_aliases_do_not_conflate_parent_and_subsidiary():
+    from app.services.economics import SEEDS
+
+    events = list(SEEDS.values())
+    mixed = capital_view(events, consideration_type="mixed")
+    assert {flow["event_id"] for flow in mixed["flows"]} == {
+        "clarivate-proquest", "decision-resources-group-20200302", "the-learning-house-20181101",
+    }
+    not_applicable = capital_view(events, amount_status="not_applicable")
+    assert {flow["event_id"] for flow in not_applicable["flows"]} == {
+        "cspm-integration", "infra-cas-science-publishing-group-launch",
+    }
+    mondadori = capital_view(events, query="Mondadori")
+    assert mondadori["summary"]["event_count"] > 0
+    assert all(flow["enterprise"] == "蒙达多利 Mondadori" for flow in mondadori["flows"])
+    health = capital_view(events, query="Wolters Kluwer Health")
+    assert all(flow["enterprise"] == "Wolters Kluwer Health" for flow in health["flows"])
+
+
+def test_amount_status_schema_rejects_inconsistent_classification():
+    from pydantic import ValidationError
+    from app.services.economics import Event
+
+    item = event("bad-status", "收购", amount=100, consideration_type="cash")
+    item.update(group="买方", target="标的", sector="学术出版", topic="ownership", detail="金额状态与金额记录不一致的测试。", question="状态校验是否有效？", amount_status="undisclosed")
+    try:
+        Event.model_validate(item)
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("inconsistent amount_status must fail validation")
+
+
 def test_capital_export_neutralizes_spreadsheet_formulas():
     from app.services.frontier.routes import _safe_csv_value
 
@@ -165,15 +261,19 @@ def test_capital_export_neutralizes_spreadsheet_formulas():
 
 def test_reviewed_capital_dataset_scale_and_profile_coverage():
     from app.services.economics import DATA, Event
-    from app.services.frontier.publisher_economics import PROFILES
+    from app.services.frontier.publisher_economics import ENTERPRISE_ALIASES, PROFILES
 
     events = [Event.model_validate(item).model_dump(mode="json") for item in DATA["events"]]
     assert len(events) >= 100
     assert len({item["id"] for item in events}) == len(events)
     groups = {item["group"] for item in events}
     assert len(groups) >= 30
-    assert set(PROFILES) <= groups
+    assert set(PROFILES) == groups
     assert all(profile["sources"] for profile in PROFILES.values())
+    alias_owners = {}
+    for name, profile in PROFILES.items():
+        for alias in [name, *profile.get("aliases", []), *ENTERPRISE_ALIASES.get(name, [])]:
+            assert alias_owners.setdefault(alias.casefold(), name) == name, f"ambiguous profile alias: {alias}"
     assert all(item["url"].startswith(("http://", "https://")) for item in events)
 
 
@@ -206,4 +306,11 @@ def test_preview_sanitizer_preserves_totals_but_removes_full_aggregates():
     assert len(preview["capital_flows"]["flows"]) == 5
     assert preview["capital_flows"]["by_year"] == []
     assert preview["capital_flows"]["amount_totals"] == []
-    assert preview["capital_flows"]["graph"] == {"nodes": [], "links": [], "metric": "已完成资本转移事件数（不含授信额度，不是金额）"}
+    assert preview["capital_flows"]["graph"] == {"nodes": [], "links": [], "metric": "已完成资本或控制权对价事件数（不含授信额度，不是现金金额）"}
+
+
+if __name__ == "__main__":
+    for name, value in list(globals().items()):
+        if name.startswith("test_") and callable(value):
+            value()
+    print("publisher economics tests passed")

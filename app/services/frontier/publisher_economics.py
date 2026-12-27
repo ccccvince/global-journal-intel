@@ -22,15 +22,32 @@ from .db import get_frontier_db
 OA_BUCKETS = ("diamond", "gold", "hybrid", "green", "bronze", "closed")
 
 CAPITAL_FLOW_TYPES = {
-    "收购": "并购与控股权",
-    "投资": "少数股权投资",
+    "收购": "收购/并购",
+    "投资": "股权投资",
     "增资": "增资扩股",
     "合并": "合并",
-    "剥离": "资产或业务剥离",
+    "剥离": "出售/剥离",
     "回购": "股份回购",
     "IPO": "IPO 融资",
     "融资": "债务融资",
     "内部整合": "集团内部重组",
+}
+
+CONSIDERATION_LABELS = {"cash": "现金", "stock": "股票", "mixed": "现金与股票混合", "unknown": "未披露/未确认"}
+INVESTMENT_LABELS = {"majority": "多数股权", "minority": "少数股权", "unknown": "持股比例未确认", "not_applicable": "不适用"}
+DIVESTITURE_LABELS = {"equity": "股权出售", "asset": "资产或业务出售", "unknown": "出售标的未确认", "not_applicable": "不适用"}
+AMOUNT_STATUS_LABELS = {"disclosed": "已披露", "undisclosed": "未披露", "not_applicable": "不适用"}
+
+# Entity-resolution aliases are deliberately separate from profile narratives.
+# In particular, Wolters Kluwer Health must not alias to its parent company.
+ENTERPRISE_ALIASES = {
+    "威科集团 Wolters Kluwer": ["Wolters Kluwer", "威科集团", "WKL"],
+    "蒙达多利 Mondadori": ["Mondadori", "蒙达多利", "Arnoldo Mondadori Editore"],
+    "美国化学会 ACS": ["American Chemical Society", "ACS", "美国化学会"],
+    "Kortext": ["Kortext Ltd", "Kortext Limited"],
+    "麦克米伦 Macmillan": ["Macmillan", "Macmillan Publishers", "麦克米伦出版"],
+    "Chegg": ["Chegg, Inc.", "Chegg Inc."],
+    "Barnes & Noble Education": ["BNED", "Barnes & Noble Education, Inc."],
 }
 
 
@@ -44,8 +61,21 @@ def _capital_flow(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not flow_type:
         return None
     completed = event.get("status") == "已完成"
+    consideration_type = event.get("consideration_type", "unknown")
+    investment_type = event.get("investment_type", "unknown" if kind in {"投资", "增资", "收购"} else "not_applicable")
+    divestiture_type = event.get("divestiture_type", "unknown" if kind == "剥离" else "not_applicable")
+    if kind == "收购" and investment_type == "minority":
+        flow_type = "股权投资"
+    if kind == "剥离" and divestiture_type == "equity":
+        flow_type = "股权剥离"
+    amount_status = event.get("amount_status") or (
+        "not_applicable" if event.get("basis") == "不适用"
+        else "disclosed" if event.get("amount") is not None
+        else "undisclosed"
+    )
     # A signed credit facility is a completed agreement, not evidence of a drawdown.
-    cash_transfer_completed = completed and event.get("basis") != "授信额度" and kind != "内部整合"
+    capital_transfer_completed = completed and event.get("basis") != "授信额度" and kind != "内部整合"
+    cash_transfer_completed = capital_transfer_completed and consideration_type == "cash"
     group = event.get("group") or "未标注主体"
     target = event.get("target") or "未标注标的"
     party = event.get("party") or "交易对手方"
@@ -73,12 +103,20 @@ def _capital_flow(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         is_equity = True
     elif kind == "剥离":
         source, destination = party, group
-        direction = "买方 → 卖方（资产对价）"
-        is_equity = False
+        is_equity = divestiture_type == "equity"
+        if divestiture_type == "equity":
+            direction = "买方 → 卖方（股权对价）"
+        elif divestiture_type == "asset":
+            direction = "买方 → 卖方（资产或业务对价）"
+        else:
+            direction = "买方 → 卖方（出售标的不确认）"
     else:
         source, destination = group, target
         direction = "集团内部划转"
         is_equity = False
+    if not completed:
+        status_label = {"拟议": "拟议方向", "已披露": "已披露方向（尚未确认完成）", "已终止": "已终止方向"}.get(event.get("status"), "未完成方向")
+        direction = f"{status_label}（{event.get('status', '未完成')}，不计为实际转移）"
     return {
         "event_id": event.get("id", ""),
         "enterprise": group,
@@ -94,12 +132,21 @@ def _capital_flow(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "kind": kind,
         "status": event.get("status", ""),
         "completed": completed,
+        "capital_transfer_completed": capital_transfer_completed,
         "cash_transfer_completed": cash_transfer_completed,
+        "consideration_type": consideration_type,
+        "consideration_label": CONSIDERATION_LABELS.get(consideration_type, consideration_type),
+        "investment_type": investment_type,
+        "investment_label": INVESTMENT_LABELS.get(investment_type, investment_type),
+        "divestiture_type": divestiture_type,
+        "divestiture_label": DIVESTITURE_LABELS.get(divestiture_type, divestiture_type),
+        "amount_status": amount_status,
+        "amount_status_label": AMOUNT_STATUS_LABELS.get(amount_status, amount_status),
         "is_equity": is_equity,
         "source": source,
         "destination": destination,
         "party": party,
-        "direction": direction if completed else f"拟议方向（{event.get('status', '未完成')}，未计为实际转移）",
+        "direction": direction,
         "amount": event.get("amount"),
         "currency": event.get("currency", ""),
         "basis": event.get("basis", "未披露"),
@@ -124,6 +171,7 @@ def _summarize_enterprises(flows: Sequence[Dict[str, Any]]) -> List[Dict[str, An
             "event_count": 0,
             "completed_count": 0,
             "transfer_count": 0,
+            "cash_transfer_count": 0,
             "equity_count": 0,
             "debt_count": 0,
             "outbound_count": 0,
@@ -135,7 +183,8 @@ def _summarize_enterprises(flows: Sequence[Dict[str, Any]]) -> List[Dict[str, An
         })
         bucket["event_count"] += 1
         bucket["completed_count"] += int(flow["completed"])
-        bucket["transfer_count"] += int(flow["cash_transfer_completed"])
+        bucket["transfer_count"] += int(flow["capital_transfer_completed"])
+        bucket["cash_transfer_count"] += int(flow["cash_transfer_completed"])
         bucket["equity_count"] += int(flow["is_equity"])
         bucket["debt_count"] += int(flow["flow_type"] == "债务融资")
         bucket["outbound_count"] += int(flow["source"] == name)
@@ -145,8 +194,8 @@ def _summarize_enterprises(flows: Sequence[Dict[str, Any]]) -> List[Dict[str, An
         if flow["party"] not in {"", "交易对手方", "未列明"}:
             bucket["counterparties"].add(flow["party"])
         if flow["completed"] and flow["amount"] is not None and flow["currency"]:
-            key = (flow["currency"], flow["flow_type"], flow["basis"])
-            amount = bucket["amounts"].setdefault(key, {"currency": key[0], "flow_type": key[1], "basis": key[2], "events": 0, "total_amount_m": 0.0})
+            key = (flow["currency"], flow["flow_type"], flow["basis"], flow["consideration_type"])
+            amount = bucket["amounts"].setdefault(key, {"currency": key[0], "flow_type": key[1], "basis": key[2], "consideration_type": key[3], "events": 0, "total_amount_m": 0.0})
             amount["events"] += 1
             amount["total_amount_m"] += float(flow["amount"])
 
@@ -158,7 +207,7 @@ def _summarize_enterprises(flows: Sequence[Dict[str, Any]]) -> List[Dict[str, An
             "counterparties": sorted(bucket["counterparties"]),
             "amount_totals": [
                 {**amount, "total_amount_m": round(amount["total_amount_m"], 6)}
-                for amount in sorted(bucket["amounts"].values(), key=lambda item: (item["currency"], item["flow_type"], item["basis"]))
+                for amount in sorted(bucket["amounts"].values(), key=lambda item: (item["currency"], item["flow_type"], item["basis"], item["consideration_type"]))
             ],
         })
     profiles.sort(key=lambda item: item["enterprise"])
@@ -187,18 +236,19 @@ def _summarize_capital_flows(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]
 
     # Never add across currencies or accounting bases. A credit facility is not
     # an acquisition price, and gross IPO proceeds are not company net proceeds.
-    totals: Dict[tuple[str, str, str], Dict[str, Any]] = {}
+    totals: Dict[tuple[str, str, str, str], Dict[str, Any]] = {}
     for flow in completed:
         if flow["amount"] is None or not flow["currency"]:
             continue
-        key = (flow["currency"], flow["flow_type"], flow["basis"])
-        bucket = totals.setdefault(key, {"currency": key[0], "flow_type": key[1], "basis": key[2], "events": 0, "total_amount_m": 0.0})
+        key = (flow["currency"], flow["flow_type"], flow["basis"], flow["consideration_type"])
+        bucket = totals.setdefault(key, {"currency": key[0], "flow_type": key[1], "basis": key[2], "consideration_type": key[3], "events": 0, "total_amount_m": 0.0})
         bucket["events"] += 1
         bucket["total_amount_m"] += float(flow["amount"])
 
-    # The Sankey describes completed transfers, not merely signed agreements.
-    # Undrawn credit facilities therefore do not create lender-to-company arrows.
-    transfers = [flow for flow in completed if flow["cash_transfer_completed"]]
+    # The Sankey describes completed capital/control consideration flows, not
+    # merely signed agreements and not necessarily cash. Undrawn credit
+    # facilities and internal reorganizations do not create external arrows.
+    transfers = [flow for flow in completed if flow["capital_transfer_completed"]]
     link_counts: Counter = Counter((flow["source"], flow["destination"]) for flow in transfers)
     top_links = link_counts.most_common(30)
     nodes = sorted({node for (source, destination), _count in top_links for node in (source, destination)})
@@ -214,36 +264,53 @@ def _summarize_capital_flows(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]
         "by_year": [by_year[year] for year in sorted(by_year)],
         "amount_totals": [
             {**bucket, "total_amount_m": round(bucket["total_amount_m"], 6)}
-            for bucket in sorted(totals.values(), key=lambda item: (item["currency"], item["flow_type"], item["basis"]))
+            for bucket in sorted(totals.values(), key=lambda item: (item["currency"], item["flow_type"], item["basis"], item["consideration_type"]))
         ],
         "summary": {
             "event_count": len(flows),
             "completed_count": len(completed),
             "completed_transfer_count": len(transfers),
+            "completed_cash_transfer_count": sum(flow["cash_transfer_completed"] for flow in flows),
             "completed_facility_count": sum(flow["completed"] and flow["basis"] == "授信额度" for flow in flows),
             "equity_count": sum(flow["is_equity"] for flow in flows),
             "debt_count": sum(not flow["is_equity"] and flow["flow_type"] == "债务融资" for flow in flows),
-            "undisclosed_amount_count": sum(flow["amount"] is None for flow in flows),
-            "disclosure_rate": round(sum(flow["amount"] is not None for flow in flows) / len(flows), 4) if flows else 0.0,
+            "equity_divestiture_count": sum(flow["divestiture_type"] == "equity" for flow in flows),
+            "consideration_counts": {key: sum(flow["consideration_type"] == key for flow in flows) for key in CONSIDERATION_LABELS},
+            "investment_counts": {key: sum(flow["investment_type"] == key for flow in flows) for key in INVESTMENT_LABELS},
+            "amount_status_counts": {key: sum(flow["amount_status"] == key for flow in flows) for key in AMOUNT_STATUS_LABELS},
+            "undisclosed_amount_count": sum(flow["amount_status"] == "undisclosed" for flow in flows),
+            "not_applicable_amount_count": sum(flow["amount_status"] == "not_applicable" for flow in flows),
+            "disclosure_rate": round(
+                sum(flow["amount_status"] == "disclosed" for flow in flows)
+                / sum(flow["amount_status"] != "not_applicable" for flow in flows), 4
+            ) if any(flow["amount_status"] != "not_applicable" for flow in flows) else 0.0,
         },
         "graph": {
             "nodes": nodes,
             "links": graph_links,
-            "metric": "已完成资本转移事件数（不含授信额度，不是金额）",
+            "metric": "已完成资本或控制权对价事件数（不含授信额度，不是现金金额）",
             "capped": len(link_counts) > len(top_links),
         },
         "methodology": [
-            "箭头表示资本或控股权的方向；已终止、拟议事件单独标记，不计入已完成流量。",
+            "箭头表示资本或控股权的方向；已终止、拟议和仅披露事件单独标记，不计入已完成流量。",
             "IPO 将公司净融资额与售股股东套现分开；授信额度不等于实际提款或收购支出。",
-            "流向图只计入已完成且非授信额度的事件；已完成授信协议单列为额度，不画成实际拨款。",
-            "金额按币种、资本工具和会计口径分别汇总，不做跨币种换算或总规模排名。",
+            "流向图计入已完成的外部资本或控制权对价事件，不要求对价全部为现金；现金、股票与混合对价在台账中分列。",
+            "金额按币种、资本工具、会计口径和对价形式分别汇总，不做跨币种换算或总规模排名。",
+            "金额披露率以已披露与未披露记录为分母，不适用金额的记录不进入披露率。",
             "事件账本是人工审核的示例集，不是完整市场数据库；集团内部重组不计为对外资本流入。",
         ],
     }
 
 
+def _entity_aliases(name: str) -> List[str]:
+    aliases = set(ENTERPRISE_ALIASES.get(name, []))
+    aliases.update(PROFILES.get(name, {}).get("aliases", []))
+    return sorted(aliases)
+
+
 def capital_view(events, *, year=None, market="", enterprise="", sector="", instrument="",
-                 status="", currency="", query="", from_year=None, to_year=None, country="", theme=""):
+                 status="", currency="", query="", from_year=None, to_year=None, country="", theme="",
+                 consideration_type="", investment_type="", divestiture_type="", amount_status=""):
     """Filter the reviewed ledger before computing any totals, independent of the corpus."""
     from .. import economics
 
@@ -252,6 +319,9 @@ def capital_view(events, *, year=None, market="", enterprise="", sector="", inst
     needle = query.strip().casefold()
     selected = []
     for event in events:
+        flow = _capital_flow(event)
+        if flow is None:
+            continue
         subject = event["group"]
         region = markets.get(subject, "待核实")
         event_year = int(event["day"][:4])
@@ -269,7 +339,17 @@ def capital_view(events, *, year=None, market="", enterprise="", sector="", inst
             continue
         if (status and event["status"] != status) or (currency and event["currency"] != currency):
             continue
-        labels = [subject, event["target"], event["party"], event["detail"], *PROFILES.get(subject, {}).get("aliases", [])]
+        if consideration_type and flow["consideration_type"] != consideration_type:
+            continue
+        if investment_type and flow["investment_type"] != investment_type:
+            continue
+        if divestiture_type and flow["divestiture_type"] != divestiture_type:
+            continue
+        if amount_status and flow["amount_status"] != amount_status:
+            continue
+        labels = [subject, event["target"], event["party"], event["detail"]]
+        for entity in (subject, event["target"], event["party"]):
+            labels.extend(_entity_aliases(entity))
         if needle and not any(needle in label.casefold() for label in labels):
             continue
         selected.append({**event, "market": region})
@@ -446,7 +526,7 @@ def get_publisher_economics(
     events = [
         {
             key: event.get(key)
-            for key in ("id", "day", "group", "target", "party", "sector", "kind", "status", "currency", "amount", "basis", "detail", "topic", "question", "source", "url", "group_country", "target_country", "themes", "steps")
+            for key in ("id", "day", "group", "target", "party", "sector", "kind", "status", "currency", "amount", "basis", "consideration_type", "investment_type", "divestiture_type", "amount_status", "detail", "topic", "question", "source", "url", "group_country", "target_country", "themes", "steps")
         }
         for event in economics.ledger()["events"]
     ]
